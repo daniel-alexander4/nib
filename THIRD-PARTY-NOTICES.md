@@ -3531,6 +3531,14 @@ Upstream: <https://github.com/adobe-type-tools/agl-aglfn>.
 
 ---
 
+## TeX glyph names (from pdf.js)
+
+Vendored under `internal/fontcode/texnames/`: 121 glyph names and
+their code points, taken from pdf.js 6.1.200's `src/core/glyphlist.js`. Copyright the Mozilla Foundation,
+licensed under the Apache License, Version 2.0 (text in the pdf.js section of this file).
+
+---
+
 ## veraPDF
 
 veraPDF is not part of Nib and is not distributed with it: Nib's tests run it, where it is

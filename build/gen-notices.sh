@@ -240,6 +240,20 @@ if [ -f internal/fontcode/agl/glyphlist.txt ]; then
   emit ""
 fi
 
+# TeX's glyph names (PLAN-pdf-maths D3): the entries of pdf.js's glyph table that Adobe's list lacks, so a TeX font
+# with no ToUnicode map reads its maths. Data from pdf.js's own source, under pdf.js's Apache-2.0 licence, whose text
+# the pdf.js section above already carries.
+if [ -f internal/fontcode/texnames/glyphs.txt ]; then
+  emit "## TeX glyph names (from pdf.js)"
+  emit ""
+  emit "Vendored under \`internal/fontcode/texnames/\`: $(grep -vc '^#' internal/fontcode/texnames/glyphs.txt) glyph names and"
+  emit "their code points, taken from pdf.js 6.1.200's \`src/core/glyphlist.js\`. Copyright the Mozilla Foundation,"
+  emit "licensed under the Apache License, Version 2.0 (text in the pdf.js section of this file)."
+  emit ""
+  emit "---"
+  emit ""
+fi
+
 # veraPDF (/pending 638). **Not a dependency and never shipped** — the tests run it as an oracle over a
 # pipe — but a dozen of nib's own files are derived from its source: tests transcribed, an algorithm
 # followed step for step, tables generated from one of its classes. Those files carry an SPDX header

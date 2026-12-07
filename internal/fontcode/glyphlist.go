@@ -11,7 +11,7 @@ import (
 // `/Differences` renames the glyphs a code draws, and the only text such a font gives is the name — so a reader that
 // wants the text asks here, and so does the checker, which reads the same list as veraPDF does. One list, two readers
 // (ADR-009): `internal/uacheck` takes `GlyphList` as published and adds the one entry veraPDF adds; a text reader takes
-// `GlyphText`.
+// `GlyphNameText` (texnames.go), Adobe's rule with TeX's names beside the list (ADR-226).
 //
 // The list is Adobe's AGL 2.0 (`agl/glyphlist.txt`, BSD-3-Clause, vendored unmodified; `agl/VERSION` pins it).
 
@@ -57,7 +57,7 @@ func GlyphList() map[string]string {
 // maxGlyphNameParts bounds the components one name is split into: a name is read from a document.
 const maxGlyphNameParts = 64
 
-// GlyphText is the text a glyph name stands for, by Adobe's rule ("Unicode and Glyph Names", the AGL specification):
+// glyphText is the text a glyph name stands for, by Adobe's rule ("Unicode and Glyph Names", the AGL specification):
 // drop everything from the first ".", split the rest at "_", and read each component from the list, as `uniXXXX…`
 // (groups of four hex digits) or as `uXXXX`–`uXXXXXX`. A component that is none of these — `g123`, `cid00017`,
 // a name the list does not carry — makes the whole name unreadable: false, never a guess. `.notdef` and an empty name
@@ -65,7 +65,11 @@ const maxGlyphNameParts = 64
 //
 // A presentation ligature stays what the list says (`fi` → U+FB01): turning it into letters is a text reader's choice,
 // not this rule's, and the checker must see the character Adobe names.
-func GlyphText(name string) (string, bool) {
+//
+// Each component is read from Adobe's list and then from extra (nil: Adobe's alone). Its one production caller is
+// `GlyphNameText`; Adobe's rule alone (ADR-176's `GlyphText`) had no reader left once the text readers took TeX's
+// names, and was retired with ADR-226.
+func glyphText(name string, extra map[string]string) (string, bool) {
 	if i := strings.IndexByte(name, '.'); i >= 0 {
 		name = name[:i]
 	}
@@ -79,6 +83,10 @@ func GlyphText(name string) (string, bool) {
 	var sb strings.Builder
 	for _, part := range parts {
 		if s, ok := GlyphList()[part]; ok {
+			sb.WriteString(s)
+			continue
+		}
+		if s, ok := extra[part]; ok {
 			sb.WriteString(s)
 			continue
 		}

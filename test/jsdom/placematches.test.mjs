@@ -19,7 +19,7 @@ const run = (x, y, str, extra = {}) => {
   return { rect: [x / W, y / H, (x + 6 * chars.length) / W, (y + 12) / H], text: str, size: 10 / H,
     chars, cuts: chars.map((_, i) => (x + 6 * i) / W).concat((x + 6 * chars.length) / W), ...extra };
 };
-const page = (text) => ({ page: 1, width: W, height: H, text, shapes: [], widgets: [], noText: false });
+const page = (text) => ({ page: 1, width: W, height: H, text, shapes: [], widgets: [], noText: false, wordGapEm: 0.15 }); // the map's word-gap threshold, as Go publishes it (ADR-227)
 const re = (s, flags = 'gi') => new RegExp(s, flags);
 const pts = (r) => [r[0] * W, r[1] * H, r[2] * W, r[3] * H].map((n) => Math.round(n * 100) / 100);
 
@@ -376,4 +376,17 @@ test('scan column: the summary counts what must be zero, and a corpus with no sc
   assert.equal(lines.length, 4);
   assert.match(lines[2], /scan\.pdf\s+p1\s+\| 4\/1\/1\/1\/1\/1 \| 0\.7 \| 1$/);
   assert.match(lines[3], /p2\s+\| not scored: does not line up$/);
+});
+
+test('the word gap between runs is the map\'s rule, measured in the LARGER run\'s em as Go does (ADR-227)', () => {
+  // "ab" at 10pt, then "cd" at 20pt, 2.5pt apart: 0.25 of the smaller em, 0.125 of the larger. Go reads no space.
+  const big = (x, y, str) => ({ ...run(x, y, str), size: 20 / H });
+  const map = page([run(100, 200, 'ab'), big(114.5, 200, 'cd')]);
+  assert.equal(matchesInMap(map, [re('abcd')]).length, 1, 'a gap narrower than 0.15 of the larger em was read as a space');
+  assert.equal(matchesInMap(map, [re('ab cd')]).length, 0);
+  // The control: the same gap between two 10pt runs is 0.25 em, a space.
+  const small = page([run(100, 200, 'ab'), run(114.5, 200, 'cd')]);
+  assert.equal(matchesInMap(small, [re('ab cd')]).length, 1, 'the stimulus: a gap of 0.25 em is a space');
+  // And the threshold is the map's: a map that says 0.3 reads that same gap as no space.
+  assert.equal(matchesInMap({ ...small, wordGapEm: 0.3 }, [re('abcd')]).length, 1, 'the threshold was not read from the map');
 });

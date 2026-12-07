@@ -1,0 +1,7 @@
+% The TeX fixture with a ToUnicode map on every font (pdfTeX writes one from glyphtounicode.tex).
+\input glyphtounicode
+\pdfgentounicode=1
+\documentclass{article}
+\begin{document}
+\input{body}
+\end{document}

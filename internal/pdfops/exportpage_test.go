@@ -345,6 +345,24 @@ func spacedRun(text string, x float64) textRun {
 	return r
 }
 
+// texSpaced turns spacedRun's space glyphs into what pdfTeX draws: no glyph, and the gap carried as the next glyph's kern
+// with `wordBefore` set (ADR-227). The run's text and every glyph's place are unchanged.
+func texSpaced(r *textRun) {
+	var gs []runGlyph
+	gap := 0.0
+	for _, g := range r.glyphs {
+		if g.text == " " {
+			gap += g.advance
+			continue
+		}
+		if gap > 0 {
+			g.kern, g.wordBefore, gap = gap, true, 0
+		}
+		gs = append(gs, g)
+	}
+	r.glyphs = gs
+}
+
 // A link that covers part of a run links that part (/pending 941 #8). A word is in a link when the link holds half its
 // glyphs; a run whose glyphs cannot be laid along it is judged by its own centre.
 func TestALinkOverPartOfARunLinksThatPart(t *testing.T) {
@@ -368,6 +386,10 @@ func TestALinkOverPartOfARunLinksThatPart(t *testing.T) {
 		{"turned: the run's own centre", 40, 80, func(r *textRun) { r.rotated = true }, []span{{"see docs now", true}}},
 		{"vertical: the run's own centre", 40, 80, func(r *textRun) { r.vertical = true }, []span{{"see docs now", true}}},
 		{"reversed: the run's own centre", 40, 80, func(r *textRun) { r.reversed = true }, []span{{"see docs now", true}}},
+		// pdfTeX's shape (ADR-227): no space glyph, the word space is the adjustment ahead of the next glyph.
+		{"a word space drawn as an adjustment: exactly a word", 40, 80, texSpaced, []span{{"see ", false}, {"docs", true}, {" now", false}}},
+		{"a word space drawn as an adjustment: two words of one link", 40, 120, texSpaced, []span{{"see ", false}, {"docs now", true}}},
+		{"a word space drawn as an adjustment: under half a word", 40, 49, texSpaced, []span{{"see docs now", false}}},
 		{"glyphs that are not the span's text: the run's own centre", 40, 80, func(r *textRun) { r.glyphs = r.glyphs[:len(r.glyphs)-1] }, []span{{"see docs now", true}}},
 	}
 	for _, c := range cases {

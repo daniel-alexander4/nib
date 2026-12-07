@@ -46,7 +46,8 @@ func TestADifferencesFontIsReadThroughTheGlyphList(t *testing.T) {
 }
 
 // TestASymbolicFontsBaseIsNotGuessed — a font not declared nonsymbolic has, outside its /Differences, the font
-// program's own encoding, which this reader does not read: those codes stay undecoded and are counted, not guessed.
+// program's own encoding. ADR-226 reads it where there IS a program (TestABuiltinEncodingNamesItsCodesThroughBothLists);
+// this font has none, so those codes stay undecoded and are counted, not guessed.
 func TestASymbolicFontsBaseIsNotGuessed(t *testing.T) {
 	enc := "<< /Type /Encoding /Differences [97 /b] >>"
 	for _, c := range []struct {

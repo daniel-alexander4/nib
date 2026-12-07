@@ -28,8 +28,8 @@ func TestGlyphTextReadsAGlyphNameAsAdobeSaysIt(t *testing.T) {
 		{".notdef", "", false}, // Adobe's rule drops the suffix; nothing is left
 		{"A_g123", "", false},  // one unreadable component fails the name
 	} {
-		if got, ok := GlyphText(c.name); got != c.want || ok != c.ok {
-			t.Errorf("GlyphText(%q) = %q, %v; want %q, %v", c.name, got, ok, c.want, c.ok)
+		if got, ok := glyphText(c.name, nil); got != c.want || ok != c.ok {
+			t.Errorf("glyphText(%q, nil) = %q, %v; want %q, %v", c.name, got, ok, c.want, c.ok)
 		}
 	}
 	if got := GlyphList()["fi"]; got != "ﬁ" {

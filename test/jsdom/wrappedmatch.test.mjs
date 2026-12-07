@@ -30,7 +30,7 @@ const run = (x, y, str, extra = {}) => {
   return { rect: [x / W, y / H, (x + 6 * chars.length) / W, (y + 12) / H], text: str, size: 10 / H,
     chars, cuts: chars.map((_, i) => (x + 6 * i) / W).concat((x + 6 * chars.length) / W), ...extra };
 };
-const mapOf = (text) => ({ page: 1, width: W, height: H, text, shapes: [], widgets: [], noText: false });
+const mapOf = (text) => ({ page: 1, width: W, height: H, text, shapes: [], widgets: [], noText: false, wordGapEm: 0.15 }); // the map's word-gap threshold, as Go publishes it (ADR-227)
 
 // scanTextMatches itself, with everything it reaches for handed in.
 const at = APP.indexOf('async function scanTextMatches(');

@@ -150,8 +150,16 @@ Exit criteria: on the fixture, `\pdfgentounicode=0` goes from 398 unread glyphs 
 **(external-pass pin: D3 and D4's external pins are P01.S01's, 2026-12-07)** ligatures through the diffs map, the supplement apart from `GlyphList`, one parse per font per document, the gap between runs carried by the map, the accumulated gap and whitespace neighbours, the two red proofs named by mutation, H1's ceiling, and the tagged before/after count (D7's tagged pin), each observed as its pin says.
 Provenance: Phase 5 re-run 2026-12-07 merged P01.S02 into P01.S01.
 
-#### P01.S01 — A symbolic font's built-in encoding, and a gap inside a run is a word boundary *(D3, D4, H1)*
+#### P01.S01 — A symbolic font's built-in encoding, and a gap inside a run is a word boundary *(D3, D4, H1)* *(done 2026-12-07, v2.62.0)*
 Absorbs: P01.S02 (A gap inside a run is a word boundary) — Phase 5, 2026-12-07: one seam (the run decoder, `textrun.go`/`fontdiffs.go`), one committed fixture set, one baseline of the same two instruments.
+Tasks:
+- [x] T01 — Baselines on HEAD 37874fe5's tree: `exportfidelity.sh` (196 present files, list hashed), `accuracy.sh`, H1 ceilings written before the change.
+- [x] T02 — Committed fixtures `internal/pdfops/testdata/tex/` (sources, both PDFs, hand-written `expected.json`).
+- [x] T03 — TeX supplement `fontcode/texnames/` + `GlyphNameText`, the one name door; `/Differences` read through it; notices.
+- [x] T04 — Built-in encoding readers (Type 1, CFF with the 391 standard strings), read once per document on the walk budget; fuzz target; L2 census.
+- [x] T05 — In-run word boundary in `show()` (`runGlyph.wordBefore`), the map's `chars` and `WordGapEm`, reflow's words, `detect.js` reading the map's rule.
+- [x] T06 — Tests per acceptance clause; old tests updated by decision; ADR-226, ADR-227; docs.
+- [x] T07 — After-measurements: `accuracy.sh`, `exportfidelity.sh` (tree-incomplete count), H1, `pdftotext -raw` on the named pages with hand labels.
 Acceptance:
 - Type 1 and CFF built-in encodings read on the `pdfops` side; a census or test shows no shared parser with `uacheck` (L2).
 - The TeX supplement is vendored with its provenance and licence named, through `fontcode` only.

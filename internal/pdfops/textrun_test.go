@@ -85,11 +85,13 @@ func TestTheTextStateMachine(t *testing.T) {
 			[]want{{"A", 50, 60, 10, helv("A") / 100, true, widthFromStd14}}},
 		{"Tc, Tw and Tz each change the advance", "BT /F1 10 Tf 2 Tc 3 Tw 50 Tz ( A) Tj ET",
 			[]want{{" A", 0, 0, 10, (helv(" ")/100+2+3)*0.5 + (helv("A")/100+2)*0.5, true, widthFromStd14}}},
+		// ADR-227: an adjustment of 0.5 em parts two words — the run stays one and reads the space (wordBefore).
 		{"TJ kerning is applied, in one run", "BT /F1 10 Tf [(A) -500 (B)] TJ ET",
-			[]want{{"AB", 0, 0, 10, helv("A")/100 + 5 + helv("B")/100, true, widthFromStd14}}},
+			[]want{{"A B", 0, 0, 10, helv("A")/100 + 5 + helv("B")/100, true, widthFromStd14}}},
 		// /pending 871: Acrobat sets the rest of a word from the line's start with one adjustment ahead of it.
+		// -200 is 0.2 em inside the run: a word boundary (ADR-227).
 		{"a TJ adjustment ahead of the first glyph moves the run and is not its width", "BT /F1 10 Tf 100 700 Td [-500 (A) -200 (B) -300] TJ (C) Tj ET",
-			[]want{{"AB", 105, 700, 10, helv("A")/100 + 2 + helv("B")/100 + 3, true, widthFromStd14},
+			[]want{{"A B", 105, 700, 10, helv("A")/100 + 2 + helv("B")/100 + 3, true, widthFromStd14},
 				{"C", 105 + helv("A")/100 + 2 + helv("B")/100 + 3, 700, 10, helv("C") / 100, true, widthFromStd14}}},
 		{"' and \" move to the next line, and \" sets its spacing", "BT /F1 10 Tf 12 TL 0 700 Td (A) Tj (B) ' 1 2 (C) \" ET",
 			[]want{{"A", 0, 700, 10, helv("A") / 100, true, widthFromStd14},
@@ -289,7 +291,9 @@ func TestASimpleFontIsDecodedOnlyThroughTheTableItNames(t *testing.T) {
 		{"MacRoman 0x8A is a-umlaut", font("Helvetica", "MacRomanEncoding"), 0x8A, "ä", true},
 		{"a control code is not text", font("Helvetica", "WinAnsiEncoding"), 0x07, "", false},
 		{"Symbol with no /Encoding is not read as Latin", font("Symbol", ""), 'a', "", false},
-		{"a non-core font with no /Encoding is not guessed", font("Arial", ""), 'a', "", false},
+		// ADR-226 reads a font's OWN program for its built-in encoding; this font has no descriptor and so no program,
+		// and with nothing to read nothing is guessed (TestABuiltinEncodingNamesItsCodesThroughBothLists reads one).
+		{"a non-core font with no /Encoding and no program is not guessed", font("Arial", ""), 'a', "", false},
 	} {
 		got, ok := loadRunFont(widthXRef(t), c.font).textFor([]byte{c.code})
 		if got != c.want || ok != c.ok {

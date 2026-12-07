@@ -75,7 +75,7 @@ function wordsOf(map) {
     if (t.hidden || !t.cuts || !t.chars || t.cuts.length !== t.chars.length + 1) continue;
     let s = ''; const at = [];
     t.chars.forEach((c, i) => { for (const ch of c) { s += ch; at.push(i); } });
-    const one = { width: map.width, height: map.height, text: [t] };
+    const one = { width: map.width, height: map.height, wordGapEm: map.wordGapEm, text: [t] };
     for (const m of s.matchAll(/[\p{L}\p{N}]{3,}/gu)) {
       const g0 = at[m.index], g1 = at[m.index + m[0].length - 1];
       const rect = [t.cuts[g0], t.rect[1], t.cuts[g1 + 1], t.rect[3]];

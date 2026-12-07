@@ -181,7 +181,8 @@ func separatesWords(gap, em float64) bool { return gap > wordGapEm*em }
 
 // paragraphWords cuts a paragraph read with its glyphs into its words, line by line, and measures the paragraph's space.
 //
-// A word ends at a space glyph, at a gap between runs wider than wordGapEm, and at the end of a line. A narrower gap
+// A word ends at a space glyph, at a gap between runs or inside one wider than wordGapEm (`runGlyph.wordBefore`), and
+// at the end of a line. A narrower gap
 // between runs continues the word, carried as a kern on its next glyph — in the same font or another: each glyph keeps
 // its own look, normalized to the paragraph's first run (`normalizedTo`, P08.S06). The paragraph's space is the MEDIAN of the gaps it draws BETWEEN
 // words — a space glyph's own kern and advance, or the gap between runs — never a gap before a line's first word, which
@@ -262,6 +263,12 @@ func paragraphWords(p textParagraph) (lines [][]reflowWord, space float64, cause
 					}
 					end()
 					continue
+				}
+				if g.wordBefore { // a gap inside the run that parts two words (ADR-227): the kern ahead of it is the space
+					if cur != nil || len(line) > 0 {
+						gaps = append(gaps, g.kern)
+					}
+					end()
 				}
 				if cur == nil {
 					cur = &reflowWord{scale: p.lines[0].runs[0].state.scale, startX: start}

@@ -48,7 +48,8 @@ user space — points, origin bottom-left, `/Rotate` not applied — which is **
 
 A JSON array, one object per page: `page` (from 1), `width`, `height` (points, the page as shown), `runs`, and, only when set, `noText` and
 `unread`. Each run: `text`, `rect` = `[left, top, right, bottom]` in points on the page as shown with the **origin at the top left**, `size`,
-and `hidden` (true for an OCR layer) only when true. Runs are in the order the page draws them, not reading order.
+and `hidden` (true for an OCR layer) only when true. Runs are in the order the page draws them, not reading order. A run's `text` has a
+space wherever a gap inside its show operator is wide enough to part two words (as TeX writes word spaces), though no glyph draws one.
 
 ## `nib info IN --json`
 

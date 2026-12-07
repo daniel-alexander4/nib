@@ -100,6 +100,9 @@ type PageMap struct {
 	// not carry — ADR-176). Zero means every glyph on the page has its text; above zero, the Text below is not all
 	// the page prints, and a caller that needs all of it must not take "no run here" for "nothing printed here".
 	Unread int `json:"unread,omitempty"`
+	// WordGapEm is the one word-gap rule's threshold (`wordGapEm`, ADR-227): a gap between two runs wider than this
+	// many ems of the larger is a space. The window's search reads it here rather than keeping a constant of its own.
+	WordGapEm float64 `json:"wordGapEm"`
 }
 
 // ruleMax is the thickest a painted piece may be, in points, and still be a ruled line and not a box.
@@ -127,7 +130,7 @@ func mapPageIn(ctx *model.Context, pg pdfread.Page, shared ...*formWalkBudget) (
 	}
 	sp := newDisplaySpace(pg)
 	sp.widths = faceWidths{}
-	m := PageMap{Page: pg.Nr, Width: sp.w, Height: sp.h, NoText: pr.noText, Text: []MapText{}, Shapes: []MapShape{}, Widgets: []MapWidget{}}
+	m := PageMap{Page: pg.Nr, Width: sp.w, Height: sp.h, NoText: pr.noText, Text: []MapText{}, Shapes: []MapShape{}, Widgets: []MapWidget{}, WordGapEm: wordGapEm}
 	for _, r := range pr.runs {
 		if t, ok := mapText(sp, r); ok {
 			m.Text = append(m.Text, t)
@@ -288,6 +291,11 @@ func mapText(sp displaySpace, r textRun) (MapText, bool) {
 		t.Cuts = make([]float64, 0, len(r.glyphs)+1)
 		t.Chars = make([]string, 0, len(r.glyphs))
 		for _, g := range r.glyphs {
+			if g.wordBefore && len(t.Chars) > 0 && !r.reversed {
+				// The space a gap inside the run stands for (ADR-227) goes to the glyph before it, whose cell the gap
+				// already is (below): Chars stays one entry a glyph, and joined it is the run's Text.
+				t.Chars[len(t.Chars)-1] += " "
+			}
 			pos += g.kern
 			if len(t.Cuts) == 0 {
 				t.Cuts = append(t.Cuts, cut(pos))
@@ -296,6 +304,12 @@ func mapText(sp displaySpace, r textRun) (MapText, bool) {
 			}
 			pos += g.advance
 			t.Cuts = append(t.Cuts, cut(pos))
+			if g.wordBefore && r.reversed {
+				// Reversed below, so the space goes on the glyph AFTER the gap in drawing order — the one before it in
+				// reading order.
+				t.Chars = append(t.Chars, g.text+" ")
+				continue
+			}
 			t.Chars = append(t.Chars, g.text)
 		}
 		if r.reversed {

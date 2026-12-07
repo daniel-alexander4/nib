@@ -85,6 +85,9 @@ func TestARunsGlyphsSumToItsWidth(t *testing.T) {
 					joined, allDecoded := "", true
 					for gi, g := range r.glyphs {
 						glyphs++
+						if g.wordBefore { // the space a gap inside the run stands for, which no glyph draws (ADR-227)
+							joined += " "
+						}
 						joined += g.text
 						allDecoded = allDecoded && g.decoded
 						if !g.decoded {

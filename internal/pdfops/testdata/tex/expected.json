@@ -1,0 +1,16 @@
+{
+  "about": "Written by hand from body.tex, never read off nib's output (PLAN-pdf-maths.md P01 pins: committed fixtures; D6 alt text). words: every prose word of body.tex outside maths, in source order, punctuation dropped; formulas: each $...$ and \\[...\\] in source order with the linear text a reader should hear; region: what D5's carve-out must take for the one formula whose operators are set in the prose face.",
+  "words": ["Rates","of","change","Sand","is","poured","onto","a","surface","at","forming","a","conical","pile","whose","base","diameter","is","always","equal","to","its","altitude","How","fast","is","the","altitude","increasing","when","the","pile","is","3","cm","high","This","paragraph","runs","over","several","lines","so","that","line","joining","can","be","judged","from","the","output","alone","The","office","staff","fixed","the","affluent","fluffy","flag","and","the","first","official","reflex","was","to","finish","The","derivative","is","the","identity","holds","and","the","quadratic","formula","reads","We","also","have","and","Find","Find","the","limit"],
+  "ligatureWords": ["office","staff","fixed","affluent","fluffy","flag","first","official","reflex","finish"],
+  "formulas": [
+    {"source": "15\\,\\mathrm{cm}^3/\\mathrm{sec}", "display": false, "alt": "15 cm^3/sec"},
+    {"source": "f'(x) = \\sec^2 x - 2", "display": false, "alt": "f′(x) = sec^2 x − 2"},
+    {"source": "x = 2\\sin y", "display": false, "alt": "x = 2 sin y"},
+    {"source": "x = \\frac{-b \\pm \\sqrt{b^2 - 4ac}}{2a}.", "display": true, "alt": "x = (−b ± √(b^2 − 4ac))/(2a)."},
+    {"source": "\\sum_{k=1}^{n} k = \\frac{n(n+1)}{2}", "display": false, "alt": "∑_(k=1)^n k = (n(n+1))/(2)"},
+    {"source": "\\int_0^1 x^2\\,dx = \\frac13", "display": false, "alt": "∫_0^1 x^2 dx = (1)/(3)"},
+    {"source": "(1-2i)(3+4i)", "display": false, "alt": "(1−2i)(3+4i)"},
+    {"source": "\\lim_{x\\to 0} \\frac{\\sin x}{x}", "display": false, "alt": "lim_(x→0) (sin x)/(x)"}
+  ],
+  "region": {"source": "x = 2\\sin y", "text": "x = 2 sin y", "note": "=, 2 and sin are CMR10, the prose face; only x and y are CMMI10 (pdffonts, 2026-12-07)"}
+}

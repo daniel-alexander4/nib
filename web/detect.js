@@ -1001,7 +1001,6 @@ const MATCH_PAD_X = 0.75, MATCH_PAD_Y = 0.5; // points past the glyphs' own boxe
 // to 0.36pt past the outline, and a pixel on a screen is 0.75pt. So such a box gets a whole point. Measured cost over
 // the corpus's 6,490 words against half a point: two more boxes touch the line above, none the line below.
 const INK_PAD_Y = 1.0;
-const WORD_GAP = 0.15;                       // of the font size: a wider gap between two runs is a space
 
 // A SHORT stamp (`short` on the map: an OCR word as Nib wrote it before ADR-092, or one it could not fit) is narrower
 // than the scanned word it stands for. Measured on two scans (3,855 words): its width
@@ -1086,9 +1085,11 @@ function layerMatches(map, patterns, runs, hidden) {
     row.runs.forEach((t, k) => {
       if (k > 0) {
         const prev = row.runs[k - 1];
-        const gapPt = (t.rect[0] - prev.rect[2]) * map.width, sizePt = Math.min(t.size, prev.size) * map.height;
-        if (gapPt > WORD_GAP * sizePt && !/\s$/.test(s)) { s += ' '; at.push(null); }
-        if (gapPt > WRAP_GAP * sizePt) starts.push(s.length);
+        // A space by the one word-gap rule, which the map carries (`wordGapEm`, ADR-227): wider than that many ems of
+        // the LARGER of the two runs, as Go measures it. A gap inside a run is already a space in its chars.
+        const gapPt = (t.rect[0] - prev.rect[2]) * map.width;
+        if (gapPt > map.wordGapEm * Math.max(t.size, prev.size) * map.height && !/\s$/.test(s)) { s += ' '; at.push(null); }
+        if (gapPt > WRAP_GAP * Math.min(t.size, prev.size) * map.height) starts.push(s.length);
       }
       t.chars.forEach((c, i) => { for (const ch of c) { s += ch; at.push({ t, i, k }); } });
     });

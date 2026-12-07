@@ -6,6 +6,8 @@ import (
 	"reflect"
 	"sort"
 	"strconv"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/pdfcpu/pdfcpu/pkg/font"
 	"github.com/pdfcpu/pdfcpu/pkg/pdfcpu/model"
@@ -168,6 +170,20 @@ type runGlyph struct {
 	// kern is the `TJ` adjustment immediately before this glyph, and advance the glyph's own advance —
 	// character and word spacing and horizontal scaling included — both in user space.
 	kern, advance float64
+	// wordBefore says the kern ahead of this glyph parts two words (`separatesWords`), and the run's text carries a
+	// space there that no glyph draws. A glyph's own text never holds it: reflow re-sets glyphs by their codes.
+	wordBefore bool
+}
+
+// endsInSpace and startsWithSpace ask whether a word boundary is already written — a space glyph drawn beside the gap.
+func endsInSpace(b []byte) bool {
+	r, _ := utf8.DecodeLastRune(b)
+	return unicode.IsSpace(r)
+}
+
+func startsWithSpace(s string) bool {
+	r, _ := utf8.DecodeRuneInString(s)
+	return unicode.IsSpace(r)
 }
 
 // baselineTurns reports whether text drawn under m runs anywhere but rightward along +x: the text-space x
@@ -545,6 +561,9 @@ func loadRunFont(xt *model.XRefTable, obj types.Object, shared ...*formWalkBudge
 			f.coreTop, _ = coreFontTop(xt, d)
 		} else {
 			f.diffs, f.diffBase = encodingDictionaryOf(xt, d)
+			if f.diffBase == nil { // no base the font names: the program's own encoding is the base (fontbuiltin.go)
+				f.diffs, f.diffBase = withBuiltinEncoding(xt, d, f.diffs, pageBudget(shared))
+			}
 		}
 	}
 	return f
@@ -1544,6 +1563,19 @@ func (w *runWalker) show(tm *runMatrix, tlm runMatrix, gs runGState, pieces []tj
 			}
 			weakest = weakerWidthSource(weakest, src)
 			s, ok := gs.font.textFor(code)
+			// A gap inside one show operator wide enough to part two words IS a word boundary, by the rule that parts two
+			// runs (`separatesWords`, PLAN-pdf-maths D4, ADR-227): pdfTeX sets a whole line as one `TJ` and makes every
+			// word space an adjustment. The gap is the adjustments accumulated since the last glyph, in user space, against
+			// the run's em in user space — `Tz` is already in it, the text matrix's scale is not. No space is written beside
+			// one already there: a producer that draws its spaces as glyphs (pdfTeX's `\pdfinterwordspaceon`) keeps one.
+			// A vertical run advances down the page and the gap is measured along it: no boundary is read there. The
+			// boundary is between the glyphs whatever the next one reads as: a glyph with no text after a word gap still
+			// begins the next word (its kern is spent on it, so asking only of a readable glyph lost the space).
+			before := len(text) > 0 && !run.vertical && separatesWords(pendingKern*scale, run.size) &&
+				!endsInSpace(text) && !startsWithSpace(s)
+			if before {
+				text = append(text, ' ')
+			}
 			if ok {
 				text = append(text, s...)
 			} else {
@@ -1558,7 +1590,7 @@ func (w *runWalker) show(tm *runMatrix, tlm runMatrix, gs runGState, pieces []tj
 			advance += tx
 			if w.keepGlyphs {
 				run.glyphs = append(run.glyphs, runGlyph{code: code, text: string(s), decoded: ok, fontWidth: w0,
-					widthSrc: src, kern: pendingKern * scale, advance: tx * scale})
+					widthSrc: src, kern: pendingKern * scale, advance: tx * scale, wordBefore: before})
 			}
 			pendingKern = 0
 		}

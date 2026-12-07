@@ -72,7 +72,7 @@ func kernDraws(layout pageLayout) []kernDraw {
 				}
 				for gi := 1; gi < len(r.glyphs); gi++ {
 					a, b := r.glyphs[gi-1], r.glyphs[gi]
-					if strings.TrimSpace(a.text) == "" || strings.TrimSpace(b.text) == "" {
+					if strings.TrimSpace(a.text) == "" || strings.TrimSpace(b.text) == "" || b.wordBefore {
 						continue
 					}
 					v := -b.kern / den * 1000

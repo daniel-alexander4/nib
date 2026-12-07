@@ -62,7 +62,7 @@ func encodingDictionaryOf(xt *model.XRefTable, d types.Dict) (map[byte]string, f
 			if code >= 0 && code <= 0xFF {
 				// A code the document renames is the glyph it names: where the list cannot read that name the code is
 				// recorded as unreadable (""), never left to fall to the base — the base's character is not what is drawn.
-				s, _ := fontcode.GlyphText(v.Value())
+				s, _ := fontcode.GlyphNameText(v.Value())
 				diffs[byte(code)] = ligatureLetters.Replace(s)
 			}
 			code++

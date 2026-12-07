@@ -1254,27 +1254,38 @@ func linkPieces(sp displaySpace, links PageLinkSet, r textRun, s ExportSpan) []E
 	if len(r.glyphs) == 0 || r.rotated || r.vertical || r.reversed {
 		return nil
 	}
+	// The run's text as units: each glyph's own, and a space where a gap inside the run parts two words (ADR-227) —
+	// text no glyph draws, read as a space glyph is.
+	type unit struct {
+		text  string
+		glyph bool
+	}
+	var units []unit
+	var uris []string
 	var glyphText strings.Builder
+	x := r.x
 	for _, g := range r.glyphs {
+		if g.wordBefore {
+			units, uris = append(units, unit{" ", false}), append(uris, "")
+			glyphText.WriteByte(' ')
+		}
+		x += g.kern
+		cut := r
+		cut.x, cut.width = x, g.advance
+		x += g.advance
+		uri := ""
+		b := sp.rect(runBox(cut))
+		if l, ok := links.At((b[0]+b[2])/2, (b[1]+b[3])/2); ok {
+			uri = l.URI
+		}
+		units, uris = append(units, unit{g.text, true}), append(uris, uri)
 		glyphText.WriteString(g.text)
 	}
 	rest, ok := strings.CutPrefix(s.Text, glyphText.String())
 	if !ok || strings.TrimLeft(rest, " ") != "" {
 		return nil
 	}
-	uris := make([]string, len(r.glyphs))
-	x := r.x
-	for i, g := range r.glyphs {
-		x += g.kern
-		cut := r
-		cut.x, cut.width = x, g.advance
-		x += g.advance
-		b := sp.rect(runBox(cut))
-		if l, ok := links.At((b[0]+b[2])/2, (b[1]+b[3])/2); ok {
-			uris[i] = l.URI
-		}
-	}
-	space := func(i int) bool { return strings.TrimSpace(r.glyphs[i].text) == "" }
+	space := func(i int) bool { return !units[i].glyph || strings.TrimSpace(units[i].text) == "" }
 	// Words: the majority URI of each, written over all its glyphs.
 	type word struct {
 		from, to int
@@ -1320,16 +1331,16 @@ func linkPieces(sp displaySpace, links PageLinkSet, r textRun, s ExportSpan) []E
 		}
 	}
 	var out []ExportSpan
-	for i, g := range r.glyphs {
-		if g.text == "" {
+	for i, u := range units {
+		if u.text == "" {
 			continue
 		}
 		if n := len(out); n > 0 && out[n-1].Link == uris[i] {
-			out[n-1].Text += g.text
+			out[n-1].Text += u.text
 			continue
 		}
 		piece := s
-		piece.Text, piece.Link = g.text, uris[i]
+		piece.Text, piece.Link = u.text, uris[i]
 		out = append(out, piece)
 	}
 	if len(out) == 0 {
