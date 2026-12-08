@@ -197,6 +197,9 @@ var inPackageOnlyRecorded = []string{
 	"pdfops.PageLinkSet.Links",
 	// pdfops.Format.Family (ADR-185): read by `classify`, the sniffer's one decision, inside the table's package.
 	"pdfops.Format.Family",
+	// pdfops.ExportPage.UserUnit (PLAN-pdf-maths P02.S02b, ADR-230): read by the crop door alone (formulacrop.go), the
+	// one place a size in user units becomes points; the reader hands the pages to the door and reads no size itself.
+	"pdfops.ExportPage.UserUnit",
 	// ceremony.Anchor  // shape declared internal, with a reason
 	"ceremony.Anchor.Ceremony", // /pending 686: read by VerifyAgainst, the one door
 	"ceremony.Anchor.Convener",

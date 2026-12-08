@@ -133,7 +133,10 @@ func text(t string) string {
 	return b.String()
 }
 
-func spans(sp []docmodel.Span, bold bool) string {
+// spans is a paragraph's runs. A formula cut to a picture (PLAN-pdf-maths D7/D8, P02.S02b) is a frame anchored as a
+// character inside the current paragraph, sized in points as it stood and raised so its baseline is the line's; any
+// other formula is its linear text in a text style of its own.
+func (w *writer) spans(sp []docmodel.Span, bold bool) string {
 	var b strings.Builder
 	for _, s := range sp {
 		t := text(s.Text)
@@ -152,7 +155,9 @@ func spans(sp []docmodel.Span, bold bool) string {
 		if style != "" {
 			t = `<text:span text:style-name="` + style + `">` + t + `</text:span>`
 		}
-		if s.Math != nil {
+		if m := s.Math; m != nil && m.Outcome == docmodel.MathOutcomePicture && m.Picture != nil && xmlw.MIME(m.Picture.Ext) != "" {
+			t = w.formulaFrame(m, docmodel.OneLine(s.Text))
+		} else if s.Math != nil {
 			// A formula is its linear text (PLAN-pdf-maths D7) in a text style of its own, around any emphasis.
 			t = `<text:span text:style-name="Inline_20_Formula">` + t + `</text:span>`
 		}
@@ -162,6 +167,26 @@ func spans(sp []docmodel.Span, bold bool) string {
 		b.WriteString(t)
 	}
 	return b.String()
+}
+
+// formulaFrame is a formula's picture as an as-char frame (alt escaped here), its picture a member of the package. The
+// graphic style `Fml` measures the frame's top from the line's baseline, so svg:y is the picture's height above it.
+func (w *writer) formulaFrame(m *docmodel.Math, alt string) string {
+	im := m.Picture
+	mt := xmlw.MIME(im.Ext)
+	w.pic++
+	name := "Pictures/img-" + strconv.Itoa(w.pic) + "." + im.Ext
+	w.media = append(w.media, ziputil.Entry{Name: name, Data: im.Data})
+	w.picMan = append(w.picMan, `<manifest:file-entry manifest:full-path="`+name+`" manifest:media-type="`+mt+`"/>`)
+	wd, ht := im.WidthPt, im.HeightPt
+	if !(wd > 0) || !(ht > 0) {
+		wd, ht = float64(max(im.Width, 1))*72/pxPerIn, float64(max(im.Height, 1))*72/pxPerIn
+	}
+	f := func(v float64) string { return strconv.FormatFloat(v, 'f', 2, 64) + "pt" }
+	n := strconv.Itoa(w.pic)
+	return `<draw:frame draw:style-name="Fml" draw:name="Formula ` + n + `" text:anchor-type="as-char" svg:y="` + f(-(ht - m.DepthPt)) +
+		`" svg:width="` + f(wd) + `" svg:height="` + f(ht) + `"><draw:image xlink:href="` + name +
+		`" xlink:type="simple" xlink:show="embed" xlink:actuate="onLoad"/><svg:desc>` + xmlw.Esc(alt) + `</svg:desc></draw:frame>`
 }
 
 func pstyle(dir, base string) string {
@@ -207,7 +232,7 @@ func (w *writer) listItem(blk docmodel.Block) {
 		w.body.WriteString(`<text:list text:style-name="` + style + `">`)
 		w.stack = append(w.stack, openList{id: blk.List})
 	}
-	w.body.WriteString(`<text:list-item><text:p text:style-name="` + pstyle(blk.Dir, "LP") + `">` + spans(blk.Spans, false) + `</text:p>`)
+	w.body.WriteString(`<text:list-item><text:p text:style-name="` + pstyle(blk.Dir, "LP") + `">` + w.spans(blk.Spans, false) + `</text:p>`)
 	w.stack[len(w.stack)-1].itemOpen = true
 }
 
@@ -222,7 +247,7 @@ func (w *writer) blocks(ctx context.Context, doc docmodel.Document) error {
 		switch blk.Kind {
 		case docmodel.Heading:
 			l := strconv.Itoa(min(max(blk.Level, 1), 6))
-			w.body.WriteString(`<text:h text:style-name="` + pstyle(blk.Dir, "H") + l + `" text:outline-level="` + l + `">` + spans(blk.Spans, false) + `</text:h>`)
+			w.body.WriteString(`<text:h text:style-name="` + pstyle(blk.Dir, "H") + l + `" text:outline-level="` + l + `">` + w.spans(blk.Spans, false) + `</text:h>`)
 		case docmodel.ListItem:
 			w.listItem(blk)
 		case docmodel.Table:
@@ -231,7 +256,7 @@ func (w *writer) blocks(ctx context.Context, doc docmodel.Document) error {
 			w.figure(blk)
 		case docmodel.Formula:
 			// A display formula: a paragraph of its own in the Formula paragraph style.
-			if s := spans(blk.Spans, false); s != "" {
+			if s := w.spans(blk.Spans, false); s != "" {
 				w.body.WriteString(`<text:p text:style-name="` + pstyle(blk.Dir, "Formula") + `">` + s + `</text:p>`)
 			}
 		case docmodel.Paragraph:
@@ -239,7 +264,7 @@ func (w *writer) blocks(ctx context.Context, doc docmodel.Document) error {
 			// added later reaches the default only until that census fails.
 			fallthrough
 		default:
-			if s := spans(blk.Spans, false); s != "" {
+			if s := w.spans(blk.Spans, false); s != "" {
 				w.body.WriteString(`<text:p text:style-name="` + pstyle(blk.Dir, "P") + `">` + s + `</text:p>`)
 			}
 		}
@@ -298,7 +323,7 @@ func (w *writer) table(blk docmodel.Block) {
 			bold := c.Header || i < blk.HeaderRows
 			wrote := false
 			for _, p := range c.Paragraphs {
-				if s := spans(p, bold); s != "" {
+				if s := w.spans(p, bold); s != "" {
 					b.WriteString(`<text:p text:style-name="` + pstyle(blk.Dir, "P") + `">` + s + `</text:p>`)
 					wrote = true
 				}
@@ -366,7 +391,9 @@ var autoStyles = func() string {
 		`<style:style style:name="LP" style:family="paragraph" style:parent-style-name="Standard"/>` +
 		`<style:style style:name="LPR" style:family="paragraph" style:parent-style-name="Standard">` + rl + `</style:style>` +
 		// A right-to-left display formula: the Formula style's centring, written right to left.
-		`<style:style style:name="FormulaR" style:family="paragraph" style:parent-style-name="Formula"><style:paragraph-properties style:writing-mode="rl-tb"/></style:style>`)
+		`<style:style style:name="FormulaR" style:family="paragraph" style:parent-style-name="Formula"><style:paragraph-properties style:writing-mode="rl-tb"/></style:style>` +
+		// A formula's picture sits on the line: its frame's top is measured from the baseline (P02.S02b).
+		`<style:style style:name="Fml" style:family="graphic"><style:graphic-properties style:vertical-pos="from-top" style:vertical-rel="baseline"/></style:style>`)
 	for i := 1; i <= 6; i++ {
 		n := strconv.Itoa(i)
 		b.WriteString(`<style:style style:name="H` + n + `" style:family="paragraph" style:parent-style-name="Heading_20_` + n + `"/>` +

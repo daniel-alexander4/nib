@@ -65,6 +65,7 @@ func TestEveryProcessNibStartsIsDeclared(t *testing.T) {
 		"internal/pdfops/heifimport.go":          {"a HEIF decoder (heif-dec, heif-convert or magick) turns a HEIC picture into a PNG, and the probe that asks whether it can read one (ADR-199)", true},
 		"internal/pdfops/scanner.go":             {"SANE's scanimage lists the scanners it can see and scans a page to a PNG (ADR-213); a device is not a document, but the tool is started like every other, with the allowlisted environment", true},
 		"internal/pdfops/svgexport.go":           {"poppler's pdftocairo draws one page of a stranger's PDF as an SVG file (ADR-205)", true},
+		"internal/pdfops/formulacrop.go":         {"poppler's pdftocairo cuts each formula of a stranger's PDF from its page as a PNG (PLAN-pdf-maths D6, ADR-230)", true},
 		"internal/pdfops/psimport.go":            {"Ghostscript interprets a PostScript program, and the probe that asks whether it is confined (ADR-198)", true},
 		"internal/pdfops/htmlimport.go":          {"the browser prints a stranger's web page to a PDF (headless, through browserrender's flags and one-request origin)", true},
 		"internal/browser/browser.go":            {"launches the user's own browser window and its handoff", false},

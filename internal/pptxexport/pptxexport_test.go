@@ -103,7 +103,7 @@ func TestOneSlidePerPageWithPositionedBoxes(t *testing.T) {
 		{Page: 2, Width: 612, Height: 792},
 		{Page: 3, Width: 612, Height: 792, Paragraphs: []pdfops.ExportParagraph{para("third", false, pdfops.MapRect{0, 0, 1, 1}, 12)}},
 	}}
-	out, c, err := Write(context.Background(), doc, `a "title" & <b>`)
+	out, c, err := Write(context.Background(), doc, `a "title" & <b>`, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -140,7 +140,7 @@ func TestEveryPartIsReferencedAndTyped(t *testing.T) {
 		{Rect: pdfops.MapRect{0.1, 0.1, 0.5, 0.5}, Ext: "png", Data: []byte{0x89, 'P', 'N', 'G'}},
 		{Rect: pdfops.MapRect{0.5, 0.5, 0.9, 0.9}, Placeholder: pdfops.PlaceholderMasked},
 	}}}}
-	out, c, err := Write(context.Background(), doc, "t")
+	out, c, err := Write(context.Background(), doc, "t", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -172,21 +172,21 @@ func TestEveryPartIsReferencedAndTyped(t *testing.T) {
 
 func TestLinksAreDroppedAndCounted(t *testing.T) {
 	p := pdfops.ExportParagraph{Spans: []pdfops.ExportSpan{{Text: "see ", Link: ""}, {Text: "here", Link: "https://example.org"}}, Rect: pdfops.MapRect{0, 0, 1, 1}, Size: 10}
-	out, c, _ := Write(context.Background(), pdfops.ExportDoc{Pages: []pdfops.ExportPage{{Page: 1, Width: 100, Height: 100, Paragraphs: []pdfops.ExportParagraph{p}}}}, "t")
+	out, c, _ := Write(context.Background(), pdfops.ExportDoc{Pages: []pdfops.ExportPage{{Page: 1, Width: 100, Height: 100, Paragraphs: []pdfops.ExportParagraph{p}}}}, "t", nil)
 	if c.DroppedLinks != 1 || strings.Contains(string(wtest.Open(t, out).Files["ppt/slides/slide1.xml"]), "example.org") {
 		t.Errorf("dropped links = %d", c.DroppedLinks)
 	}
 }
 
 func TestTooManyPagesRefused(t *testing.T) {
-	_, _, err := Write(context.Background(), pdfops.ExportDoc{Pages: make([]pdfops.ExportPage, MaxSlides+1)}, "t")
+	_, _, err := Write(context.Background(), pdfops.ExportDoc{Pages: make([]pdfops.ExportPage, MaxSlides+1)}, "t", nil)
 	if err != ErrTooManySlides {
 		t.Errorf("err = %v", err)
 	}
 }
 
 func TestHugePageIsScaledToPowerPointsCeiling(t *testing.T) {
-	out, _, _ := Write(context.Background(), pdfops.ExportDoc{Pages: []pdfops.ExportPage{{Page: 1, Width: 14400, Height: 7200}}}, "t")
+	out, _, _ := Write(context.Background(), pdfops.ExportDoc{Pages: []pdfops.ExportPage{{Page: 1, Width: 14400, Height: 7200}}}, "t", nil)
 	if !strings.Contains(string(wtest.Open(t, out).Files["ppt/presentation.xml"]), `cx="51206400" cy="25603200"`) {
 		t.Error("not clamped")
 	}
@@ -204,7 +204,7 @@ func TestFromRealPagesCoveredTextIsNotOnASlide(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	out, _, err := Write(context.Background(), doc, "t")
+	out, _, err := Write(context.Background(), doc, "t", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -223,7 +223,7 @@ func TestFromRealPagesPicturesArePlaced(t *testing.T) {
 		}
 	}
 	doc, _ := pdfops.ExportRead(context.Background(), pdf, nil)
-	out, c, _ := Write(context.Background(), doc, "t")
+	out, c, _ := Write(context.Background(), doc, "t", nil)
 	pkg, d := read(t, out)
 	if c.Pictures != 1 || d.pics != 1 || len(pkg.Files["ppt/media/image1.jpg"]) == 0 {
 		t.Errorf("pictures = %d, p:pic = %d, media = %v", c.Pictures, d.pics, pkg.Order)
@@ -244,7 +244,7 @@ func TestImpressReadsItBack(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	out, _, err := Write(context.Background(), doc, "t")
+	out, _, err := Write(context.Background(), doc, "t", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -294,7 +294,7 @@ func TestTableCellsItalicBlanksAndBoxesStayOnTheSlide(t *testing.T) {
 		// a page of another shape is fitted inside the deck's slide, not stretched over it
 		{Page: 2, Width: 200, Height: 100, Paragraphs: []pdfops.ExportParagraph{para("wide", false, pdfops.MapRect{0, 0, 1, 1}, 10)}},
 	}}
-	out, c, err := Write(context.Background(), doc, "t")
+	out, c, err := Write(context.Background(), doc, "t", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -352,7 +352,7 @@ func TestPicturesArePaintedBeforeText(t *testing.T) {
 	doc := pdfops.ExportDoc{Pages: []pdfops.ExportPage{{Page: 1, Width: 100, Height: 100,
 		Paragraphs: []pdfops.ExportParagraph{para("over", false, pdfops.MapRect{0.1, 0.1, 0.5, 0.2}, 10)},
 		Figures:    []pdfops.ExportFigure{fig("PNG1", pdfops.MapRect{0, 0, 1, 1})}}}}
-	out, _, err := Write(context.Background(), doc, "t")
+	out, _, err := Write(context.Background(), doc, "t", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -369,7 +369,7 @@ func TestARepeatedPictureIsOnePart(t *testing.T) {
 		return pdfops.ExportPage{Page: n, Width: 100, Height: 100, Figures: []pdfops.ExportFigure{fig("SAME", pdfops.MapRect{0, 0, 1, 1})}}
 	}
 	doc := pdfops.ExportDoc{Pages: []pdfops.ExportPage{pg(1), pg(2), pg(3)}}
-	out, c, err := Write(context.Background(), doc, "t")
+	out, c, err := Write(context.Background(), doc, "t", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -396,12 +396,12 @@ func TestPicturesPastTheCeilingAreRefused(t *testing.T) {
 	defer func() { maxMediaBytes = old }()
 	doc := pdfops.ExportDoc{Pages: []pdfops.ExportPage{{Page: 1, Width: 100, Height: 100,
 		Figures: []pdfops.ExportFigure{fig("123456", pdfops.MapRect{0, 0, 1, 1}), fig("abcdef", pdfops.MapRect{0, 0, 1, 1})}}}}
-	if _, _, err := Write(context.Background(), doc, "t"); !errors.Is(err, ErrTooLarge) {
+	if _, _, err := Write(context.Background(), doc, "t", nil); !errors.Is(err, ErrTooLarge) {
 		t.Fatalf("%v, want ErrTooLarge", err)
 	}
 	// distinct pictures are charged once each; a repeat is free
 	doc.Pages[0].Figures[1] = fig("123456", pdfops.MapRect{0, 0, 1, 1})
-	if _, _, err := Write(context.Background(), doc, "t"); err != nil {
+	if _, _, err := Write(context.Background(), doc, "t", nil); err != nil {
 		t.Fatalf("a repeated picture was charged twice: %v", err)
 	}
 }
@@ -409,7 +409,7 @@ func TestPicturesPastTheCeilingAreRefused(t *testing.T) {
 func TestACancelledWriteStops(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	if _, _, err := Write(ctx, pdfops.ExportDoc{Pages: []pdfops.ExportPage{{Page: 1, Width: 100, Height: 100}}}, "t"); !errors.Is(err, context.Canceled) {
+	if _, _, err := Write(ctx, pdfops.ExportDoc{Pages: []pdfops.ExportPage{{Page: 1, Width: 100, Height: 100}}}, "t", nil); !errors.Is(err, context.Canceled) {
 		t.Fatalf("%v, want context.Canceled", err)
 	}
 }
@@ -418,7 +418,7 @@ func TestACancelledWriteStops(t *testing.T) {
 func TestAHugePagesTextIsScaledOnce(t *testing.T) {
 	doc := pdfops.ExportDoc{Pages: []pdfops.ExportPage{{Page: 1, Width: 14400, Height: 7200,
 		Paragraphs: []pdfops.ExportParagraph{para("x", false, pdfops.MapRect{0, 0, 0.5, 0.5}, 400)}}}}
-	out, _, err := Write(context.Background(), doc, "t")
+	out, _, err := Write(context.Background(), doc, "t", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -433,7 +433,7 @@ func TestAHugePagesTextIsScaledOnce(t *testing.T) {
 
 func TestANonFinitePageSizeFallsBackToLetter(t *testing.T) {
 	doc := pdfops.ExportDoc{Pages: []pdfops.ExportPage{{Page: 1, Width: math.Inf(1), Height: math.NaN()}}}
-	out, _, err := Write(context.Background(), doc, "t")
+	out, _, err := Write(context.Background(), doc, "t", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -460,11 +460,11 @@ func (c *tripCtx) Err() error {
 func TestACancelAtEveryObservationStopsTheWriter(t *testing.T) {
 	doc := pdfops.ExportDoc{Pages: []pdfops.ExportPage{{Page: 1, Width: 100, Height: 100}, {Page: 2, Width: 100, Height: 100}}}
 	probe := &tripCtx{Context: context.Background()}
-	if _, _, err := Write(probe, doc, "t"); err != nil {
+	if _, _, err := Write(probe, doc, "t", nil); err != nil {
 		t.Fatal(err)
 	}
 	for n := 1; n <= probe.calls; n++ {
-		out, _, err := Write(&tripCtx{Context: context.Background(), n: n}, doc, "t")
+		out, _, err := Write(&tripCtx{Context: context.Background(), n: n}, doc, "t", nil)
 		if !errors.Is(err, context.Canceled) || out != nil {
 			t.Errorf("cancel at observation %d of %d: %d bytes, %v", n, probe.calls, len(out), err)
 		}
@@ -481,7 +481,7 @@ func TestTextDirectionControlsAreCountedWhereTheyAreDropped(t *testing.T) {
 	p := pdfops.ExportParagraph{Spans: []pdfops.ExportSpan{{Text: "inv‮oice"}, {Text: "⁦x⁩ ‏"}}, Rect: r, Size: 10}
 	cell := pdfops.ExportParagraph{Spans: []pdfops.ExportSpan{{Text: "c‭"}}, Rect: r, Size: 10}
 	tbl := pdfops.ExportTable{Rows: [][]pdfops.ExportCell{{{Paragraphs: []pdfops.ExportParagraph{cell}}}}}
-	out, c, err := Write(context.Background(), pdfops.ExportDoc{Pages: []pdfops.ExportPage{{Page: 1, Width: 100, Height: 100, Paragraphs: []pdfops.ExportParagraph{p}, Tables: []pdfops.ExportTable{tbl}}}}, "t")
+	out, c, err := Write(context.Background(), pdfops.ExportDoc{Pages: []pdfops.ExportPage{{Page: 1, Width: 100, Height: 100, Paragraphs: []pdfops.ExportParagraph{p}, Tables: []pdfops.ExportTable{tbl}}}}, "t", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -497,7 +497,7 @@ func TestTextDirectionControlsAreCountedWhereTheyAreDropped(t *testing.T) {
 
 func slideXML(t *testing.T, doc pdfops.ExportDoc) string {
 	t.Helper()
-	out, _, err := Write(context.Background(), doc, "t")
+	out, _, err := Write(context.Background(), doc, "t", nil)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -42,11 +42,17 @@ type Span struct {
 }
 
 // Math is how a formula is carried: one outcome from D6's table, and the cause where the outcome is the floor. Writers
-// switch on Outcome, never on which other fields happen to be set. The picture (P02.S02b) and the MathML tree (P04,
-// `internal/mathml`) join it later.
+// switch on Outcome, never on which other fields happen to be set. The MathML tree (P04, `internal/mathml`) joins it
+// later.
 type Math struct {
 	Outcome string
 	Cause   string
+	// Picture is the formula cut from its page (P02.S02b), set when Outcome is MathOutcomePicture: a PNG sized in points
+	// (Image.WidthPt, HeightPt). Its alt text is the span's Text — the picture carries no text of its own.
+	Picture *Image
+	// DepthPt is how far an inline formula's picture reaches below the line's baseline, in points: a writer lowers the
+	// picture by it so the formula sits on the line. 0 for a display.
+	DepthPt float64
 }
 
 // D6's one table of outcomes and causes (PLAN-pdf-maths): every writer, the header, the CLI and the window read these.
@@ -71,7 +77,71 @@ const (
 	MathCauseAmbiguous        = "ambiguous"
 	MathCauseUnsupported      = "unsupported-construct"
 	MathCauseOverBound        = "over-bound"
+	MathCauseNoRegion         = "no-region" // a tree formula the read found no region of its page for: nothing was cut
 )
+
+// FormulaOutcomes counts formulas by D6's outcome and, for the floor, its cause: flat integers, one per word of the
+// table above (P02.S03 puts them in the header). Count is the ONE writer of its fields (a census holds it), called by
+// the one summing helper `read.Pictures`, which both the flowing export and the presentation go through.
+type FormulaOutcomes struct {
+	MathML, Picture                                                      int
+	NotAsked, NoTool, ToolFailed, OverMemory, TooLarge, OverBudget       int
+	OverPixels, ToolStopped, OverExportBudget                            int
+	UnconsumedGlyph, Ambiguous, UnsupportedConstruct, OverBound, Unknown int
+	NoRegion                                                             int
+}
+
+// Count adds one formula of the given outcome and cause. An outcome or cause outside D6's table is counted Unknown,
+// never dropped.
+func (f *FormulaOutcomes) Count(outcome, cause string) {
+	switch outcome {
+	case MathOutcomeMathML:
+		f.MathML++
+		return
+	case MathOutcomePicture:
+		f.Picture++
+		return
+	}
+	switch cause {
+	case MathCauseNotAsked:
+		f.NotAsked++
+	case MathCauseNoTool:
+		f.NoTool++
+	case MathCauseToolFailed:
+		f.ToolFailed++
+	case MathCauseOverMemory:
+		f.OverMemory++
+	case MathCauseTooLarge:
+		f.TooLarge++
+	case MathCauseOverBudget:
+		f.OverBudget++
+	case MathCauseOverPixels:
+		f.OverPixels++
+	case MathCauseToolStopped:
+		f.ToolStopped++
+	case MathCauseOverExportBudget:
+		f.OverExportBudget++
+	case MathCauseUnconsumedGlyph:
+		f.UnconsumedGlyph++
+	case MathCauseAmbiguous:
+		f.Ambiguous++
+	case MathCauseUnsupported:
+		f.UnsupportedConstruct++
+	case MathCauseOverBound:
+		f.OverBound++
+	case MathCauseNoRegion:
+		f.NoRegion++
+	default:
+		f.Unknown++
+	}
+}
+
+// Total is every formula counted.
+func (f FormulaOutcomes) Total() int {
+	return f.MathML + f.Picture + f.NotAsked + f.NoTool + f.ToolFailed + f.OverMemory + f.TooLarge + f.OverBudget +
+		f.OverPixels + f.ToolStopped + f.OverExportBudget + f.UnconsumedGlyph + f.Ambiguous + f.UnsupportedConstruct +
+		f.OverBound + f.Unknown + f.NoRegion
+}
 
 // Cell is one table cell: its paragraphs, each a run of spans. ColSpan and RowSpan are at least 1.
 type Cell struct {
@@ -87,6 +157,9 @@ type Image struct {
 	Data          []byte
 	Ext           string
 	Width, Height int
+	// WidthPt and HeightPt are the size the picture stood at on its page, in points, where the reader knows it (a formula's
+	// picture); 0 where it does not, and a writer sizes by the pixels.
+	WidthPt, HeightPt float64
 	// Placeholder is the cause Data is nil, one of pdfops' Placeholder* words, or "".
 	Placeholder string
 	// Alt describes the picture: the author's, else "Scanned page N" for a page that is only a picture (D20).
@@ -186,6 +259,8 @@ type Report struct {
 	TablesAsText int
 	// BidiControls counts the text-direction embedding, override and isolate controls Clean removes from the text (/pending 947).
 	BidiControls int
+	// Formulas counts the formulas written, by D6's outcome and cause (P02.S02b; the header carries them from P02.S03).
+	Formulas FormulaOutcomes
 }
 
 // Document is the model.

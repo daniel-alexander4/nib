@@ -35,14 +35,17 @@ var exportFormats = map[string]struct {
 	// slides marks the one positioned format: it is written from the page reader and not from the flowing model
 	// (D21, ADR-206), and `write` is nil.
 	slides bool
+	// pictures says the format carries a formula as a picture (PLAN-pdf-maths D7/D8, P02.S02b): the read asks the crop
+	// door. md and txt write the text alone, so their read starts no process.
+	pictures bool
 }{
-	"md":   {"text/markdown; charset=utf-8", markdown.Write, false}, // ADR-194 writes
-	"html": {"text/html; charset=utf-8", html.Write, false},
-	"txt":  {"text/plain; charset=utf-8", text.Write, false},                                               // ADR-194 writes
-	"docx": {"application/vnd.openxmlformats-officedocument.wordprocessingml.document", docx.Write, false}, // ADR-194 writes
-	"odt":  {"application/vnd.oasis.opendocument.text", odt.Write, false},                                  // ADR-194 writes
-	"epub": {"application/epub+zip", epub.Write, false},                                                    // ADR-194 writes
-	"pptx": {"application/vnd.openxmlformats-officedocument.presentationml.presentation", nil, true},       // ADR-194 writes
+	"md":   {"text/markdown; charset=utf-8", markdown.Write, false, false}, // ADR-194 writes
+	"html": {"text/html; charset=utf-8", html.Write, false, true},
+	"txt":  {"text/plain; charset=utf-8", text.Write, false, false},                                              // ADR-194 writes
+	"docx": {"application/vnd.openxmlformats-officedocument.wordprocessingml.document", docx.Write, false, true}, // ADR-194 writes
+	"odt":  {"application/vnd.oasis.opendocument.text", odt.Write, false, true},                                  // ADR-194 writes
+	"epub": {"application/epub+zip", epub.Write, false, true},                                                    // ADR-194 writes
+	"pptx": {"application/vnd.openxmlformats-officedocument.presentationml.presentation", nil, true, true},       // ADR-194 writes
 }
 
 // exportPage is one flagged page in the header.
@@ -168,6 +171,9 @@ func (s *Server) handleExportDocument(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case (errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)) && r.Context().Err() != nil:
 			return // the caller went away; nothing is listening for an answer
+		case errors.Is(err, pdfops.ErrShuttingDown):
+			writeJSONStatus(w, http.StatusServiceUnavailable, map[string]string{"error": err.Error(), "cause": "busy"})
+			return
 		case errors.Is(err, pptxexport.ErrTooManySlides):
 			writeJSONStatus(w, http.StatusUnprocessableEntity, map[string]string{"error": "This document has more pages than a presentation Nib writes", "cause": "too-many-pages"})
 			return
@@ -184,8 +190,13 @@ func (s *Server) handleExportDocument(w http.ResponseWriter, r *http.Request) {
 			body = nil
 		}
 	} else {
-		model, err := read.Read(r.Context(), data, read.Options{Title: title})
+		model, err := read.Read(r.Context(), data, read.Options{Title: title, Pictures: format.pictures})
 		if (errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)) && r.Context().Err() != nil {
+			return
+		}
+		if errors.Is(err, pdfops.ErrShuttingDown) {
+			// Nib is closing (the crop door's one non-context error): not a fact about the document.
+			writeJSONStatus(w, http.StatusServiceUnavailable, map[string]string{"error": err.Error(), "cause": "busy"})
 			return
 		}
 		if err != nil {
@@ -334,7 +345,24 @@ func slidesOf(ctx context.Context, data []byte, title string) (body []byte, rep 
 			any = true
 		}
 	}
-	body, counts, err := pptxexport.Write(ctx, ed, title)
+	// The formulas each slide writes, through the one door and the one count (D6): after the read, never inside it.
+	var reqs []pdfops.FormulaRequest
+	var at []*pdfops.ExportMath
+	for _, ep := range ed.Pages {
+		for _, m := range pptxexport.Formulas(ep) {
+			reqs, at = append(reqs, pdfops.FormulaRequest{Page: ep.Page, Rect: m.Rect, Baseline: m.Baseline, Display: m.Display}), append(at, m)
+		}
+	}
+	crops, formulas, err := read.Pictures(ctx, data, ed.Pages, reqs, true)
+	if err != nil {
+		return nil, rep, false, err
+	}
+	rep.Formulas = formulas
+	pics := map[*pdfops.ExportMath]pdfops.FormulaCrop{}
+	for i, m := range at {
+		pics[m] = crops[i]
+	}
+	body, counts, err := pptxexport.Write(ctx, ed, title, pics)
 	if err != nil {
 		if errors.Is(err, pptxexport.ErrTooManySlides) || errors.Is(err, pptxexport.ErrTooLarge) || ctx.Err() != nil {
 			return nil, rep, false, err

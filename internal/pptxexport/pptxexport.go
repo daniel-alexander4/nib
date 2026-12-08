@@ -45,6 +45,8 @@ const (
 // Counts is what the file carries, for the caller's header: nothing here is text of the document.
 type Counts struct {
 	Slides, TextBoxes, Pictures, Placeholders, DroppedLinks int
+	// FormulaPictures counts the formulas written as their picture, at their place (PLAN-pdf-maths D8, P02.S02b).
+	FormulaPictures int
 	// BidiControls counts the text-direction controls Clean removed from the text boxes (/pending 947).
 	BidiControls int
 }
@@ -73,8 +75,53 @@ func clamp(v, lo, hi float64) float64 {
 	return v
 }
 
-// Write builds the presentation. title is the name the caller confirmed.
-func Write(ctx context.Context, doc pdfops.ExportDoc, title string) ([]byte, Counts, error) {
+// formulaSpans are the formula spans a page's slide writes, in the order its text boxes are written: the paragraphs,
+// then each table's cells.
+func formulaSpans(pg pdfops.ExportPage) []pdfops.ExportSpan {
+	var out []pdfops.ExportSpan
+	add := func(p pdfops.ExportParagraph) {
+		for _, sp := range p.Spans {
+			if sp.Math != nil {
+				out = append(out, sp)
+			}
+		}
+	}
+	for _, p := range pg.Paragraphs {
+		add(p)
+	}
+	for _, t := range pg.Tables {
+		for _, row := range t.Rows {
+			for _, cell := range row {
+				for _, p := range cell.Paragraphs {
+					add(p)
+				}
+			}
+		}
+	}
+	return out
+}
+
+// Formulas are the formulas a page's slide writes, in order: what the caller asks the crop door for (D6), so the
+// door crops exactly what is written.
+func Formulas(pg pdfops.ExportPage) []*pdfops.ExportMath {
+	var out []*pdfops.ExportMath
+	for _, sp := range formulaSpans(pg) {
+		out = append(out, sp.Math)
+	}
+	return out
+}
+
+// Write builds the presentation. title is the name the caller confirmed. pics is the crop door's answer for each formula
+// (`Formulas`): a formula with a picture is drawn at its own place on the slide and its text is not written again in its
+// text box; any other is its text, as it always was.
+func Write(ctx context.Context, doc pdfops.ExportDoc, title string, pics map[*pdfops.ExportMath]pdfops.FormulaCrop) ([]byte, Counts, error) {
+	pictured := func(m *pdfops.ExportMath) (pdfops.FormulaCrop, bool) {
+		if m == nil {
+			return pdfops.FormulaCrop{}, false
+		}
+		c, ok := pics[m]
+		return c, ok && c.Outcome == docmodel.MathOutcomePicture && len(c.Data) > 0
+	}
 	var c Counts
 	if len(doc.Pages) > MaxSlides {
 		return nil, c, ErrTooManySlides
@@ -120,6 +167,16 @@ func Write(ctx context.Context, doc pdfops.ExportDoc, title string) ([]byte, Cou
 			return ox + clamp(r[0], 0, 1)*fw, oy + clamp(r[1], 0, 1)*fh,
 				(clamp(r[2], 0, 1) - clamp(r[0], 0, 1)) * fw, (clamp(r[3], 0, 1) - clamp(r[1], 0, 1)) * fh
 		}
+		// shown is decided ONCE per page, placement included: a formula whose picture is drawn has its text left out of
+		// its text box, and one that is not drawn keeps it — never neither.
+		shown := map[*pdfops.ExportMath]pdfops.FormulaCrop{}
+		for _, sp := range formulaSpans(pg) {
+			if fc, ok := pictured(sp.Math); ok {
+				if _, _, cx, cy := place(sp.Math.Rect); cx > 0 && cy > 0 {
+					shown[sp.Math] = fc
+				}
+			}
+		}
 		box := func(p pdfops.ExportParagraph) {
 			if strings.TrimSpace(p.Text()) == "" {
 				return
@@ -146,6 +203,9 @@ func Write(ctx context.Context, doc pdfops.ExportDoc, title string) ([]byte, Cou
 				`<a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:noFill/></p:spPr><p:txBody><a:bodyPr wrap="square" lIns="0" tIns="0" rIns="0" bIns="0" rtlCol="0"><a:noAutofit/></a:bodyPr><a:lstStyle/><a:p>%s`,
 				s.id, s.id, ff(x), ff(y), ff(cx), ff(cy), pPr)
 			for _, sp := range p.Spans {
+				if _, ok := shown[sp.Math]; ok {
+					continue // drawn as its picture at its place: the text is not written twice
+				}
 				if sp.Link != "" {
 					c.DroppedLinks++
 				}
@@ -223,6 +283,34 @@ func Write(ctx context.Context, doc pdfops.ExportDoc, title string) ([]byte, Cou
 			fmt.Fprintf(&s.xml, `<p:pic><p:nvPicPr><p:cNvPr id="%d" name="Picture %d" descr="%s"/><p:cNvPicPr><a:picLocks noChangeAspect="1"/></p:cNvPicPr><p:nvPr/></p:nvPicPr>`+
 				`<p:blipFill><a:blip r:embed="%s"/><a:stretch><a:fillRect/></a:stretch></p:blipFill><p:spPr><a:xfrm><a:off x="%s" y="%s"/><a:ext cx="%s" cy="%s"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr></p:pic>`,
 				s.id, fi+1, xmlw.Esc(alt), rid, ff(x), ff(y), ff(cx), ff(cy))
+		}
+		for fi, sp := range formulaSpans(pg) {
+			fc, ok := shown[sp.Math]
+			if !ok {
+				continue
+			}
+			x, y, cx, cy := place(sp.Math.Rect)
+			c.FormulaPictures++
+			c.BidiControls += docmodel.BidiControls(sp.Text)
+			exts["png"] = true
+			key := sha256.Sum256(append([]byte("png\x00"), fc.Data...))
+			target, seen := byContent[key]
+			if !seen {
+				mediaBytes += len(fc.Data)
+				if mediaBytes > maxMediaBytes {
+					return nil, c, ErrTooLarge
+				}
+				media++
+				target = "image" + strconv.Itoa(media) + ".png"
+				byContent[key] = target
+				entries = append(entries, ziputil.Entry{Name: "ppt/media/" + target, Data: fc.Data})
+			}
+			rid := "rId" + strconv.Itoa(len(s.rels)+1)
+			s.rels = append(s.rels, `<Relationship Id="`+rid+`" Type="`+rel+`/image" Target="../media/`+target+`"/>`)
+			s.id++
+			fmt.Fprintf(&s.xml, `<p:pic><p:nvPicPr><p:cNvPr id="%d" name="Formula %d" descr="%s"/><p:cNvPicPr><a:picLocks noChangeAspect="1"/></p:cNvPicPr><p:nvPr/></p:nvPicPr>`+
+				`<p:blipFill><a:blip r:embed="%s"/><a:stretch><a:fillRect/></a:stretch></p:blipFill><p:spPr><a:xfrm><a:off x="%s" y="%s"/><a:ext cx="%s" cy="%s"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr></p:pic>`,
+				s.id, fi+1, xmlw.Esc(docmodel.OneLine(sp.Text)), rid, ff(x), ff(y), ff(cx), ff(cy))
 		}
 		texts()
 		s.xml.WriteString(`</p:spTree></p:cSld><p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr></p:sld>`)

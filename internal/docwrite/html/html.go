@@ -92,16 +92,21 @@ func Write(ctx context.Context, doc docmodel.Document) ([]byte, error) {
 	return []byte(b.String()), nil
 }
 
-// spans is a paragraph's runs. A formula is its linear text (PLAN-pdf-maths D7, grill pin A1) through `esc` like any
-// text, inside `<span class="formula">` so a reader and a style sheet can tell it from the words around it.
-func spans(sp []docmodel.Span) string {
+// spans is a paragraph's runs. A formula is its picture where the crop door cut one (PLAN-pdf-maths D6/D7, P02.S02b) —
+// an `<img>` inside the paragraph, never a `<figure>`, its alt the formula's linear text — and otherwise its linear text
+// through `esc` like any text, inside `<span class="formula">` so a reader and a style sheet can tell it from the words
+// around it.
+func (r *render) spans(sp []docmodel.Span) string {
 	var b strings.Builder
 	for _, s := range sp {
 		t := esc(s.Text)
 		if t == "" {
 			continue
 		}
-		if s.Math != nil {
+		switch {
+		case pictured(s):
+			t = r.formulaImg(s.Math, esc(docmodel.OneLine(s.Text)), false)
+		case s.Math != nil:
 			t = `<span class="formula">` + t + `</span>`
 		}
 		if s.Bold {
@@ -152,7 +157,7 @@ func (r *render) blocks(ctx context.Context, bs []docmodel.Block) error {
 				id = " id=\"h-" + strconv.Itoa(len(r.heads)+1) + "\""
 				r.heads = append(r.heads, Heading{ID: "h-" + strconv.Itoa(len(r.heads)+1), Level: min(max(blk.Level, 1), 6), Text: plainLine(blk.Spans)})
 			}
-			b.WriteString("<h" + l + id + dirAttr(blk.Dir) + ">" + spans(blk.Spans) + "</h" + l + ">\n")
+			b.WriteString("<h" + l + id + dirAttr(blk.Dir) + ">" + r.spans(blk.Spans) + "</h" + l + ">\n")
 		case docmodel.ListItem:
 			depth := max(blk.Level, 1)
 			closeTo(depth)
@@ -172,15 +177,18 @@ func (r *render) blocks(ctx context.Context, bs []docmodel.Block) error {
 				b.WriteString("<" + tag + dirAttr(blk.Dir) + ">\n")
 				open = append(open, level{tag: tag})
 			}
-			b.WriteString("<li>" + spans(blk.Spans))
+			b.WriteString("<li>" + r.spans(blk.Spans))
 			open[depth-1].liOpen = true
 		case docmodel.Table:
 			r.table(blk)
 		case docmodel.Figure:
 			r.figure(blk)
 		case docmodel.Formula:
-			// A display formula is a paragraph of its own; its one span is the formula, marked by the paragraph.
-			if s := spans(plainSpans(blk.Spans)); s != "" {
+			// A display formula is a paragraph of its own, marked by the paragraph; a display of several lines is several
+			// Math spans with their separators, and each that was cut is its picture, as docx and odt write it.
+			if s := r.displaySpans(blk.Spans); s != "" {
+				b.WriteString("<p class=\"formula\"" + dirAttr(blk.Dir) + ">" + s + "</p>\n")
+			} else if s := r.spans(plainSpans(blk.Spans)); s != "" {
 				b.WriteString("<p class=\"formula\"" + dirAttr(blk.Dir) + ">" + s + "</p>\n")
 			}
 		case docmodel.Paragraph:
@@ -188,7 +196,7 @@ func (r *render) blocks(ctx context.Context, bs []docmodel.Block) error {
 			// added later reaches the default only until that census fails.
 			fallthrough
 		default:
-			if s := spans(blk.Spans); s != "" {
+			if s := r.spans(blk.Spans); s != "" {
 				b.WriteString("<p" + dirAttr(blk.Dir) + ">" + s + "</p>\n")
 			}
 		}
@@ -196,6 +204,59 @@ func (r *render) blocks(ctx context.Context, bs []docmodel.Block) error {
 	closeTo(0)
 	return nil
 }
+
+// displaySpans is a display formula's spans when any of them was cut to a picture: every pictured span its picture,
+// every other span its text with the formula mark taken off (the paragraph carries it). "" when none was cut.
+func (r *render) displaySpans(sp []docmodel.Span) string {
+	any := false
+	for _, s := range sp {
+		if pictured(s) {
+			any = true
+		}
+	}
+	if !any {
+		return ""
+	}
+	var b strings.Builder
+	for _, s := range sp {
+		if pictured(s) {
+			b.WriteString(r.formulaImg(s.Math, esc(docmodel.OneLine(s.Text)), true))
+		} else {
+			b.WriteString(esc(s.Text))
+		}
+	}
+	return b.String()
+}
+
+// pictured says a span is a formula the crop door cut to a picture.
+func pictured(s docmodel.Span) bool {
+	return s.Math != nil && s.Math.Outcome == docmodel.MathOutcomePicture && s.Math.Picture != nil
+}
+
+// formulaImg is a formula's picture as an `<img>`, alt already escaped: sized in points as it stood on its page, and an
+// inline one lowered by its depth below the baseline so it sits on the line. In XHTML the picture is a member of the
+// package (`images/img-N.png`), in HTML a `data:` URL the page's policy allows.
+func (r *render) formulaImg(m *docmodel.Math, alt string, display bool) string {
+	im := m.Picture
+	style := ""
+	if im.WidthPt > 0 && im.HeightPt > 0 {
+		style = "width:" + pt(im.WidthPt) + ";height:" + pt(im.HeightPt)
+		if !display {
+			style += ";vertical-align:-" + pt(m.DepthPt)
+		}
+		style = " style=\"" + style + "\""
+	}
+	mime := xmlw.MIME(im.Ext)
+	if r.xhtml {
+		name := "images/img-" + strconv.Itoa(len(r.pics)+1) + "." + im.Ext
+		r.pics = append(r.pics, Picture{Name: name, MIME: mime, Data: im.Data})
+		return "<img class=\"formula\" alt=\"" + alt + "\" src=\"" + name + "\"" + style + "/>"
+	}
+	return "<img class=\"formula\" alt=\"" + alt + "\" src=\"data:" + mime + ";base64," + base64.StdEncoding.EncodeToString(im.Data) + "\"" + style + ">"
+}
+
+// pt is a length in points for a style.
+func pt(v float64) string { return strconv.FormatFloat(v, 'f', 2, 64) + "pt" }
 
 // plainSpans is spans with their Math taken off: a display formula's paragraph says it is one, so its text is not
 // marked twice.
@@ -263,7 +324,7 @@ func (r *render) table(blk docmodel.Block) {
 			}
 			var ps []string
 			for _, p := range c.Paragraphs {
-				if s := spans(p); s != "" {
+				if s := r.spans(p); s != "" {
 					ps = append(ps, s)
 				}
 			}

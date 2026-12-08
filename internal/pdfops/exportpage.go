@@ -40,8 +40,12 @@ type ExportSpan struct {
 // ExportMath is where a formula stands: its region in the page map's fractions of the displayed page (ADR-088), and
 // whether it is a display (a line of its own) or inline.
 type ExportMath struct {
-	Rect    MapRect
-	Display bool
+	Rect MapRect
+	// Baseline is the formula's baseline as a fraction down the displayed page: what an inline picture's depth below the
+	// line is measured from (P02.S02b). On any turned page (/Rotate 90, 180 or 270) it is the region's bottom, so the
+	// depth is 0 — declared: at 90 and 270 the line runs down the display, and at 180 the "below" of the line is up it.
+	Baseline float64
+	Display  bool
 }
 
 // ExportParagraph is one paragraph in reading order.
@@ -140,8 +144,12 @@ type ExportPage struct {
 	Blocks []ExportBlock
 	// NoText says the page draws no glyph (the walk's fact, not "no line survived": an artifact-only page draws text, /pending 952).
 	NoText bool
-	// Width and Height are the displayed page in points (`displaySpace`): what a positioned writer scales Rect by.
+	// Width and Height are the displayed page in user-space units (`displaySpace`) — points unless the page sets
+	// `/UserUnit`: what a positioned writer scales Rect by.
 	Width, Height float64
+	// UserUnit is the page's `/UserUnit` (PDF 1.6), 1 when it sets none: what a size in user units is multiplied by to
+	// be a size in points (the crop door's picture sizes, P02.S02b).
+	UserUnit float64
 	// Unsupported is the layout limits the grouping reported (D19), never a refusal.
 	Unsupported string
 	// UnstyledLines counts lines that fell back to one plain span; DroppedLinks the links not carried, by cause.
@@ -284,6 +292,7 @@ func exportPageIn(ctx *model.Context, pg pdfread.Page, page int, budget *formWal
 	ep.DroppedLinks = links.Dropped
 	sp := newDisplaySpace(pg)
 	ep.Width, ep.Height = sp.w, sp.h
+	ep.UserUnit = userUnitOf(ctx, pg)
 	ep.NoText, ep.Unsupported, ep.Visibility, ep.Formulas = l.noText, l.unsupported, vis, l.formulaCounts
 	for _, p := range l.paragraphs {
 		ep.Paragraphs = append(ep.Paragraphs, exportParagraph(sp, links, p.lines, p.running, &ep.UnstyledLines))
@@ -403,6 +412,10 @@ func lineSpans(sp displaySpace, links PageLinkSet, ln textLine) []ExportSpan {
 			// The space the line joined after the formula is in its cut (`joinRuns` writes it before the next run's start);
 			// it is the text's, not the formula's.
 			s.Math = &ExportMath{Rect: sp.rect(r.mathBox), Display: r.display}
+			s.Math.Baseline = s.Math.Rect[3]
+			if sp.rot == 0 {
+				_, s.Math.Baseline = sp.point(r.mathBox[0], r.y)
+			}
 			if t := strings.TrimRight(s.Text, " "); t != s.Text {
 				out = append(out, ExportSpan{Text: t, Math: s.Math}, ExportSpan{Text: s.Text[len(t):]})
 				continue

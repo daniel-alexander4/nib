@@ -16,7 +16,10 @@ import (
 // picture adds none (PLAN-image-edit P03.S01): its picture is decoded only inside Import, under Import's caps. A new
 // row is a new decoder, decided here.
 var imageDecoders = map[string]int{
-	"pdfops/exportpage.go":     1,
+	"pdfops/exportpage.go": 1,
+	// The crop door's check that pdftocairo's own output is a PNG (DecodeConfig, its header only), and the page it
+	// draws whole as an uncompressed TIFF to cut a busy page's regions from (ADR-230).
+	"pdfops/formulacrop.go":    2,
 	"pdfops/heifimport.go":     1,
 	"pdfops/importraster.go":   6,
 	"pdfops/pageimages.go":     4,

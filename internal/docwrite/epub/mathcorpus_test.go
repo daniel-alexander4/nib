@@ -62,12 +62,15 @@ func TestMathCorpusEpubs(t *testing.T) {
 			failed++
 			continue
 		}
-		doc, err := modelread.Read(context.Background(), pdf, modelread.Options{Title: id})
+		// Pictures as the route asks for an EPUB (P02.S02b): each formula cut to a picture, so EPUBCheck reads the
+		// package with its picture members.
+		doc, err := modelread.Read(context.Background(), pdf, modelread.Options{Title: id, Pictures: true})
 		if err != nil {
 			t.Errorf("%s: the read failed: %v", id, err)
 			failed++
 			continue
 		}
+		pics := doc.Report.Formulas.Picture
 		book, err := Write(context.Background(), doc)
 		if err != nil || len(book) == 0 {
 			t.Errorf("%s: no EPUB written (%v)", id, err)
@@ -90,7 +93,7 @@ func TestMathCorpusEpubs(t *testing.T) {
 			failed++
 			continue
 		}
-		fmt.Printf("MATHCORPUS epub %s bytes=%d fatals=%d errors=%d warnings=%d seconds=%.1f\n", id, len(book), r.Fatals, r.Errors, r.Warnings, r.Seconds)
+		fmt.Printf("MATHCORPUS epub %s bytes=%d formulaPictures=%d fatals=%d errors=%d warnings=%d seconds=%.1f\n", id, len(book), pics, r.Fatals, r.Errors, r.Warnings, r.Seconds)
 		if r.Fatals+r.Errors > 0 {
 			t.Errorf("%s: %d fatals, %d errors\n%s", id, r.Fatals, r.Errors, r.Output)
 			failed++

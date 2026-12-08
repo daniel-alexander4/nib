@@ -20,9 +20,9 @@ import (
 // Options are what a caller supplies. Title is never read from a path.
 type Options struct {
 	Title string
-	// Pictures says whether the caller's format carries a formula as a picture (D7's "pictures only when wanted"): false
-	// for md and txt, which write the text, and — until P02.S02b wires the crop door — false for every caller, so every
-	// formula is alt-only, cause not-asked.
+	// Pictures says whether the caller's format carries a formula as a picture (D7's "pictures only when wanted"): true for
+	// html, epub, docx and odt, false for md and txt, which write the text — there every formula is alt-only, cause
+	// not-asked, and no process is started.
 	Pictures bool
 }
 
@@ -53,11 +53,17 @@ func Read(ctx context.Context, pdf []byte, opts Options) (docmodel.Document, err
 		byPage, boxes, formulas = treeBlocksWithFormulas(tree, at)
 	}
 	usedTree, usedProposal := false, false
+	// where is the side table that carries each formula's region past `spansOf` (the model stays geometry-free, D7):
+	// filled as the page's blocks are built, read once the page's blocks are final, so a formula is cropped only when it
+	// is written.
+	where := map[*docmodel.Math]pdfops.FormulaRequest{}
+	var maths []*docmodel.Math
+	var reqs []pdfops.FormulaRequest
 	for _, ep := range ed.Pages {
 		if err := ctx.Err(); err != nil {
 			return docmodel.Document{}, err
 		}
-		prop := proposalBlocks(ep)
+		prop := proposalBlocksAt(ep, where)
 		blocks := prop
 		flag := func(cause string) {
 			rep.FlaggedPages = append(rep.FlaggedPages, docmodel.FlaggedPage{Page: ep.Page, Cause: cause})
@@ -66,7 +72,7 @@ func Read(ctx context.Context, pdf []byte, opts Options) (docmodel.Document, err
 		if rep.Tagged {
 			tb := byPage[ep.Page]
 			if takesTree(tb, prop) {
-				blocks, unreadFormulas = withFormulas(tb, ep, formulas)
+				blocks, unreadFormulas = withFormulasAt(tb, ep, formulas, where)
 				blocks = withStyles(blocks, prop)
 				rep.RunningSetAside += countRunning(prop)
 				blocks = withFigures(blocks, ep, boxes)
@@ -118,8 +124,17 @@ func Read(ctx context.Context, pdf []byte, opts Options) (docmodel.Document, err
 				rep.Placeholders[im.Placeholder]++
 			}
 		}
+		maths, reqs = formulasWritten(blocks, ep.Page, where, formulas, maths, reqs)
 		doc.Blocks = append(doc.Blocks, blocks...)
 	}
+	crops, counts, err := Pictures(ctx, pdf, ed.Pages, reqs, opts.Pictures)
+	if err != nil {
+		return docmodel.Document{}, err
+	}
+	for i, m := range maths {
+		applyCrop(m, crops[i])
+	}
+	rep.Formulas = counts
 	switch {
 	case usedTree && usedProposal:
 		rep.Source = docmodel.SourceMixed
@@ -134,7 +149,11 @@ func Read(ctx context.Context, pdf []byte, opts Options) (docmodel.Document, err
 }
 
 // proposalBlocks turns a page's proposed blocks into model blocks.
-func proposalBlocks(ep pdfops.ExportPage) []docmodel.Block {
+func proposalBlocks(ep pdfops.ExportPage) []docmodel.Block { return proposalBlocksAt(ep, nil) }
+
+// proposalBlocksAt is proposalBlocks entering each formula's region in where (nil: nowhere).
+func proposalBlocksAt(ep pdfops.ExportPage, where map[*docmodel.Math]pdfops.FormulaRequest) []docmodel.Block {
+	spansOf := func(p pdfops.ExportParagraph) []docmodel.Span { return spansAt(p, ep.Page, where) }
 	var out []docmodel.Block
 	for _, b := range ep.Blocks {
 		switch {
@@ -178,17 +197,97 @@ func proposalBlocks(ep pdfops.ExportPage) []docmodel.Block {
 	return out
 }
 
-func spansOf(p pdfops.ExportParagraph) []docmodel.Span {
+// spansAt is a paragraph's spans in the model, each formula entering its page and region in where (nil: nowhere). A
+// formula starts as the floor with cause not-asked; the crop door's answer (`applyCrop`) replaces that once the page's
+// blocks are final.
+func spansAt(p pdfops.ExportParagraph, page int, where map[*docmodel.Math]pdfops.FormulaRequest) []docmodel.Span {
 	out := make([]docmodel.Span, 0, len(p.Spans))
 	for _, s := range p.Spans {
 		sp := docmodel.Span{Text: s.Text, Bold: s.Bold, Italic: s.Italic, Link: s.Link}
 		if s.Math != nil {
-			// Until P02.S02b no caller asks for pictures, so every formula is its linear text (D6's floor without the tool).
 			sp.Math = &docmodel.Math{Outcome: docmodel.MathOutcomeAltOnly, Cause: docmodel.MathCauseNotAsked}
+			if where != nil {
+				where[sp.Math] = requestOf(page, s.Math)
+			}
 		}
 		out = append(out, sp)
 	}
 	return out
+}
+
+// requestOf is a carve-out region as a crop request.
+func requestOf(page int, m *pdfops.ExportMath) pdfops.FormulaRequest {
+	return pdfops.FormulaRequest{Page: page, Rect: m.Rect, Baseline: m.Baseline, Display: m.Display}
+}
+
+// formulasWritten appends to maths and reqs each formula the page's final blocks write, in reading order and once: its
+// carve-out region where it has one. A tree formula no region was given to is asked for as `NoRegion` and the door
+// answers it alt-only, cause `no-region`: its element's Place is the column-wide box of its lines, and a crop of it
+// would set the prose around the formula again inside the picture (ADR-230 §5).
+func formulasWritten(blocks []docmodel.Block, page int, where map[*docmodel.Math]pdfops.FormulaRequest, places map[*docmodel.Math]treeFormula,
+	maths []*docmodel.Math, reqs []pdfops.FormulaRequest) ([]*docmodel.Math, []pdfops.FormulaRequest) {
+	seen := map[*docmodel.Math]bool{}
+	add := func(sp []docmodel.Span, display bool) {
+		for _, s := range sp {
+			m := s.Math
+			if m == nil || seen[m] {
+				continue
+			}
+			seen[m] = true
+			rq, ok := where[m]
+			if !ok {
+				if _, isTree := places[m]; !isTree {
+					continue
+				}
+				rq = pdfops.FormulaRequest{Page: page, Display: display, NoRegion: true}
+			}
+			maths, reqs = append(maths, m), append(reqs, rq)
+		}
+	}
+	for _, b := range blocks {
+		add(b.Spans, b.Kind == docmodel.Formula)
+		for _, row := range b.Rows {
+			for _, c := range row {
+				for _, p := range c.Paragraphs {
+					add(p, false)
+				}
+			}
+		}
+	}
+	return maths, reqs
+}
+
+// Pictures is the ONE caller of the crop door (`pdfops.CropFormulas`) and the one summing helper of its outcomes (D6's
+// one-writer pin): `Read` and the presentation (`slidesOf`) both call it. want false (md, txt) starts no process and
+// answers every formula alt-only, cause not-asked. The error is the context's or Nib's shutdown, nothing else.
+func Pictures(ctx context.Context, pdf []byte, pages []pdfops.ExportPage, reqs []pdfops.FormulaRequest, want bool) ([]pdfops.FormulaCrop, docmodel.FormulaOutcomes, error) {
+	var n docmodel.FormulaOutcomes
+	var crops []pdfops.FormulaCrop
+	if want {
+		var err error
+		if crops, err = pdfops.CropFormulas(ctx, pdf, pages, reqs); err != nil {
+			return nil, n, err
+		}
+	} else {
+		crops = make([]pdfops.FormulaCrop, len(reqs))
+		for i := range crops {
+			crops[i] = pdfops.FormulaCrop{Outcome: docmodel.MathOutcomeAltOnly, Cause: docmodel.MathCauseNotAsked}
+		}
+	}
+	for _, c := range crops {
+		n.Count(c.Outcome, c.Cause)
+	}
+	return crops, n, nil
+}
+
+// applyCrop gives a formula the door's answer.
+func applyCrop(m *docmodel.Math, c pdfops.FormulaCrop) {
+	m.Outcome, m.Cause = c.Outcome, c.Cause
+	m.Picture, m.DepthPt = nil, 0
+	if c.Outcome == docmodel.MathOutcomePicture {
+		m.Picture = &docmodel.Image{Data: c.Data, Ext: "png", Width: c.Width, Height: c.Height, WidthPt: c.WidthPt, HeightPt: c.HeightPt}
+		m.DepthPt = c.DepthPt
+	}
 }
 
 func imageOf(f pdfops.ExportFigure) *docmodel.Image {
@@ -406,15 +505,22 @@ func withStyles(tree, prop []docmodel.Block) []docmodel.Block {
 // although it says its /Alt: an /Alt over drawn glyphs is the author's statement, as a Figure's is (ADR-229). A formula
 // that draws no glyphs is kept only where a region stands under it, and is otherwise left out, never invented (R5).
 func withFormulas(blocks []docmodel.Block, ep pdfops.ExportPage, places map[*docmodel.Math]treeFormula) ([]docmodel.Block, int) {
+	return withFormulasAt(blocks, ep, places, nil)
+}
+
+// withFormulasAt is withFormulas entering, for each formula given a region, that region in where (nil: nowhere): the
+// formula is cropped from the region the page draws, not from its element's Place.
+func withFormulasAt(blocks []docmodel.Block, ep pdfops.ExportPage, places map[*docmodel.Math]treeFormula, where map[*docmodel.Math]pdfops.FormulaRequest) ([]docmodel.Block, int) {
 	type region struct {
 		rect [4]float64
 		text string
+		m    *pdfops.ExportMath
 	}
 	var regions []region
 	addFrom := func(p pdfops.ExportParagraph) {
 		for _, sp := range p.Spans {
 			if sp.Math != nil {
-				regions = append(regions, region{[4]float64(sp.Math.Rect), sp.Text})
+				regions = append(regions, region{[4]float64(sp.Math.Rect), sp.Text, sp.Math})
 			}
 		}
 	}
@@ -498,6 +604,9 @@ func withFormulas(blocks []docmodel.Block, ep pdfops.ExportPage, places map[*doc
 		default:
 			sp.Text = pdfops.FormulaUnreadable
 			unread++
+		}
+		if given[f] >= 0 && where != nil && !left[sp.Math] {
+			where[sp.Math] = requestOf(ep.Page, regions[given[f]].m)
 		}
 	}
 	if len(left) == 0 {

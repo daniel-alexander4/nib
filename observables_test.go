@@ -164,8 +164,12 @@ var published = map[string][]string{
 	// PLAN-import-export P02.S03a: a page's links, read today by pagelinks_test.go and by the document model at S03c.
 	"pdfops.PageLink": {"internal/pdfops/pagelinks_test.go"},
 	// PLAN-import-export P02.S03b/c: the export model's page read, consumed by the document model reader (ADR-192).
-	"pdfops.ExportPage":   {"internal/docmodel/read/read.go"},
-	"pdfops.ExportDoc":    {"internal/docmodel/read/read.go"},
+	// P02.S02b: the crop door reads a page's size and /UserUnit (ADR-230) — the one reader of ExportPage.UserUnit.
+	"pdfops.ExportPage": {"internal/docmodel/read/read.go", "internal/pdfops/formulacrop.go"},
+	"pdfops.ExportDoc":  {"internal/docmodel/read/read.go"},
+	// PLAN-pdf-maths P02.S02b (ADR-230): the crop door's answer, turned into the model's picture by `applyCrop` and
+	// drawn at its place by the presentation writer.
+	"pdfops.FormulaCrop":  {"internal/docmodel/read/read.go", "internal/pptxexport/pptxexport.go"},
 	"pdfops.PageLinkSet":  {"internal/pdfops/pagelinks_test.go"},
 	"server.handoffEvent": {"web/app.js"},
 	"server.armRequest":   {"web/app.js", "build/ceremonyrepro.sh"},

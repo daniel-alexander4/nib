@@ -4,6 +4,7 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
+	"reflect"
 	"testing"
 )
 
@@ -49,5 +50,47 @@ func TestAllKindsIsTheConstBlock(t *testing.T) {
 	// Pinned outside the census, so a census that read nothing cannot pass.
 	if len(AllKinds) != 6 {
 		t.Errorf("AllKinds holds %d kinds, pinned at 6", len(AllKinds))
+	}
+}
+
+// TestEveryFormulaOutcomeIsCountedOnce: each outcome and cause of D6's table moves exactly one counter, every counter is
+// reached by one word (a word outside the table by Unknown), and Total sums every counter.
+func TestEveryFormulaOutcomeIsCountedOnce(t *testing.T) {
+	words := [][2]string{{MathOutcomeMathML, ""}, {MathOutcomePicture, ""}}
+	for _, c := range []string{MathCauseNotAsked, MathCauseNoTool, MathCauseToolFailed, MathCauseOverMemory, MathCauseTooLarge,
+		MathCauseOverBudget, MathCauseOverPixels, MathCauseToolStopped, MathCauseOverExportBudget, MathCauseUnconsumedGlyph,
+		MathCauseAmbiguous, MathCauseUnsupported, MathCauseOverBound, MathCauseNoRegion, "no-such-cause"} {
+		words = append(words, [2]string{MathOutcomeAltOnly, c})
+	}
+	ty := reflect.TypeOf(FormulaOutcomes{})
+	if len(words) != ty.NumField() {
+		t.Fatalf("%d words for %d counters: a counter or a word was added without the other", len(words), ty.NumField())
+	}
+	reached := map[int]bool{}
+	var all FormulaOutcomes
+	for _, w := range words {
+		var f FormulaOutcomes
+		f.Count(w[0], w[1])
+		all.Count(w[0], w[1])
+		v := reflect.ValueOf(f)
+		moved := -1
+		for i := 0; i < v.NumField(); i++ {
+			if v.Field(i).Int() != 0 {
+				if moved >= 0 || v.Field(i).Int() != 1 {
+					t.Fatalf("%v moved more than one counter", w)
+				}
+				moved = i
+			}
+		}
+		if moved < 0 || reached[moved] {
+			t.Fatalf("%v moved no counter, or one another word moves (%d)", w, moved)
+		}
+		reached[moved] = true
+		if f.Total() != 1 {
+			t.Errorf("%v: Total %d, want 1 (Total misses %s)", w, f.Total(), ty.Field(moved).Name)
+		}
+	}
+	if all.Total() != len(words) {
+		t.Errorf("Total %d, want %d", all.Total(), len(words))
 	}
 }

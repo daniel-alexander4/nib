@@ -7,6 +7,7 @@ package docx
 
 import (
 	"context"
+	"math"
 	"strconv"
 	"strings"
 
@@ -174,6 +175,18 @@ func (w *writer) spans(sp []docmodel.Span, rtl, bold bool) string {
 			rpr += `<w:i/>`
 		}
 		linked := s.Link != "" && xmlw.SafeLink(s.Link)
+		if m := s.Math; m != nil && m.Outcome == docmodel.MathOutcomePicture && m.Picture != nil && xmlw.MIME(m.Picture.Ext) != "" {
+			// The formula's picture in the current paragraph (PLAN-pdf-maths D7/D8, P02.S02b): a drawing run sized in
+			// points as it stood, lowered by its depth (w:position, half-points) so it sits on the line; its description
+			// is the formula's linear text.
+			run := w.drawingRun(m.Picture, int(math.Round(m.Picture.WidthPt*emuPerPt)), int(math.Round(m.Picture.HeightPt*emuPerPt)), docmodel.OneLine(s.Text),
+				position(m.DepthPt))
+			if linked {
+				run = `<w:hyperlink r:id="` + w.link(s.Link) + `" w:history="1">` + run + `</w:hyperlink>`
+			}
+			b.WriteString(run)
+			continue
+		}
 		switch {
 		case s.Math != nil:
 			// A formula is its linear text (PLAN-pdf-maths D7) in a character style of its own, so Word and a reader
@@ -350,16 +363,6 @@ func (w *writer) figure(blk docmodel.Block) {
 		w.body.WriteString(w.para("", `<w:r><w:rPr><w:i/></w:rPr><w:t xml:space="preserve">`+xmlw.Esc("[Picture: "+alt+"]")+`</w:t></w:r>`))
 		return
 	}
-	w.picID++
-	name := "img-" + strconv.Itoa(w.picID) + "." + im.Ext
-	w.media = append(w.media, ziputil.Entry{Name: "word/media/" + name, Data: im.Data})
-	if im.Ext == "png" {
-		w.hasPNG = true
-	} else {
-		w.hasJPG = true
-	}
-	id := "rIdP" + strconv.Itoa(w.picID)
-	w.rels = append(w.rels, rel{id: id, typ: "http://schemas.openxmlformats.org/officeDocument/2006/relationships/image", target: "media/" + name})
 	cx, cy := fallbackW, fallbackH
 	if im.Width > 0 && im.Height > 0 {
 		iw, ih := min(im.Width, xmlw.MaxPx), min(im.Height, xmlw.MaxPx) // Word's own extent limit is 22 inches each way
@@ -370,13 +373,47 @@ func (w *writer) figure(blk docmodel.Block) {
 		}
 		cy = max(cy, 1)
 	}
+	w.body.WriteString(w.para("", w.drawingRun(im, cx, cy, alt, "")))
+}
+
+// emuPerPt is DrawingML's units in a point.
+const emuPerPt = 12700
+
+// position is the run property that lowers an inline picture by depth points (w:position is in half-points, negative
+// lowers), or "" for none.
+func position(depth float64) string {
+	h := int(math.Round(depth * 2))
+	if h <= 0 {
+		return ""
+	}
+	return `<w:position w:val="-` + strconv.Itoa(h) + `"/>`
+}
+
+// drawingRun is a picture as one run holding an inline drawing cx by cy EMU, the picture a media part of the package,
+// its description alt (escaped here) and rpr its run properties. The figure and the inline formula both write through
+// it.
+func (w *writer) drawingRun(im *docmodel.Image, cx, cy int, alt, rpr string) string {
+	w.picID++
+	name := "img-" + strconv.Itoa(w.picID) + "." + im.Ext
+	w.media = append(w.media, ziputil.Entry{Name: "word/media/" + name, Data: im.Data})
+	if im.Ext == "png" {
+		w.hasPNG = true
+	} else {
+		w.hasJPG = true
+	}
+	id := "rIdP" + strconv.Itoa(w.picID)
+	w.rels = append(w.rels, rel{id: id, typ: "http://schemas.openxmlformats.org/officeDocument/2006/relationships/image", target: "media/" + name})
+	cx, cy = max(cx, 1), max(cy, 1)
 	sx, sy := strconv.Itoa(cx), strconv.Itoa(cy)
 	n := strconv.Itoa(w.picID)
-	w.body.WriteString(w.para("", `<w:r><w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0"><wp:extent cx="`+sx+`" cy="`+sy+`"/>`+
-		`<wp:docPr id="`+n+`" name="Picture `+n+`" descr="`+xmlw.Esc(alt)+`"/><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture">`+
-		`<pic:pic><pic:nvPicPr><pic:cNvPr id="`+n+`" name="`+name+`"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="`+id+`"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill>`+
-		`<pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="`+sx+`" cy="`+sy+`"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic>`+
-		`</a:graphicData></a:graphic></wp:inline></w:drawing></w:r>`))
+	if rpr != "" {
+		rpr = `<w:rPr>` + rpr + `</w:rPr>`
+	}
+	return `<w:r>` + rpr + `<w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0"><wp:extent cx="` + sx + `" cy="` + sy + `"/>` +
+		`<wp:docPr id="` + n + `" name="Picture ` + n + `" descr="` + xmlw.Esc(alt) + `"/><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture">` +
+		`<pic:pic><pic:nvPicPr><pic:cNvPr id="` + n + `" name="` + name + `"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="` + id + `"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill>` +
+		`<pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="` + sx + `" cy="` + sy + `"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic>` +
+		`</a:graphicData></a:graphic></wp:inline></w:drawing></w:r>`
 }
 
 func (w *writer) numbering() string {
