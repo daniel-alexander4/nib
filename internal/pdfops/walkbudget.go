@@ -46,7 +46,8 @@ type formWalkBudget struct {
 	// builtin holds each simple font program's built-in encoding by the program's object number — `builtinEncoding`.
 	// Kept across `nextPage`, like cidW: a document's pages share their fonts.
 	builtin      map[int]heldBuiltin
-	builtinReads int // programs actually read, for the test that pins read-once
+	builtinReads int   // programs actually read, for the test that pins read-once
+	builtinBytes int64 // bytes they inflated to, against maxBuiltinBytes
 }
 
 // maxHeldWidths bounds how many `/W` entries a budget keeps between pages: sixteen whole 65,536-CID tables. A

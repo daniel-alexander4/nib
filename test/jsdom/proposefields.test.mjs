@@ -105,6 +105,27 @@ test('underscores are a blank, and a box drawn as a character is a checkbox', ()
   assert.deepEqual(proposeFields(page({ text: [label(100, 200, 142, 212, c3.join(''), { chars: c3, cuts: k3 })] })), []);
 });
 
+test('a glyph whose entry ends in an in-run word gap (ADR-227) is still a box or an underscore', () => {
+  // As Go writes it for `[(☐) -400 (Yes)] TJ` and `[(____) -400 (Date)] TJ`: the gap's space on the glyph before it.
+  const chars = ['☐ ', 'Y', 'e', 's', ' ', '_', '_', '_', '_ ', 'D', 'a', 't', 'e'];
+  const cuts = chars.map((_, i) => X(100 + 6 * i)); cuts.push(X(100 + 6 * chars.length));
+  const fields = proposeFields(page({ text: [label(100, 200, 100 + 6 * chars.length, 212, chars.join(''), { chars, cuts })] }));
+  assert.deepEqual(fields.map((f) => [f.kind, f.from]).sort(), [['check', 'glyph'], ['text', 'underscores']]);
+  const blank = pts(fields.find((f) => f.kind === 'text'));
+  assert.ok(about(blank, [130, 200, 154, 212], 0.1), `the blank is ${blank}, want the four underscores`);
+  // The gap ends a blank: four and four either side of one are two blanks, never one across the gap.
+  const c8 = ['_', '_', '_', '_ ', '_', '_', '_', '_'], k8 = c8.map((_, i) => X(100 + 6 * i)); k8.push(X(100 + 6 * c8.length));
+  assert.equal(proposeFields(page({ text: [label(100, 200, 148, 212, c8.join(''), { chars: c8, cuts: k8 })] })).length, 2);
+  // A cell holding a gap is the glyph and the gap: the box is no wider than it is high, the blank stops one
+  // underscore past its last one's start.
+  const cg = ['☐ ', 'Y', 'e', 's', ' ', '_', '_', '_', '_ ', 'N'];
+  const kg = [100, 130, 136, 142, 148, 154, 160, 166, 172, 190, 196].map(X); // the box's cell 30pt, its last _ 18pt
+  const got = proposeFields(page({ text: [label(100, 200, 196, 212, cg.join(''), { chars: cg, cuts: kg })] }));
+  assert.ok(about(pts(got.find((f) => f.kind === 'check')).filter((_, i) => i % 2 === 0), [100, 112], 1.6), 'the box takes the gap');
+  const bl = pts(got.find((f) => f.kind === 'text'));
+  assert.ok(about([bl[0], bl[2]], [154, 178], 0.1), `the blank is ${bl}, want 154..178`);
+});
+
 test('nothing is proposed where the document already has a field, on a page with no text, or from hidden text', () => {
   const shapes = rowOf(100, 400);
   assert.deepEqual(proposeFields(page({ shapes, widgets: [{ kind: 'text', name: 'city', rect: rect(100, 104, 400, 124) }] })), []);

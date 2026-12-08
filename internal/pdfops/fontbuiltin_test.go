@@ -199,4 +199,11 @@ func TestType1BuiltinEncodingReadsOnlyItsEntries(t *testing.T) {
 	if _, ok := type1BuiltinEncoding([]byte("/FontName /X def")); ok {
 		t.Error("a program with no /Encoding was read")
 	}
+	// The clear text ending inside the array (cut at eexec) is no encoding, and a longer key is not `/Encoding`.
+	if _, ok := type1BuiltinEncoding([]byte("/Encoding 256 array dup 97 /a put currentfile eexec")); ok {
+		t.Error("an array the clear text ends inside was read")
+	}
+	if enc, ok := type1BuiltinEncoding([]byte("/EncodingScheme (x) def /Encoding 256 array dup 97 /a put readonly def")); !ok || enc.names['a'] != "a" {
+		t.Errorf("a longer key before /Encoding: read %v %+v, want a named — /EncodingScheme was taken for /Encoding", ok, enc)
+	}
 }

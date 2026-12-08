@@ -967,12 +967,22 @@ export function proposeFields(map) {
     if (t.hidden) continue;
     const chars = t.chars && t.cuts && t.cuts.length === t.chars.length + 1 ? t.chars : null;
     if (!chars) { if (/^_{4,}$/.test(t.text.trim())) push('text', t.rect, 'underscores'); continue; }
+    // An entry may end in the space of a word gap inside the run (ADR-227): its glyph is the entry trimmed, and the
+    // gap ends a blank — the underscores after it are the next one.
     for (let i = 0; i < chars.length; i++) {
-      if (BOX_GLYPHS.has(chars[i])) { push('check', [t.cuts[i], t.rect[1], t.cuts[i + 1], t.rect[3]], 'glyph'); continue; }
-      if (chars[i] !== '_') continue;
+      const c = chars[i].trimEnd();
+      // A cell whose entry ends in a gap holds the gap too: a box is drawn no wider than it is high, and a blank ends
+      // one underscore's width after its last one begins.
+      if (BOX_GLYPHS.has(c)) {
+        const right = c === chars[i] ? t.cuts[i + 1] : Math.min(t.cuts[i + 1], t.cuts[i] + (t.rect[3] - t.rect[1]) * map.height / map.width);
+        push('check', [t.cuts[i], t.rect[1], right, t.rect[3]], 'glyph');
+        continue;
+      }
+      if (c !== '_') continue;
       let j = i;
-      while (j + 1 < chars.length && chars[j + 1] === '_') j++;
-      if (j - i + 1 >= 4) push('text', [t.cuts[i], t.rect[1], t.cuts[j + 1], t.rect[3]], 'underscores');
+      while (j + 1 < chars.length && chars[j] === '_' && chars[j + 1].trimEnd() === '_') j++;
+      const end = chars[j] === '_' || j === i ? t.cuts[j + 1] : Math.min(t.cuts[j + 1], 2 * t.cuts[j] - t.cuts[j - 1]);
+      if (j - i + 1 >= 4) push('text', [t.cuts[i], t.rect[1], end, t.rect[3]], 'underscores');
       i = j;
     }
   }
@@ -1081,17 +1091,43 @@ function layerMatches(map, patterns, runs, hidden) {
     // The row as a string, each character knowing which glyph of which run drew it (null: a space between runs).
     let s = '';
     const at = [];
+    // A word letter-spaced past the word gap inside its run ("S M I T H") reads with a space between its letters, in
+    // the map as in pdf.js: the row is searched a second time with those spaces taken out, and a match that crosses
+    // one is boxed too (P01 phase-close review). Only a gap with ONE glyph on each side is taken out — between words
+    // of two or more glyphs (pdfTeX sets a whole line as one TJ) a gap is the word space and stays, or "an" would be
+    // found across "Dean now". inRun marks the ones taken out; compact is s without them, back its indices into s.
+    // Every array here has one entry per UTF-16 unit of s, as a match's index counts: a glyph outside the BMP is two.
+    const inRun = [];
+    let compact = '';
+    const back = [];
     const starts = [0]; // where in s a stretch begins: the row's start, and after each gap a column would leave
     row.runs.forEach((t, k) => {
       if (k > 0) {
         const prev = row.runs[k - 1];
         // A space by the one word-gap rule, which the map carries (`wordGapEm`, ADR-227): wider than that many ems of
-        // the LARGER of the two runs, as Go measures it. A gap inside a run is already a space in its chars.
+        // the LARGER of the two runs. Go's `joinRuns` measures from the line's furthest right edge in the larger of the
+        // line so far and the run; a row here is read pair by pair, so on a line where a larger run comes first the
+        // two can differ. A gap inside a run is already a space in its chars.
         const gapPt = (t.rect[0] - prev.rect[2]) * map.width;
-        if (gapPt > map.wordGapEm * Math.max(t.size, prev.size) * map.height && !/\s$/.test(s)) { s += ' '; at.push(null); }
+        if (gapPt > map.wordGapEm * Math.max(t.size, prev.size) * map.height && !/\s$/.test(s)) {
+          s += ' '; at.push(null); inRun.push(false); compact += ' '; back.push(at.length - 1);
+        }
         if (gapPt > WRAP_GAP * Math.min(t.size, prev.size) * map.height) starts.push(s.length);
       }
-      t.chars.forEach((c, i) => { for (const ch of c) { s += ch; at.push({ t, i, k }); } });
+      // The space of a word gap inside the run (ADR-227) ends a non-space entry; a space glyph is an entry of its own.
+      const gapAfter = t.chars.map((c) => c.trimEnd() !== '' && c !== c.trimEnd());
+      const blank = (i) => !t.chars[i].trim();
+      const lone = (i) => i < t.chars.length && !blank(i) && (i === 0 || gapAfter[i - 1] || blank(i - 1)) &&
+        (gapAfter[i] || i === t.chars.length - 1 || blank(i + 1));
+      t.chars.forEach((c, i) => {
+        const body = c.trimEnd();
+        const out = gapAfter[i] && lone(i) && lone(i + 1);
+        for (let u = 0; u < c.length; u++) {
+          const gap = out && u >= body.length;
+          s += c[u]; at.push({ t, i, k }); inRun.push(gap);
+          if (!gap) { compact += c[u]; back.push(at.length - 1); }
+        }
+      });
     });
     // The box over s[from, to): null when it holds no ink.
     const boxOf = (from, to) => {
@@ -1119,13 +1155,30 @@ function layerMatches(map, patterns, runs, hidden) {
       if (inked) box.hold = [x0 - px, r0 - py, x1 + px, r1 + py];
       return box;
     };
-    for (const re of patterns) {
+    const found = patterns.map(() => []); // each pattern's matches in s, as [from, to)
+    patterns.forEach((re, p) => {
       re.lastIndex = 0;
       let m;
       while ((m = re.exec(s))) {
         if (!m[0].length) { re.lastIndex++; continue; }
+        found[p].push([m.index, m.index + m[0].length]);
         const box = boxOf(m.index, m.index + m[0].length);
         if (box) out.push(box);
+      }
+    });
+    if (inRun.some(Boolean)) {
+      for (const [p, re] of patterns.entries()) {
+        re.lastIndex = 0;
+        let m;
+        while ((m = re.exec(compact))) {
+          if (!m[0].length) { re.lastIndex++; continue; }
+          const from = back[m.index], to = back[m.index + m[0].length - 1] + 1;
+          // The row's own search found it, or a match of the same pattern over the same glyphs (a pattern whose
+          // separators are optional matches both readings).
+          if (!inRun.slice(from, to).some(Boolean) || found[p].some(([a, b]) => a < to && from < b)) continue;
+          const box = boxOf(from, to);
+          if (box) out.push(box);
+        }
       }
     }
     starts.forEach((from, n) => {

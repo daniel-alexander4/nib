@@ -3,9 +3,11 @@ package pdfops
 import (
 	"bytes"
 	"encoding/binary"
+	"errors"
 	"strconv"
 
 	"nib/internal/fontcode"
+	"nib/internal/pdfread"
 
 	"github.com/pdfcpu/pdfcpu/pkg/pdfcpu/model"
 	"github.com/pdfcpu/pdfcpu/pkg/pdfcpu/types"
@@ -34,6 +36,12 @@ const (
 	maxT1EncodingTokens = 4096
 	// maxHeldBuiltin bounds the programs one budget keeps the encoding of between pages.
 	maxHeldBuiltin = 512
+	// fontEncodingLimit is the most a program may inflate to for its encoding to be read: a simple font draws at most
+	// 256 glyphs, and a whole Computer Modern face is under 100 KB. A program past it gives no encoding (counted).
+	fontEncodingLimit = 4 << 20
+	// maxBuiltinBytes is the most one budget (a document's read) inflates for built-in encodings, so a file of many
+	// small compressed bombs costs this and not 32 MiB a font (P01 phase-close review). Past it no program is read.
+	maxBuiltinBytes = 64 << 20
 )
 
 // builtinProgram finds the program a simple Type 1 font draws from, and which reader it needs — or nil.
@@ -116,12 +124,18 @@ func (b *formWalkBudget) builtinEncoding(xt *model.XRefTable, prog types.Object,
 			return e.enc, e.ok
 		}
 	}
-	enc, ok := readBuiltinEncoding(xt, prog, kind)
+	if b != nil && b.builtinBytes >= maxBuiltinBytes {
+		return builtinEncoding{}, false // the document has inflated its share of programs: its glyphs stay counted
+	}
+	enc, n, ok := readBuiltinEncoding(xt, prog, kind)
 	if b == nil {
 		return enc, ok
 	}
 	b.builtinReads++
-	if nr >= 0 && len(b.builtin) < maxHeldBuiltin {
+	b.builtinBytes += n
+	// A program that gave nothing is held past maxHeldBuiltin too (an entry with no names, at most one an object), so a
+	// bomb is never inflated twice.
+	if nr >= 0 && (len(b.builtin) < maxHeldBuiltin || !ok) {
 		if b.builtin == nil {
 			b.builtin = map[int]heldBuiltin{}
 		}
@@ -135,15 +149,23 @@ type heldBuiltin struct {
 	ok  bool
 }
 
-func readBuiltinEncoding(xt *model.XRefTable, prog types.Object, kind int) (builtinEncoding, bool) {
-	b, ok := fontProgram(xt, prog)
-	if !ok {
-		return builtinEncoding{}, false
+// readBuiltinEncoding reads one program's encoding, and how many bytes it inflated to find it — the whole limit for a
+// program refused past it, which was inflated that far before the refusal.
+func readBuiltinEncoding(xt *model.XRefTable, prog types.Object, kind int) (builtinEncoding, int64, bool) {
+	b, err := fontProgram(xt, prog, fontEncodingLimit)
+	if errors.Is(err, pdfread.ErrDecodeLimit) {
+		return builtinEncoding{}, fontEncodingLimit, false
 	}
+	if err != nil {
+		return builtinEncoding{}, 0, false
+	}
+	n := int64(len(b))
 	if kind == inkCFF {
-		return cffBuiltinEncoding(b)
+		enc, ok := cffBuiltinEncoding(b)
+		return enc, n, ok
 	}
-	return type1BuiltinEncoding(b)
+	enc, ok := type1BuiltinEncoding(b)
+	return enc, n, ok
 }
 
 // type1BuiltinEncoding reads `/Encoding` from a Type 1 program's clear text: `StandardEncoding`, or an array filled by
@@ -153,7 +175,7 @@ func type1BuiltinEncoding(b []byte) (builtinEncoding, bool) {
 	if cut := bytes.Index(b, []byte("eexec")); cut >= 0 {
 		clear = b[:cut]
 	}
-	m := bytes.Index(clear, []byte("/Encoding"))
+	m := encodingKey(clear)
 	if m < 0 {
 		return builtinEncoding{}, false
 	}
@@ -170,8 +192,10 @@ func type1BuiltinEncoding(b []byte) (builtinEncoding, bool) {
 	next := func() string { tokens++; return lx.token() } // every token read counts against the bound, an entry's four too
 	for tokens < maxT1EncodingTokens && lx.p < len(clear) {
 		switch t := next(); t {
-		case "", "def":
+		case "def":
 			return builtinEncoding{names: names}, true
+		case "": // the clear text ended inside the array
+			return builtinEncoding{}, false
 		case "dup":
 			code, err := strconv.Atoi(next())
 			name := next()
@@ -358,3 +382,23 @@ func cffCharset(b []byte, at, nGlyphs int) ([]int, bool) {
 	}
 	return sids, true
 }
+
+// encodingKey is where the clear text's `/Encoding` key begins, passing over a longer key that starts with it
+// (`/EncodingScheme`); -1 when there is none.
+func encodingKey(clear []byte) int {
+	key := []byte("/Encoding")
+	for from := 0; ; {
+		m := bytes.Index(clear[from:], key)
+		if m < 0 {
+			return -1
+		}
+		m += from
+		if end := m + len(key); end == len(clear) || t1Delimiter(clear[end]) {
+			return m
+		}
+		from = m + len(key)
+	}
+}
+
+// t1Delimiter is whether c ends a PostScript name: white space or one of the self-delimiting characters.
+func t1Delimiter(c byte) bool { return psSpace(c) || bytes.IndexByte([]byte("()<>[]{}/%"), c) >= 0 }

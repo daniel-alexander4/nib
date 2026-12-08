@@ -379,3 +379,102 @@ func TestAWordBoundaryIsNotAKernPair(t *testing.T) {
 		t.Error("a 0.2 em word gap under Tz 200 was lent as a kern pair")
 	}
 }
+
+// TestTheBuiltinReadIsBounded — a program inflating past fontEncodingLimit gives no encoding, and once a document's
+// budget has inflated maxBuiltinBytes no further program is read: its glyphs stay counted as unread.
+func TestTheBuiltinReadIsBounded(t *testing.T) {
+	dict, extra := cffFont(cffProgram(nil, []int{34}, nil, 2))
+	page := coreInkPage(dict, "(axy)", mergeObjs(extra))
+	if got, _ := textOn1(t, page, nil); got != "axy" {
+		t.Fatalf("the control reads %q, want axy — the stimulus is missing", got)
+	}
+	spent := newFormWalkBudget(1)
+	spent.builtinBytes = maxBuiltinBytes
+	if got, _ := textOn1(t, page, spent); got != "" {
+		t.Errorf("a budget past maxBuiltinBytes read %q, want nothing", got)
+	}
+	big := streamObject("/Subtype /Type1C", string(cffProgram(nil, []int{34}, nil, 2))+strings.Repeat("\x00", fontEncodingLimit))
+	extra[7] = big
+	if got, _ := textOn1(t, coreInkPage(dict, "(axy)", mergeObjs(extra)), nil); got != "" {
+		t.Errorf("a program past fontEncodingLimit read %q, want nothing", got)
+	}
+}
+
+// textOn1 is page 1's run text read with the given walk budget (nil: the page's own).
+func textOn1(t *testing.T, pdf []byte, b *formWalkBudget) (string, int) {
+	t.Helper()
+	ctx, err := pdfread.Validated(pdf, model.NewDefaultConfiguration())
+	if err != nil {
+		t.Fatal(err)
+	}
+	pr, err := readPageShapes(ctx, pdfread.Pages(ctx)[0], b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var sb strings.Builder
+	for _, r := range pr.runs {
+		sb.WriteString(r.text)
+	}
+	return sb.String(), len(pr.runs)
+}
+
+// TestARuleWithGapsInsideItsRunIsStillARule — a rule of dashes set as one TJ whose gaps pass the word-gap rule reads
+// with spaces inside its run (ADR-227); it is still only rule glyphs.
+func TestARuleWithGapsInsideItsRunIsStillARule(t *testing.T) {
+	for _, c := range []struct {
+		s    string
+		want bool
+	}{{"———", true}, {" —— —— ", true}, {"— — —", true}, {"— a —", false}, {" ", false}} {
+		if got := onlyRuleGlyphs(c.s); got != c.want {
+			t.Errorf("onlyRuleGlyphs(%q) = %v, want %v", c.s, got, c.want)
+		}
+	}
+}
+
+// TestAPageAfterASpentBudgetStillReadsItsLayer — the OCR checks share one walk budget; a page before this one that spent
+// it must not cost this page its answer (P01 phase-close review): a layer missed is a second one stamped (ADR-094).
+func TestAPageAfterASpentBudgetStillReadsItsLayer(t *testing.T) {
+	pdf := coreInkPage("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>", "3 Tr (Hello)", nil)
+	ctx, err := pdfread.Validated(pdf, model.NewDefaultConfiguration())
+	if err != nil {
+		t.Fatal(err)
+	}
+	pg := pdfread.Pages(ctx)[0]
+	if hidden, _, err := textOn(ctx, pg, nil); err != nil || !hidden {
+		t.Fatalf("the control: hidden=%v err=%v — the stimulus is missing", hidden, err)
+	}
+	spent := newFormWalkBudget(1)
+	spent.over = "spent by an earlier page"
+	if hidden, _, err := textOn(ctx, pg, spent); err != nil || !hidden {
+		t.Errorf("after a spent budget: hidden=%v err=%v, want the page's layer read", hidden, err)
+	}
+}
+
+// TestABombRefusedForItsEncodingIsChargedAndHeld — a program refused past fontEncodingLimit was inflated that far, so the
+// document's total is charged it, and the refusal is held even past maxHeldBuiltin so the bomb is not inflated again.
+func TestABombRefusedForItsEncodingIsChargedAndHeld(t *testing.T) {
+	dict, extra := cffFont(cffProgram(nil, []int{34}, nil, 2))
+	extra[7] = streamObject("/Subtype /Type1C", string(cffProgram(nil, []int{34}, nil, 2))+strings.Repeat("\x00", fontEncodingLimit))
+	pdf := coreInkPage(dict, "(axy)", mergeObjs(extra))
+	b := newFormWalkBudget(1)
+	for i := 0; i < maxHeldBuiltin; i++ {
+		b.builtin = mapOrNew(b.builtin)
+		b.builtin[-2-i] = heldBuiltin{}
+	}
+	textOn1(t, pdf, b)
+	if b.builtinBytes != fontEncodingLimit {
+		t.Errorf("a refused program charged %d bytes, want fontEncodingLimit %d", b.builtinBytes, fontEncodingLimit)
+	}
+	reads := b.builtinReads
+	textOn1(t, pdf, b)
+	if b.builtinReads != reads {
+		t.Errorf("the refused program was read again past maxHeldBuiltin (%d reads → %d)", reads, b.builtinReads)
+	}
+}
+
+func mapOrNew(m map[int]heldBuiltin) map[int]heldBuiltin {
+	if m == nil {
+		return map[int]heldBuiltin{}
+	}
+	return m
+}

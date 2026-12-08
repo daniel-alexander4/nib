@@ -53,17 +53,24 @@ const (
 )
 
 // hiddenTextOn is whether a page sets invisible text, as the page map reads it (`MapText.Hidden`): the one rule for
-// "this page has a text layer" (ADR-094), asked before a layer is added and after one is taken out.
-func hiddenTextOn(ctx *model.Context, pg pdfread.Page) (bool, error) {
-	hidden, _, err := textOn(ctx, pg)
+// "this page has a text layer" (ADR-094), asked before a layer is added and after one is taken out. budget is the
+// loop's one walk budget (nil: the page's own), so a font read on one page is not read again on the next.
+func hiddenTextOn(ctx *model.Context, pg pdfread.Page, budget *formWalkBudget) (bool, error) {
+	hidden, _, err := textOn(ctx, pg, budget)
 	return hidden, err
 }
 
 // textOn is the one read behind both answers about a page's text: hidden is "it carries invisible text" (a text
 // layer), and unread is "it sets no glyph at all and yet paints something" — a scan nothing has read, or text drawn
 // as outlines, which this reader cannot tell from one. A page that paints nothing is blank and is neither.
-func textOn(ctx *model.Context, pg pdfread.Page) (hidden, unread bool, err error) {
-	pr, err := readPageShapes(ctx, pg)
+func textOn(ctx *model.Context, pg pdfread.Page, budget *formWalkBudget) (hidden, unread bool, err error) {
+	pr, err := readPageShapes(ctx, pg, budget)
+	if err != nil && budget != nil && budget.err() != nil {
+		// The loop's one budget is spent, by this page or one before it: the page is read as it was before the budget
+		// was shared, on its own, so a hostile page costs the pages after it no answer they had (a layer missed is a
+		// second layer stamped, ADR-094; a scan missed is a page no search names, ADR-106).
+		pr, err = readPageShapes(ctx, pg)
+	}
 	if err != nil {
 		return false, false, err
 	}
@@ -459,7 +466,7 @@ func (rm *layerRemoval) removeFrom(pg pdfread.Page) (TextLayerKind, error) {
 	if err := setPageContent(rm.ctx, pg.Dict, edited); err != nil {
 		return "", err
 	}
-	if still, herr := hiddenTextOn(rm.ctx, pg); herr != nil || still {
+	if still, herr := hiddenTextOn(rm.ctx, pg, rm.budget); herr != nil || still {
 		if had {
 			pg.Dict["Contents"] = was
 		} else {
@@ -638,7 +645,7 @@ func TextPages(pdf []byte) (layers map[int]TextLayerKind, unread []int, err erro
 	unread = []int{}
 	rm := newLayerRemoval(ctx)
 	for _, pg := range pdfread.Pages(ctx) {
-		has, bare, herr := textOn(ctx, pg)
+		has, bare, herr := textOn(ctx, pg, rm.budget)
 		if herr != nil {
 			continue
 		}
@@ -667,7 +674,7 @@ func removeOwnTextLayers(pdf []byte, pages map[int]bool) (out []byte, removed []
 			if !pages[pg.Nr] {
 				continue
 			}
-			if has, herr := hiddenTextOn(ctx, pg); herr != nil || !has {
+			if has, herr := hiddenTextOn(ctx, pg, rm.budget); herr != nil || !has {
 				continue
 			}
 			kind, rerr := rm.removeFrom(pg)

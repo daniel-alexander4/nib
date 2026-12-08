@@ -59,8 +59,9 @@ func PagesWithTextLayer(pdf []byte) (map[int]bool, error) {
 		return nil, err
 	}
 	out := map[int]bool{}
+	budget := newFormWalkBudget(ctx.PageCount)
 	for _, pg := range pdfread.Pages(ctx) {
-		if has, herr := hiddenTextOn(ctx, pg); herr == nil && has {
+		if has, herr := hiddenTextOn(ctx, pg, budget); herr == nil && has {
 			out[pg.Nr] = true
 		}
 	}

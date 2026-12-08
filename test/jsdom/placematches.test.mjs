@@ -390,3 +390,41 @@ test('the word gap between runs is the map\'s rule, measured in the LARGER run\'
   // And the threshold is the map's: a map that says 0.3 reads that same gap as no space.
   assert.equal(matchesInMap({ ...small, wordGapEm: 0.3 }, [re('abcd')]).length, 1, 'the threshold was not read from the map');
 });
+
+test('a word letter-spaced inside its run past the word gap is still found, and its spaces take no ink', () => {
+  // As Go writes `[(S) -300 (M) -300 (I) -300 (T) -300 (H)] TJ` (ADR-227): each gap's space on the letter before it.
+  const chars = ['S ', 'M ', 'I ', 'T ', 'H'];
+  const t = { rect: [100 / W, 200 / H, 160 / W, 212 / H], text: chars.join(''), size: 10 / H, chars,
+    cuts: [100, 112, 124, 136, 148, 160].map((x) => x / W) };
+  const got = matchesInMap(page([t]), [re('smith')]);
+  assert.equal(got.length, 1, 'a tracked word was not found: a redaction search would miss it');
+  assert.deepEqual(pts(got[0]).filter((_, i) => i % 2 === 0), [99.25, 160.75]);
+  // The spaced reading is still searchable, and a word with no gap inside it is found once, not twice.
+  assert.equal(matchesInMap(page([t]), [re('S M I T H')]).length, 1);
+  const prose = { ...run(100, 230, 'is a'), chars: ['i', 's ', 'a'], cuts: [100, 106, 118, 124].map((x) => x / W) };
+  assert.equal(matchesInMap(page([prose]), [re('is')]).length, 1);
+  // A space glyph the producer drew is a real space: it is not taken out.
+  assert.equal(matchesInMap(page([run(100, 260, 'S M')]), [re('SM')]).length, 0);
+});
+
+test('a word gap between words of two or more glyphs stays a space in the second reading', () => {
+  // pdfTeX's line "Dean now" as one TJ: a search for "ann" must not box across the word space.
+  const chars = ['D', 'e', 'a', 'n ', 'n', 'o', 'w'];
+  const t = { rect: [100 / W, 200 / H, 148 / W, 212 / H], text: chars.join(''), size: 10 / H, chars,
+    cuts: [100, 106, 112, 118, 130, 136, 142, 148].map((x) => x / W) };
+  assert.equal(matchesInMap(page([t]), [re('ann')]).length, 0);
+  // A pattern whose separators are optional finds a letter-spaced number once, not once a reading.
+  const d = ['1 ', '2 ', '3 ', '4'];
+  const n = { rect: [100 / W, 230 / H, 148 / W, 242 / H], text: d.join(''), size: 10 / H, chars: d,
+    cuts: [100, 112, 124, 136, 148].map((x) => x / W) };
+  assert.equal(matchesInMap(page([n]), [re('\\d\\s?\\d\\s?\\d\\s?\\d', 'g')]).length, 1);
+});
+
+test('a glyph outside the BMP earlier in the row does not shift a later box', () => {
+  const chars = ['\u{1D465}', ' ', '=', ' ', 'S', 'm', 'i', 't', 'h'];
+  const t = { rect: [100 / W, 200 / H, 154 / W, 212 / H], text: chars.join(''), size: 10 / H, chars,
+    cuts: chars.map((_, i) => (100 + 6 * i) / W).concat(154 / W) };
+  const got = matchesInMap(page([t]), [re('smith')]);
+  assert.equal(got.length, 1);
+  assert.deepEqual(pts(got[0]).filter((_, i) => i % 2 === 0), [123.25, 154.75]);
+});

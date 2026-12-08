@@ -34,7 +34,9 @@ type MapText struct {
 	Text string  `json:"text"`
 	// Cuts are the run's glyph boundaries along its baseline, as fractions of the page in the direction the run
 	// advances: len(Chars)+1 of them, Cuts[i]..Cuts[i+1] being Chars[i]. From the font's own widths, kerning and
-	// spacing included. Empty for a run that does not read left to right on the displayed page.
+	// spacing included. Empty for a run that does not read left to right on the displayed page. A Chars entry may END in
+	// a space no glyph drew: a word gap inside the run (ADR-227), carried on the glyph before it, whose cell holds the
+	// gap — so a reader comparing an entry with a glyph compares its trimmed text. Chars joined is Text.
 	Cuts  []float64 `json:"cuts,omitempty"`
 	Chars []string  `json:"chars,omitempty"`
 	// Size is the text's height as a fraction of the page's height.

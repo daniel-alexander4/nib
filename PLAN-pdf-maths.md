@@ -138,7 +138,7 @@ Stage 1 seed and Stage 2 grill: the hand-off plus the Nib-side grill of 2026-12-
 
 ## Build order
 
-### P01 — TeX-made PDFs read as words and paragraphs
+### P01 — TeX-made PDFs read as words and paragraphs *(done 2026-12-07, v2.62.1)*
 **Path:** a pdflatex PDF → `pdfops` decodes every glyph's text (D3) and cuts words at adjustment gaps (D4) → the export reads sentences with spaces → `docmodel/read` → every flowing format.
 Goal: prose in TeX-made PDFs exports as spaced words, read from fonts with and without ToUnicode.
 Exit criteria: on the fixture, `\pdfgentounicode=0` goes from 398 unread glyphs to ≤ the CMEX glyphs the supplement lacks; prose words are spaced; `build/accuracy.sh` and `build/exportfidelity.sh` do not regress; the word multiset agrees with `pdftotext -raw` on the corpus's prose; digest goldens unchanged.

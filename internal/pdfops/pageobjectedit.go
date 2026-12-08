@@ -1170,12 +1170,13 @@ func verifyWritten(out []byte, plans []pageRemoval) error {
 		return RefuseObject(CauseNotRewritable, 0, -1, err)
 	}
 	walked := pdfread.Pages(ctx)
+	budget := newFormWalkBudget(len(plans))
 	for _, p := range plans {
 		if p.page > len(walked) {
 			return RefuseObject(CauseRewriteDiffers, p.page, -1, fmt.Errorf("page %d is not in the written document", p.page))
 		}
 		pg := pageAt(ctx, walked, p.page)
-		pr, err := readPageDrawings(ctx, pg)
+		pr, err := readPageDrawings(ctx, pg, budget)
 		if err != nil {
 			return RefuseObject(CauseRewriteDiffers, p.page, -1, err)
 		}

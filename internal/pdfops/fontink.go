@@ -2,6 +2,7 @@ package pdfops
 
 import (
 	"encoding/binary"
+	"errors"
 	"math"
 
 	"github.com/pdfcpu/pdfcpu/pkg/pdfcpu/model"
@@ -141,18 +142,23 @@ func inkSourceFor(xt *model.XRefTable, d types.Dict) *inkSource {
 	return nil
 }
 
-// fontProgram is an embedded font program's decoded bytes, at most fontInkLimit of them — the one read of a program for
-// its glyphs' ink and for its built-in encoding (fontbuiltin.go). The stream in the table stays as it was read.
-func fontProgram(xt *model.XRefTable, obj types.Object) ([]byte, bool) {
+// fontProgram is an embedded font program's decoded bytes, at most limit of them — the one read of a program for its
+// glyphs' ink (fontInkLimit) and for its built-in encoding (fontEncodingLimit, fontbuiltin.go). Past the limit the
+// program gives nothing (`pdfread.ErrDecodeLimit`, having inflated up to the limit). The stream in the table stays as
+// it was read.
+func fontProgram(xt *model.XRefTable, obj types.Object, limit int64) ([]byte, error) {
 	sd, _, err := xt.DereferenceStreamDict(obj)
-	if err != nil || sd == nil {
-		return nil, false
+	if err != nil {
+		return nil, err
+	}
+	if sd == nil {
+		return nil, errors.New("pdfops: no font program")
 	}
 	c := *sd
-	if err := pdfread.DecodeWithin(&c, fontInkLimit); err != nil {
-		return nil, false
+	if err := pdfread.DecodeWithin(&c, limit); err != nil {
+		return nil, err
 	}
-	return c.Content, true
+	return c.Content, nil
 }
 
 func (s *inkSource) read() *fontInk {
@@ -163,8 +169,8 @@ func (s *inkSource) read() *fontInk {
 		return s.ink
 	}
 	s.done = true
-	prog, ok := fontProgram(s.xt, s.prog)
-	if !ok {
+	prog, err := fontProgram(s.xt, s.prog, fontInkLimit)
+	if err != nil {
 		return nil
 	}
 	switch s.kind {

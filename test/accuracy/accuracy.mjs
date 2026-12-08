@@ -45,7 +45,8 @@ function labelsOf(map) {
     let from = -1, to = -1, blank = 0;
     const flush = () => { if (from >= 0) out.push({ ...t, rect: [t.cuts[from], t.rect[1], t.cuts[to + 1], t.rect[3]] }); from = -1; };
     t.chars.forEach((c, i) => {
-      if (c === '_') { if (++blank === 4) flush(); return; }
+      // An entry may end in a word gap's space (ADR-227): its glyph is the entry trimmed, and the gap ends a blank.
+      if (c.trimEnd() === '_') { if (++blank === 4) flush(); if (c !== '_') blank = 0; return; }
       blank = 0;
       if (/[\p{L}\p{N}]/u.test(c)) { if (from < 0) from = i; to = i; }
     });
@@ -115,7 +116,7 @@ function wordsToFind(map, limit) {
     if (t.hidden || !t.cuts || !t.chars || t.cuts.length !== t.chars.length + 1) continue;
     // Each char entry may be more than one character (a ligature) or none; index characters back to glyphs.
     let s = ''; const at = [];
-    t.chars.forEach((c, i) => { for (const ch of c) { s += ch; at.push(i); } });
+    t.chars.forEach((c, i) => { for (let u = 0; u < c.length; u++) { s += c[u]; at.push(i); } }); // one entry a UTF-16 unit, as an index counts
     for (const m of s.matchAll(/[A-Za-z]{6,}/g)) {
       const w = m[0];
       // Once on the page — as the SEARCH counts, which folds case and matches inside longer words: "Speech" is not
@@ -124,6 +125,8 @@ function wordsToFind(map, limit) {
       if (pageText.toLowerCase().split(w.toLowerCase()).length !== 2) continue;
       const before = s[m.index - 1], after = s[m.index + w.length];
       if ((before && /[A-Za-z0-9]/.test(before)) || (after && /[A-Za-z0-9]/.test(after))) continue;
+      // A word before an in-run word gap (ADR-227) ends at a cut that includes the gap: its true right edge is not in
+      // the map, so a box reaching into the gap is not seen as over (declared in ADR-227's amendment).
       const g0 = at[m.index], g1 = at[m.index + w.length - 1];
       picks.push({ word: w, rect: [t.cuts[g0], t.rect[1], t.cuts[g1 + 1], t.rect[3]], size: t.size, glyph: (t.cuts[g1 + 1] - t.cuts[g0]) / w.length });
     }

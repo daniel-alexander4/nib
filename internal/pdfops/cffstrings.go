@@ -1,10 +1,11 @@
-// Code generated from pdf.js 6.1.200's CFFStandardStrings (src/core/cff_parser.js, Apache-2.0); DO NOT EDIT.
-// Checked equal, entry for entry, to fontTools 4.46.0's cffStandardStrings when generated (2026-12-07).
+// Transcribed once from pdf.js 6.1.200's CFFStandardStrings (src/core/cff_parser.js, Apache-2.0) — no generator is
+// kept, the table is fixed by the specification. Checked equal, entry for entry, to fontTools 4.46.0's
+// cffStandardStrings when transcribed (2026-12-07).
 
 package pdfops
 
 // cffStandardStrings are the CFF specification's 391 predefined strings (Adobe Technical Note #5176, Appendix A): a
-// charset names a glyph by string id, and an id below 391 is one of these (`cffGlyphName`).
+// charset names a glyph by string id, and an id below 391 is one of these (`cffBuiltinEncoding`).
 var cffStandardStrings = [...]string{
 	".notdef", "space", "exclam", "quotedbl", "numbersign", "dollar", "percent", "ampersand",
 	"quoteright", "parenleft", "parenright", "asterisk", "plus", "comma", "hyphen", "period",

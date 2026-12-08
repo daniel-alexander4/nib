@@ -847,8 +847,15 @@ func ruleBeside(r textRun, l *textLine) bool {
 	return false
 }
 
+// onlyRuleGlyphs is whether s draws nothing but rule glyphs, white space aside — inside it too: a rule set as one TJ of
+// dashes with gaps reads with spaces inside its run (ADR-227).
 func onlyRuleGlyphs(s string) bool {
-	s = strings.TrimFunc(s, unicode.IsSpace)
+	s = strings.Map(func(r rune) rune {
+		if unicode.IsSpace(r) {
+			return -1
+		}
+		return r
+	}, s)
 	return s != "" && strings.Trim(s, ruleBesideGlyphs) == ""
 }
 

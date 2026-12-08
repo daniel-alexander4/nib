@@ -157,8 +157,12 @@ func isNilIdent(e ast.Expr) bool {
 func TestEveryPageLoopSharesOneWalkBudget(t *testing.T) {
 	// `readPageGlyphLayout` is reflow's reader and `nextPageFor` the cascade's step, which reads through it: each takes
 	// the budget third, as the others do.
+	// The three readers beside `readPageRuns` and the two wrappers over the map's reader (`textOn`, `hiddenTextOn`) take
+	// it third too: a loop over them was a budget a page, so a font's built-in encoding (ADR-226) was read again on every
+	// page of the OCR checks (P01 phase-close review, 2026-12-07).
 	readers := map[string]bool{"readPageRuns": true, "readPageLayout": true, "readPageTableLayout": true,
-		"readPageGlyphLayout": true, "nextPageFor": true}
+		"readPageGlyphLayout": true, "nextPageFor": true, "readPageShapes": true, "readPageGlyphRuns": true,
+		"readPageDrawings": true, "textOn": true, "hiddenTextOn": true}
 	inRecursion := 0
 	files, err := filepath.Glob("*.go")
 	if err != nil {

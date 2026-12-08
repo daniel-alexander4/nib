@@ -74,9 +74,11 @@ function wordsOf(map) {
   for (const t of map.text) {
     if (t.hidden || !t.cuts || !t.chars || t.cuts.length !== t.chars.length + 1) continue;
     let s = ''; const at = [];
-    t.chars.forEach((c, i) => { for (const ch of c) { s += ch; at.push(i); } });
+    t.chars.forEach((c, i) => { for (let u = 0; u < c.length; u++) { s += c[u]; at.push(i); } }); // one entry a UTF-16 unit, as an index counts
     const one = { width: map.width, height: map.height, wordGapEm: map.wordGapEm, text: [t] };
     for (const m of s.matchAll(/[\p{L}\p{N}]{3,}/gu)) {
+      // A word before an in-run word gap (ADR-227) ends at a cut that includes the gap: its true right edge is not in
+      // the map, so a box reaching into the gap is not seen as over (declared in ADR-227's amendment).
       const g0 = at[m.index], g1 = at[m.index + m[0].length - 1];
       const rect = [t.cuts[g0], t.rect[1], t.cuts[g1 + 1], t.rect[3]];
       // The box the search draws for THIS occurrence: the run alone, searched for the word, the match that starts here.
