@@ -1471,3 +1471,111 @@ func TestREADMENamesEveryExtensionTheFormatTableOpens(t *testing.T) {
 		}
 	}
 }
+
+// TestTheMathsCorpusInstrumentIsInNoTier — PLAN-pdf-maths P03.S01's hostile-sources pin, by name: build/mathcorpus.sh
+// fetches other people's TeX from the network and compiles it, so nothing that runs a tier (the Makefile, build.sh, any
+// harness under build/ or test/) may call it, and its Go test must skip unless its local list is named. It is an
+// instrument somebody runs on purpose, like build/accuracy.sh and build/exportfidelity.sh.
+func TestTheMathsCorpusInstrumentIsInNoTier(t *testing.T) {
+	const script = "build/mathcorpus.sh"
+	info, err := os.Stat(script)
+	if err != nil {
+		t.Fatalf("%s is gone: %v", script, err)
+	}
+	if info.Mode()&0o111 == 0 {
+		t.Errorf("%s is not executable (mode %v)", script, info.Mode())
+	}
+	var callers []string
+	for _, root := range []string{"build", "test"} {
+		err := filepath.WalkDir(root, func(p string, d os.DirEntry, err error) error {
+			if err != nil {
+				return err
+			}
+			if d.IsDir() && d.Name() == "node_modules" {
+				return filepath.SkipDir
+			}
+			if !d.IsDir() && p != script {
+				callers = append(callers, p)
+			}
+			return nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	callers = append(callers, "Makefile", "build.sh")
+	scanned := 0
+	for _, p := range callers {
+		b, err := os.ReadFile(p)
+		if err != nil {
+			if p == "Makefile" || p == "build.sh" {
+				t.Errorf("%s: %v", p, err)
+			}
+			continue
+		}
+		scanned++
+		// "TestMathCorpus" is also the prefix of TestMathCorpusEpubs, the EPUB half, so this names both.
+		if bytes.Contains(b, []byte("mathcorpus.sh")) || bytes.Contains(b, []byte("TestMathCorpus")) {
+			t.Errorf("%s names the maths corpus instrument; it is in no tier (it fetches and compiles untrusted sources)", p)
+		}
+	}
+	if scanned < 20 {
+		t.Errorf("scanned %d files under build/ and test/; this guard is reading the wrong tree", scanned)
+	}
+	src, err := os.ReadFile("internal/pdfops/mathcorpus_test.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !regexp.MustCompile(`list := os\.Getenv\("NIB_MATHCORPUS_LIST"\)\s+if list == "" \{\s+t\.Skip\(`).Match(src) {
+		t.Error("TestMathCorpus no longer skips when NIB_MATHCORPUS_LIST is unset, so `go test ./...` would run it")
+	}
+	// The EPUB half reads the scored builds and runs the validator over them: it too runs only when the script names it.
+	epubSrc, err := os.ReadFile("internal/docwrite/epub/mathcorpus_test.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !regexp.MustCompile(`func TestMathCorpusEpubs\(t \*testing\.T\) \{\s+inputs := os\.Getenv\("NIB_MATHCORPUS_EPUBS"\)\s+if inputs == "" \{\s+t\.Skip\(`).Match(epubSrc) {
+		t.Error("TestMathCorpusEpubs no longer skips when NIB_MATHCORPUS_EPUBS is unset, so `go test ./...` would run it")
+	}
+}
+
+// TestTheMathsCorpusWithoutItsTeXTreeIsNotRun — build pin A7: the corpus builds with the instrument's own TeX tree
+// (cm-super, lm, revtex; build/mathcorpus.sh's header), because without it the EC text face is a Type 3 bitmap Nib cannot read
+// and the verdict would score the machine, not the detector. A tree that is missing, or lacks a file a build reads, is
+// NOT RUN, named, exit non-zero — before any fetch or build, so this runs with neither the network nor TeX.
+func TestTheMathsCorpusWithoutItsTeXTreeIsNotRun(t *testing.T) {
+	dir := t.TempDir()
+	list := filepath.Join(dir, "list.txt")
+	if err := os.WriteFile(list, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	partial := filepath.Join(dir, "partial")
+	if err := os.MkdirAll(filepath.Join(partial, "tex", "latex", "lm"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range []string{".nib-texmf", "tex/latex/lm/lmodern.sty"} {
+		if err := os.WriteFile(filepath.Join(partial, f), []byte("x\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, c := range []struct{ name, tree, names string }{
+		{"no tree", filepath.Join(dir, "absent"), ".nib-texmf is missing"},
+		{"no lm map", partial, "fonts/map/dvips/lm/lm.map is missing"},
+	} {
+		cmd := exec.Command("./build/mathcorpus.sh")
+		cmd.Env = append(os.Environ(), "NIB_MATHCORPUS_LIST="+list, "NIB_MATHCORPUS_DIR="+filepath.Join(dir, "corpus"),
+			"NIB_MATHCORPUS_TEXMF="+c.tree)
+		out, err := cmd.CombinedOutput()
+		// NOT RUN is exit 3 at every door the script has (code review 2026-12-08, I15), never 1 or 2.
+		if ee, ok := err.(*exec.ExitError); !ok || ee.ExitCode() != 3 {
+			t.Errorf("%s: the script exited %v without its TeX tree, want 3 (NOT RUN):\n%s", c.name, err, out)
+		}
+		if !strings.Contains(string(out), "MATHCORPUS verdict=NOT-RUN no TeX tree at "+c.tree) ||
+			!strings.Contains(string(out), c.names) {
+			t.Errorf("%s: output does not name the missing tree and file %q:\n%s", c.name, c.names, out)
+		}
+		if n := strings.Count(string(out), "MATHCORPUS verdict="); n != 1 || strings.Contains(string(out), "MATHCORPUS fetch:") {
+			t.Errorf("%s: %d verdict lines; the script went on past its missing TeX tree:\n%s", c.name, n, out)
+		}
+	}
+}

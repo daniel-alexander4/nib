@@ -4,7 +4,6 @@ import (
 	"errors"
 	"math"
 	"nib/internal/pdfread"
-	"strings"
 
 	"github.com/pdfcpu/pdfcpu/pkg/pdfcpu/model"
 	"github.com/pdfcpu/pdfcpu/pkg/pdfcpu/types"
@@ -51,8 +50,13 @@ type viewElement struct {
 	page int
 	// marked says the element owns marked content directly, not only through its kids.
 	marked bool
-	// text is the runs drawn under the element's own MCIDs and its kids', in `/K` order.
+	// text is the runs drawn under the element's own MCIDs and its kids', in `/K` order, joined as the page reading
+	// joins them (`treeText`). joined is the same text with the geometry at its two ends, which the parent joins by; it
+	// is held only until the parent has read it, so the text is kept once per element (R10).
 	text   string
+	joined treeText
+	// at is where text begins in the parent's text, -1 where it adds none or there is no parent (R1).
+	at     int
 	alt    string
 	hasAlt bool
 	// scope is a `TH`'s `/Scope` from its Table attribute object — Row, Column or Both — and "" when it
@@ -110,9 +114,15 @@ func readStructureView(pdf []byte) (structureView, error) {
 	// stream through an MCR's `/Stm` consults it** (see the kid loop below). That is what makes this additive:
 	// a document with no `/Stm` anywhere reads through `textAt` exactly as it did before, so the fix
 	// cannot move a document it was not written for.
-	textAt := map[[3]int]string{}
+	//
+	// # Joined as the page reading joins them (T06b)
+	//
+	// Runs, and an element's MCIDs and kids, are joined by `treeText` — a space where the page reading writes one
+	// (`onBaselineOf`, `spaceBefore`), never a second. pdfTeX draws no space glyph at a line end or after a label, so
+	// joining with nothing read "basediameter" where the page read "base diameter".
+	textAt := map[[3]int]*treeText{}
 	rectAt := map[[3]int][4]float64{}
-	textByStm := map[[3]int]string{}
+	textByStm := map[[3]int]*treeText{}
 	rectByStm := map[[3]int][4]float64{}
 	// union folds one run's box into whatever the key already holds. The middle element of every key
 	// is the stream: 0 for the page-wide index, the form's object number for the narrow one.
@@ -139,14 +149,14 @@ func readStructureView(pdf []byte) (structureView, error) {
 			// by the rect clause of `TestACarriedNUpReadsItsOwnText`.
 			run := [4]float64{r.x, r.y - 0.25*r.size, r.x + r.width, r.y + 0.85*r.size}
 			key := [3]int{pg, 0, r.mcid}
-			textAt[key] += r.text
+			treeTextAt(textAt, key).add(r, pg)
 			rectAt[key] = union(rectAt, key, run)
 			if r.stm > 0 {
 				// Keyed by PAGE as well as stream: one form object drawn on two pages would
 				// otherwise union geometry across them, and an element whose `/Pg` resolves to no
 				// page (`pg == 0`) would match a real run's key and escape with a box.
 				sk := [3]int{pg, r.stm, r.mcid}
-				textByStm[sk] += r.text
+				treeTextAt(textByStm, sk).add(r, pg)
 				rectByStm[sk] = union(rectByStm, sk, run)
 			}
 		}
@@ -179,11 +189,11 @@ func readStructureView(pdf []byte) (structureView, error) {
 	// read — one pass, not a re-walk of each subtree.
 	for i := len(tree.elems) - 1; i >= 0; i-- {
 		e := tree.elems[i]
-		v := viewElement{id: e.objNr, parent: -1, kind: e.kind, standard: standardRole(tree, e.kind), page: pageNr[e.pgObj]}
+		v := viewElement{id: e.objNr, parent: -1, kind: e.kind, standard: standardRole(tree, e.kind), page: pageNr[e.pgObj], at: -1}
 		if e.parent != nil {
 			v.parent = index[e.parent]
 		}
-		var b strings.Builder
+		var b treeText
 		type pagedBox struct {
 			page int
 			box  [4]float64
@@ -207,7 +217,7 @@ func readStructureView(pdf []byte) (structureView, error) {
 						box, found = rectByStm[[3]int{pg, k.stm, k.mcid}]
 					}
 				}
-				b.WriteString(text)
+				b.join(text)
 				if v.page == 0 {
 					v.page = pg
 				}
@@ -220,7 +230,8 @@ func readStructureView(pdf []byte) (structureView, error) {
 				}
 				j := index[k.elem]
 				v.kids = append(v.kids, j)
-				b.WriteString(view.elements[j].text)
+				view.elements[j].at = b.join(&view.elements[j].joined)
+				view.elements[j].joined = treeText{} // read once, by this parent
 				if v.page == 0 {
 					v.page = view.elements[j].page
 				}
@@ -229,7 +240,7 @@ func readStructureView(pdf []byte) (structureView, error) {
 				}
 			}
 		}
-		v.text = b.String()
+		v.text, v.joined = string(b.text), b
 		// The box is on the element's own page: a paragraph continuing onto the next page is outlined
 		// where it starts, which is where the viewer is taken.
 		for _, pb := range boxes {
@@ -270,6 +281,9 @@ func readStructureView(pdf []byte) (structureView, error) {
 			view.unaddressable++
 		}
 		view.elements[i] = v
+	}
+	for i := range view.elements {
+		view.elements[i].joined = treeText{} // the roots', which no parent read
 	}
 	return view, nil
 }
@@ -464,12 +478,25 @@ type StructureTree struct {
 // ReadStructure reads pdf's existing structure tree. It writes nothing, and a document with no tree is
 // an answer — untagged — not an error.
 func ReadStructure(pdf []byte) (StructureTree, error) {
+	t, _, err := ReadStructureJoined(pdf)
+	return t, err
+}
+
+// ReadStructureJoined is ReadStructure and, for each element, where its Text begins in its parent's Text — -1 where it
+// adds none (no glyphs) or has no parent. The export reader cuts a formula out of its parent's words there and nowhere
+// else: a search for the formula's glyphs in the words finds a one-letter formula inside a word (R1). Kept off
+// StructureElement because that is the tree route's wire shape (`TestTheCLIsJSONIsTheRoutesShape`).
+func ReadStructureJoined(pdf []byte) (StructureTree, []int, error) {
 	v, err := readStructureView(pdf)
 	if errors.Is(err, errNoStructTree) {
-		return StructureTree{Elements: []StructureElement{}, RoleMap: []RoleMapping{}}, nil
+		return StructureTree{Elements: []StructureElement{}, RoleMap: []RoleMapping{}}, nil, nil
 	}
 	if err != nil {
-		return StructureTree{}, err
+		return StructureTree{}, nil, err
+	}
+	at := make([]int, len(v.elements))
+	for i, e := range v.elements {
+		at[i] = e.at
 	}
 	out := StructureTree{Tagged: true, Unaddressable: v.unaddressable, Elements: make([]StructureElement, len(v.elements)),
 		RoleMap: make([]RoleMapping, len(v.roles))}
@@ -483,5 +510,5 @@ func ReadStructure(pdf []byte) (StructureTree, error) {
 			ColSpan: e.colSpan, RowSpan: e.rowSpan, Headers: append([]int{}, e.headers...), Rect: e.rect, Place: e.place,
 		}
 	}
-	return out, nil
+	return out, at, nil
 }

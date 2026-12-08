@@ -174,7 +174,17 @@ func (w *writer) spans(sp []docmodel.Span, rtl, bold bool) string {
 			rpr += `<w:i/>`
 		}
 		linked := s.Link != "" && xmlw.SafeLink(s.Link)
-		if linked {
+		switch {
+		case s.Math != nil:
+			// A formula is its linear text (PLAN-pdf-maths D7) in a character style of its own, so Word and a reader
+			// can tell it from the words around it; rStyle comes first in rPr, and one run has one. A linked formula
+			// keeps the link's look as direct formatting (the Hyperlink style's colour and underline, in CT_RPr's
+			// order: after b and i, before rtl), so it still reads as a link.
+			rpr = `<w:rStyle w:val="InlineFormula"/>` + rpr
+			if linked {
+				rpr += hyperlinkLook
+			}
+		case linked:
 			rpr = `<w:rStyle w:val="Hyperlink"/>` + rpr
 		}
 		if rtl {
@@ -192,6 +202,9 @@ func (w *writer) spans(sp []docmodel.Span, rtl, bold bool) string {
 	}
 	return b.String()
 }
+
+// hyperlinkLook is the Hyperlink character style's run properties, for a run whose one style is another.
+const hyperlinkLook = `<w:color w:val="0563C1"/><w:u w:val="single"/>`
 
 func (w *writer) para(ppr, runs string) string {
 	if ppr != "" {
@@ -225,6 +238,15 @@ func (w *writer) blocks(ctx context.Context, doc docmodel.Document) error {
 			w.table(blk)
 		case docmodel.Figure:
 			w.figure(blk)
+		case docmodel.Formula:
+			// A display formula: a paragraph of its own in the Formula paragraph style.
+			if s := w.spans(blk.Spans, rtl, false); s != "" {
+				w.body.WriteString(w.para(`<w:pStyle w:val="Formula"/>`+bidi, s))
+			}
+		case docmodel.Paragraph:
+			// Named, so the writers' kind census (server's TestEveryWriterNamesEveryKind) sees every kind handled; a kind
+			// added later reaches the default only until that census fails.
+			fallthrough
 		default:
 			if s := w.spans(blk.Spans, rtl, false); s != "" {
 				w.body.WriteString(w.para(bidi, s))
@@ -392,7 +414,9 @@ var styles = func() string {
 			`<w:pPr><w:keepNext/><w:spacing w:before="240" w:after="80"/><w:outlineLvl w:val="` + strconv.Itoa(i) + `"/></w:pPr><w:rPr><w:b/><w:sz w:val="` + strconv.Itoa(sz) + `"/></w:rPr></w:style>`)
 	}
 	b.WriteString(`<w:style w:type="paragraph" w:styleId="ListParagraph"><w:name w:val="List Paragraph"/><w:basedOn w:val="Normal"/><w:qFormat/><w:pPr><w:spacing w:after="60"/><w:ind w:left="720"/></w:pPr></w:style>` +
-		`<w:style w:type="character" w:styleId="Hyperlink"><w:name w:val="Hyperlink"/><w:rPr><w:color w:val="0563C1"/><w:u w:val="single"/></w:rPr></w:style>` +
+		`<w:style w:type="paragraph" w:styleId="Formula"><w:name w:val="Formula"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:qFormat/><w:pPr><w:jc w:val="center"/></w:pPr></w:style>` +
+		`<w:style w:type="character" w:styleId="InlineFormula"><w:name w:val="Inline Formula"/><w:qFormat/></w:style>` +
+		`<w:style w:type="character" w:styleId="Hyperlink"><w:name w:val="Hyperlink"/><w:rPr>` + hyperlinkLook + `</w:rPr></w:style>` +
 		`<w:style w:type="table" w:default="1" w:styleId="TableNormal"><w:name w:val="Normal Table"/><w:tblPr><w:tblCellMar><w:left w:w="108" w:type="dxa"/><w:right w:w="108" w:type="dxa"/></w:tblCellMar></w:tblPr></w:style>` +
 		`<w:style w:type="table" w:styleId="TableGrid"><w:name w:val="Table Grid"/><w:basedOn w:val="TableNormal"/><w:tblPr><w:tblBorders>` +
 		`<w:top w:val="single" w:sz="4" w:space="0" w:color="888888"/><w:left w:val="single" w:sz="4" w:space="0" w:color="888888"/><w:bottom w:val="single" w:sz="4" w:space="0" w:color="888888"/>` +

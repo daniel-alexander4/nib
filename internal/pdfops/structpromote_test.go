@@ -404,7 +404,7 @@ func TestAfterAPromotionTheElementsAreEdited(t *testing.T) {
 	gone := mustApply(t, out, structEdit{kind: editDelete, elem: 22}, structEdit{kind: editDelete, elem: para})
 	requireConsistent(t, "promote then delete", gone)
 	gv := viewOf(t, gone)
-	if got := byID(gv)[sect]; got.text != "BetaGammaDeltaEtaTheta" || len(got.kids) != 0 {
+	if got := byID(gv)[sect]; got.text != "Beta Gamma Delta Eta Theta" || len(got.kids) != 0 {
 		t.Errorf("with both paragraphs deleted the promoted Sect reads %q with %d element kid(s), want every word and none", got.text, len(got.kids))
 	}
 	rows, _ := slotOwners(t, gone)

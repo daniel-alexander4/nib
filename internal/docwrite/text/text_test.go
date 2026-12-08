@@ -37,3 +37,22 @@ func TestTextOfNothingIsNil(t *testing.T) {
 		t.Error("an empty document wrote bytes")
 	}
 }
+
+// TestAFormulaIsItsTextInItsSentence (PLAN-pdf-maths P02.S01 T07, D8): an inline formula is its text inside its
+// sentence, a display formula a line of its own.
+func TestAFormulaIsItsTextInItsSentence(t *testing.T) {
+	d := wtest.Formulas()
+	wtest.FormulaStimulus(t, d)
+	lines := strings.Split(string(writeOK(d)), "\n")
+	has := func(l string) bool {
+		for _, x := range lines {
+			if x == l {
+				return true
+			}
+		}
+		return false
+	}
+	if !has("The identity "+wtest.InlineFormula+" holds for every right triangle.") || !has(wtest.DisplayFormula) {
+		t.Errorf("the text does not carry both formulas: %q", lines)
+	}
+}

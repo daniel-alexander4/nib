@@ -102,6 +102,8 @@ func TestEveryExportedFunctionUnderInternalHasAProductionCaller(t *testing.T) {
 		"EpubCheck":              "test-support — runs epubcheck over a written EPUB, skipped by name where it is absent (ADR-195, ADR-196).",
 		"(Package).DecodesAsPNG": "test-support — a written package's picture member decodes as a PNG (internal/docwrite/wtest; the docx, odt and epub tests read it, ADR-196).",
 		"ReadBack":               "test-support — the model's words in order within LibreOffice's text, and the words beyond them (ADR-194; /pending 941 #21).",
+		"FormulaStimulus":        "test-support — fails a writer's formula test whose model lacks an inline and a display formula, before the output is graded (internal/docwrite/wtest; PLAN-pdf-maths P02.S01 T07).",
+		"TagText":                "test-support — markup's text with tags dropped and entities read back, for the docx and odt formula tests (internal/docwrite/wtest; PLAN-pdf-maths P02.S01 T07).",
 		"SameWords":              "test-support — holds ReadBack's extra words to a pinned list, word for word (internal/docwrite/wtest; /pending 941 #21).",
 		"Hostile":                "test-support — the writers' hostile hand-built model (internal/docwrite/wtest); the three writers' tests read it (ADR-193).",
 		"ExportBidi":             "test-support — three text-direction controls in a Hebrew line; docmodel/read's test counts them (/pending 947).",

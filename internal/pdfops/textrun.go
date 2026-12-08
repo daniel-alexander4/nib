@@ -140,6 +140,12 @@ type textRun struct {
 	// state is the text state the run was shown under — kept with the glyphs, for reflow to re-emit text where the run
 	// was and to restore what it leaves behind (P06.S04).
 	state runTextState
+	// math is set only on the synthetic run the export reader's maths carve-out makes of a formula (mathregion.go,
+	// PLAN-pdf-maths P02.S01): its 1-based index among the page's formulas, 0 for every other run. display says the
+	// formula stands alone on its band, and mathBox is the region's box in user space (kept for the crop, P02.S02b).
+	math    int
+	display bool
+	mathBox [4]float64
 }
 
 // runTextState is the text state at a show operator: the text and line matrices as the operator began (text space,

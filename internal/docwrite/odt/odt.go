@@ -152,6 +152,10 @@ func spans(sp []docmodel.Span, bold bool) string {
 		if style != "" {
 			t = `<text:span text:style-name="` + style + `">` + t + `</text:span>`
 		}
+		if s.Math != nil {
+			// A formula is its linear text (PLAN-pdf-maths D7) in a text style of its own, around any emphasis.
+			t = `<text:span text:style-name="Inline_20_Formula">` + t + `</text:span>`
+		}
 		if s.Link != "" && xmlw.SafeLink(s.Link) {
 			t = `<text:a xlink:type="simple" xlink:href="` + xmlw.Esc(s.Link) + `">` + t + `</text:a>`
 		}
@@ -225,6 +229,15 @@ func (w *writer) blocks(ctx context.Context, doc docmodel.Document) error {
 			w.table(blk)
 		case docmodel.Figure:
 			w.figure(blk)
+		case docmodel.Formula:
+			// A display formula: a paragraph of its own in the Formula paragraph style.
+			if s := spans(blk.Spans, false); s != "" {
+				w.body.WriteString(`<text:p text:style-name="` + pstyle(blk.Dir, "Formula") + `">` + s + `</text:p>`)
+			}
+		case docmodel.Paragraph:
+			// Named, so the writers' kind census (server's TestEveryWriterNamesEveryKind) sees every kind handled; a kind
+			// added later reaches the default only until that census fails.
+			fallthrough
 		default:
 			if s := spans(blk.Spans, false); s != "" {
 				w.body.WriteString(`<text:p text:style-name="` + pstyle(blk.Dir, "P") + `">` + s + `</text:p>`)
@@ -351,7 +364,9 @@ var autoStyles = func() string {
 		`<style:style style:name="P" style:family="paragraph" style:parent-style-name="Standard"/>` +
 		`<style:style style:name="PR" style:family="paragraph" style:parent-style-name="Standard">` + rl + `</style:style>` +
 		`<style:style style:name="LP" style:family="paragraph" style:parent-style-name="Standard"/>` +
-		`<style:style style:name="LPR" style:family="paragraph" style:parent-style-name="Standard">` + rl + `</style:style>`)
+		`<style:style style:name="LPR" style:family="paragraph" style:parent-style-name="Standard">` + rl + `</style:style>` +
+		// A right-to-left display formula: the Formula style's centring, written right to left.
+		`<style:style style:name="FormulaR" style:family="paragraph" style:parent-style-name="Formula"><style:paragraph-properties style:writing-mode="rl-tb"/></style:style>`)
 	for i := 1; i <= 6; i++ {
 		n := strconv.Itoa(i)
 		b.WriteString(`<style:style style:name="H` + n + `" style:family="paragraph" style:parent-style-name="Heading_20_` + n + `"/>` +
@@ -379,7 +394,9 @@ var autoStyles = func() string {
 var namedStyles = func() string {
 	var b strings.Builder
 	b.WriteString(`<style:default-style style:family="paragraph"><style:paragraph-properties fo:margin-bottom="0.1in"/><style:text-properties style:font-name="Liberation Sans" fo:font-size="11pt"/></style:default-style>` +
-		`<style:style style:name="Standard" style:family="paragraph" style:class="text"/>`)
+		`<style:style style:name="Standard" style:family="paragraph" style:class="text"/>` +
+		`<style:style style:name="Formula" style:family="paragraph" style:parent-style-name="Standard" style:class="text"><style:paragraph-properties fo:text-align="center"/></style:style>` +
+		`<style:style style:name="Inline_20_Formula" style:display-name="Inline Formula" style:family="text"/>`)
 	sizes := []string{"20pt", "16pt", "14pt", "13pt", "12pt", "11pt"}
 	for i, sz := range sizes {
 		n := strconv.Itoa(i + 1)

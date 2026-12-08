@@ -15,7 +15,12 @@ import (
 )
 
 const style = `body{font-family:system-ui,sans-serif;line-height:1.5;max-width:50rem;margin:2rem auto;padding:0 1rem}` +
-	`table{border-collapse:collapse}td,th{border:1px solid #888;padding:.25rem .5rem;vertical-align:top}img{max-width:100%;height:auto}`
+	`table{border-collapse:collapse}td,th{border:1px solid #888;padding:.25rem .5rem;vertical-align:top}img{max-width:100%;height:auto}` +
+	FormulaStyle
+
+// FormulaStyle centres a display formula's paragraph, as Word's and OpenDocument's Formula style does; the web page and
+// the e-book both carry it.
+const FormulaStyle = `p.formula{text-align:center}`
 
 func esc(s string) string { return stdhtml.EscapeString(docmodel.Clean(s)) }
 
@@ -87,12 +92,17 @@ func Write(ctx context.Context, doc docmodel.Document) ([]byte, error) {
 	return []byte(b.String()), nil
 }
 
+// spans is a paragraph's runs. A formula is its linear text (PLAN-pdf-maths D7, grill pin A1) through `esc` like any
+// text, inside `<span class="formula">` so a reader and a style sheet can tell it from the words around it.
 func spans(sp []docmodel.Span) string {
 	var b strings.Builder
 	for _, s := range sp {
 		t := esc(s.Text)
 		if t == "" {
 			continue
+		}
+		if s.Math != nil {
+			t = `<span class="formula">` + t + `</span>`
 		}
 		if s.Bold {
 			t = "<strong>" + t + "</strong>"
@@ -168,6 +178,15 @@ func (r *render) blocks(ctx context.Context, bs []docmodel.Block) error {
 			r.table(blk)
 		case docmodel.Figure:
 			r.figure(blk)
+		case docmodel.Formula:
+			// A display formula is a paragraph of its own; its one span is the formula, marked by the paragraph.
+			if s := spans(plainSpans(blk.Spans)); s != "" {
+				b.WriteString("<p class=\"formula\"" + dirAttr(blk.Dir) + ">" + s + "</p>\n")
+			}
+		case docmodel.Paragraph:
+			// Named, so the writers' kind census (server's TestEveryWriterNamesEveryKind) sees every kind handled; a kind
+			// added later reaches the default only until that census fails.
+			fallthrough
 		default:
 			if s := spans(blk.Spans); s != "" {
 				b.WriteString("<p" + dirAttr(blk.Dir) + ">" + s + "</p>\n")
@@ -176,6 +195,17 @@ func (r *render) blocks(ctx context.Context, bs []docmodel.Block) error {
 	}
 	closeTo(0)
 	return nil
+}
+
+// plainSpans is spans with their Math taken off: a display formula's paragraph says it is one, so its text is not
+// marked twice.
+func plainSpans(sp []docmodel.Span) []docmodel.Span {
+	out := make([]docmodel.Span, len(sp))
+	copy(out, sp)
+	for i := range out {
+		out[i].Math = nil
+	}
+	return out
 }
 
 // plainLine is a heading's spans as one line of text.

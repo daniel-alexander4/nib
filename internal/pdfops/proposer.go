@@ -154,6 +154,10 @@ func proposeFromLayouts(layouts []pageLayout) proposal {
 				first := piece.lines[0]
 				el := proposedElement{page: page, column: piece.column, text: piece.text(), lines: piece.lines, list: -1, parent: -1, running: par.running}
 				switch m := listMarker(first); {
+				case formulaPiece(piece):
+					// A display formula (the export reader's carve-out; the tag proposer's layouts hold none).
+					inList = false
+					el.role = formulaRole
 				case m != "":
 					if !inList {
 						lists++
@@ -179,6 +183,22 @@ func proposeFromLayouts(layouts []pageLayout) proposal {
 
 // figureRole is the role of the one proposed element that is a picture (ADR-122).
 const figureRole = "Figure"
+
+// formulaRole is the role of a paragraph that is one display formula (PLAN-pdf-maths D5). Only the export reader's
+// layouts hold one (`readPageExportLayout`); the tag proposer never proposes it.
+const formulaRole = "Formula"
+
+// formulaPiece says whether a piece is one display formula and nothing else.
+func formulaPiece(p textParagraph) bool {
+	for _, ln := range p.lines {
+		for _, r := range ln.runs {
+			if !r.display {
+				return false
+			}
+		}
+	}
+	return len(p.lines) > 0
+}
 
 // pageBlock is something a page's proposal holds between its paragraphs: a table or a figure.
 type pageBlock struct {
@@ -327,7 +347,7 @@ func headingLevels(layouts []pageLayout, body float64) map[float64]int {
 	for _, l := range layouts {
 		for _, par := range l.paragraphs {
 			for _, piece := range splitAtListMarkers(par) {
-				if listMarker(piece.lines[0]) == "" && isHeadingPiece(piece, body) {
+				if listMarker(piece.lines[0]) == "" && !formulaPiece(piece) && isHeadingPiece(piece, body) {
 					seen[roundHalf(piece.lines[0].size)] = true
 				}
 			}
@@ -371,6 +391,10 @@ var numberedLabel = regexp.MustCompile(`^(\d{1,3}|[a-z]|[ivxlcdm]{1,4})[.)]$`)
 // Found by the truth corpus, where the proposal cleared its score floors and still called all three
 // items paragraphs.
 func listMarker(ln textLine) string {
+	// A line that opens with a formula has no label: "1." there is the formula's (PLAN-pdf-maths P02.S01).
+	if len(ln.runs) > 0 && ln.runs[0].math > 0 {
+		return ""
+	}
 	isLabel := func(tok string) bool {
 		if numberedLabel.MatchString(tok) {
 			return true

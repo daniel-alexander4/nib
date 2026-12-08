@@ -308,3 +308,26 @@ func TestABangBeforeALinkIsNotAnImage(t *testing.T) {
 		t.Errorf("a bang that is not before a link was escaped: %q", got)
 	}
 }
+
+// TestAFormulaIsItsTextInItsSentence (PLAN-pdf-maths P02.S01 T07, D8: Markdown carries the alt text): an inline formula
+// is its text inside its sentence and a display formula a paragraph of its own, through the escape door — a formula's
+// emphasis-shaped text stays text.
+func TestAFormulaIsItsTextInItsSentence(t *testing.T) {
+	d := wtest.Formulas()
+	wtest.FormulaStimulus(t, d)
+	out := string(writeOK(d))
+	if !strings.Contains(out, "\nThe identity "+wtest.InlineFormula+" holds for every right triangle.\n") ||
+		!strings.Contains(out, "\n"+wtest.DisplayFormula+"\n") {
+		t.Errorf("the Markdown does not carry both formulas:\n%s", out)
+	}
+	h := string(writeOK(wtest.Hostile()))
+	if !strings.Contains(h, `\*e\*`) || !strings.Contains(h, `\_f\_`) || strings.Contains(h, "<script>alert(5)") {
+		t.Errorf("a formula's markup-shaped text was not escaped:\n%s", h)
+	}
+	// A display formula is a paragraph's line start: one opening with "-" is escaped, never read as a list item.
+	dash := wtest.Formulas()
+	dash.Blocks[2].Spans[0].Text = "-x = 1"
+	if out := string(writeOK(dash)); !strings.Contains(out, "\n\\-x = 1\n") {
+		t.Errorf("a display formula opening with - is not escaped at its line start:\n%s", out)
+	}
+}

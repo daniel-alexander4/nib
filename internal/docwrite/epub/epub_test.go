@@ -385,3 +385,48 @@ func TestEPUBPassesEpubcheck(t *testing.T) {
 func TestEPUBCarriesAPictureAReaderCanDecode(t *testing.T) {
 	write(t, wtest.Hostile()).DecodesAsPNG(t, "OEBPS/images/img-1.png")
 }
+
+// TestAFormulaIsCarriedAndTheBookValidates (PLAN-pdf-maths P02.S01 T07, D12): the EPUB's body is html.XHTML's, so an
+// inline formula is a marked span in its sentence and a display formula a paragraph of its own — and the book passes
+// EPUBCheck when one is found (NIB_EPUBCHECK_JAR; NOT RUN by name otherwise).
+func TestAFormulaIsCarriedAndTheBookValidates(t *testing.T) {
+	d := wtest.Formulas()
+	wtest.FormulaStimulus(t, d)
+	p := write(t, d)
+	var body string
+	for n, b := range p.Files {
+		if strings.HasSuffix(n, ".xhtml") && strings.Contains(string(b), "Pythagoras") && !strings.Contains(string(b), "epub:type=\"toc\"") {
+			body = string(b)
+		}
+	}
+	if !strings.Contains(body, `<p>The identity <span class="formula">`+wtest.InlineFormula+`</span> holds for every right triangle.</p>`) ||
+		!strings.Contains(body, `<p class="formula">`+wtest.DisplayFormula+`</p>`) {
+		t.Errorf("the content document does not carry both formulas:\n%s", body)
+	}
+	out, _ := Write(context.Background(), d)
+	wtest.EpubCheck(t, out)
+}
+
+// TestAnEPUBDisplayFormulaIsCentred (code review W8): the book's style sheet carries the web page's formula rule, and
+// the display formula is a p.formula in a content document.
+func TestAnEPUBDisplayFormulaIsCentred(t *testing.T) {
+	out, err := Write(context.Background(), wtest.Formulas())
+	if err != nil {
+		t.Fatal(err)
+	}
+	pkg := wtest.Open(t, out)
+	n := 0
+	for _, name := range pkg.Order {
+		s := string(pkg.Files[name])
+		if !strings.HasSuffix(name, ".xhtml") || !strings.Contains(s, `<p class="formula">`) {
+			continue
+		}
+		n++
+		if a, b := strings.Index(s, "<style>"), strings.Index(s, "</style>"); a < 0 || b < a || !strings.Contains(s[a:b], "p.formula{text-align:center}") {
+			t.Errorf("%s holds a p.formula and its style does not centre it", name)
+		}
+	}
+	if n == 0 {
+		t.Error("no content document holds the display formula as a p.formula")
+	}
+}

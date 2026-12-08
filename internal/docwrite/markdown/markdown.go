@@ -24,9 +24,10 @@ func Write(ctx context.Context, doc docmodel.Document) ([]byte, error) {
 			return nil, err
 		}
 		var s string
-		if b.Kind == docmodel.ListItem {
+		switch b.Kind {
+		case docmodel.ListItem:
 			s = ls.item(b)
-		} else {
+		default:
 			ls = listState{}
 			s = block(b)
 		}
@@ -339,6 +340,13 @@ func block(b docmodel.Block) string {
 			alt = "picture on page " + strconv.Itoa(b.Page)
 		}
 		return "*[Picture: " + escape(alt) + "]*"
+	case docmodel.Formula:
+		// A display formula is its linear text as a paragraph of its own (D8: Markdown carries the alt text), through
+		// the same escape door as every other paragraph. An inline one is a span's text like any other.
+		return lineStart(spans(b.Spans))
+	case docmodel.Paragraph:
+		// Named for the writers' kind census (server's TestEveryWriterNamesEveryKind); written below, as a kind added
+		// later is until that census fails.
 	}
 	return lineStart(spans(b.Spans))
 }

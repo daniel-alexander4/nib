@@ -298,3 +298,70 @@ func TestDocxPictureExtentStaysInsideWordsTwentyTwoInches(t *testing.T) {
 		t.Errorf("extent %d x %d EMU passes Word's 22 inches (%d)", cx, cy, limit)
 	}
 }
+
+// TestAFormulaIsItsTextInItsOwnStyle (PLAN-pdf-maths P02.S01 T07, D8 before S02b): an inline formula is a run in the
+// Inline Formula character style inside its sentence, a display formula a paragraph in the Formula paragraph style; both
+// styles are defined, and a formula's markup-shaped text is escaped (the package stays well-formed).
+func TestAFormulaIsItsTextInItsOwnStyle(t *testing.T) {
+	d := wtest.Formulas()
+	wtest.FormulaStimulus(t, d)
+	out, err := Write(context.Background(), d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := wtest.Open(t, out)
+	p.WellFormed(t)
+	doc := string(p.Files["word/document.xml"])
+	var sentence, display string
+	for _, para := range strings.Split(doc, "</w:p>") {
+		switch {
+		case strings.Contains(para, `<w:rStyle w:val="InlineFormula"/>`) && strings.Contains(para, "identity"):
+			sentence = wtest.TagText(para)
+			if !strings.Contains(para, `<w:rStyle w:val="InlineFormula"/></w:rPr><w:t xml:space="preserve">`+wtest.InlineFormula+`</w:t>`) {
+				t.Errorf("the inline formula is not one run in its style: %s", para)
+			}
+		case strings.Contains(para, `<w:pStyle w:val="Formula"/>`):
+			display = wtest.TagText(para)
+		}
+	}
+	if sentence != "The identity "+wtest.InlineFormula+" holds for every right triangle." || display != wtest.DisplayFormula {
+		t.Errorf("sentence %q, display %q", sentence, display)
+	}
+	st := string(p.Files["word/styles.xml"])
+	if !strings.Contains(st, `w:styleId="Formula"`) || !strings.Contains(st, `w:styleId="InlineFormula"`) {
+		t.Error("the formula styles are not defined")
+	}
+	h, _ := Write(context.Background(), wtest.Hostile())
+	hp := wtest.Open(t, h)
+	hp.WellFormed(t)
+	if !strings.Contains(string(hp.Files["word/document.xml"]), "&lt;/span&gt;&lt;script&gt;alert(5)") {
+		t.Error("the hostile inline formula's text is not there escaped")
+	}
+}
+
+// TestALinkedFormulaStillReadsAsALink (code review W9): a formula that is a link's text keeps its own character style —
+// a run has one — and the link's colour and underline as direct formatting, in CT_RPr's order, inside the hyperlink.
+func TestALinkedFormulaStillReadsAsALink(t *testing.T) {
+	d := wtest.Formulas()
+	for i, b := range d.Blocks {
+		for j := range b.Spans {
+			if b.Spans[j].Math != nil && b.Kind != docmodel.Formula {
+				d.Blocks[i].Spans[j].Link = "https://example.com/n"
+			}
+		}
+	}
+	out, err := Write(context.Background(), d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pkg := wtest.Open(t, out)
+	pkg.WellFormed(t)
+	doc := string(pkg.Files["word/document.xml"])
+	want := `<w:hyperlink r:id="rIdL1" w:history="1"><w:r><w:rPr><w:rStyle w:val="InlineFormula"/>` + hyperlinkLook + `</w:rPr><w:t xml:space="preserve">` + wtest.InlineFormula + `</w:t></w:r></w:hyperlink>`
+	if !strings.Contains(doc, want) {
+		t.Errorf("the linked formula is not a formula run that looks like a link:\nwant %s", want)
+	}
+	if !strings.Contains(string(pkg.Files["word/styles.xml"]), `w:styleId="Hyperlink"><w:name w:val="Hyperlink"/><w:rPr>`+hyperlinkLook) {
+		t.Error("the Hyperlink style is not the look a linked formula is given")
+	}
+}

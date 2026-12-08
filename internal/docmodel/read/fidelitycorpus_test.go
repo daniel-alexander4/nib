@@ -69,7 +69,7 @@ func TestExportFidelityCorpus(t *testing.T) {
 		}
 		ref, rerr := pdfops.DocumentText(data)
 		ed, eerr := pdfops.ExportRead(ctx, data, nil)
-		tree, terr := pdfops.ReadStructure(data)
+		tree, at, terr := pdfops.ReadStructureJoined(data)
 		cancel()
 		if rerr != nil || eerr != nil {
 			tot.unreadable++
@@ -180,10 +180,10 @@ func TestExportFidelityCorpus(t *testing.T) {
 			}
 		}
 		if doc.Report.Tagged && terr == nil {
-			tb, _ := treeBlocks(tree)
+			tb, _, _ := treeBlocksWithFormulas(tree, at)
 			for _, ep := range ed.Pages {
 				prop := proposalBlocks(ep)
-				if tb[ep.Page] == nil || !sameWords(tb[ep.Page], prop) || !hasText(prop) {
+				if !takesTree(tb[ep.Page], prop) || !hasText(prop) { // Read's own test (R8); a page with no text has no order
 					continue
 				}
 				tot.treePages++

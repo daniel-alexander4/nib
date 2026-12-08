@@ -299,6 +299,9 @@ func TestOnlyTheGroupingDoorReadsRuns(t *testing.T) {
 			"readPageDrawings": "the edit door re-reads a page's pictures to check an address and to read the written page back (PLAN-image-edit D2); it compares run texts and groups nothing",
 			"pageRuns":         "the door's tagging verdict reads the walk's images and marked sequences; it groups no runs",
 		},
+		"mathregion.go": {
+			"textRun": "the maths carve-out cuts the export read's runs at glyphs, takes a formula's glyphs out as one synthetic run, and hands every run back to groupRunsAndTables, called only from readPageExportLayout; it joins no runs into lines or paragraphs (PLAN-pdf-maths D5, grill pin A2)",
+		},
 		"structview.go": {
 			"readPageRuns": "the structure view matches an existing tree's MCIDs to the text drawn under them, the truth reader's way, and groups nothing (P09.S01)",
 		},

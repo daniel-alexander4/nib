@@ -76,6 +76,12 @@ func block(b docmodel.Block) string {
 			alt = "picture on page " + strconv.Itoa(b.Page)
 		}
 		return "[Picture: " + alt + "]"
+	case docmodel.Formula:
+		// A display formula is its linear text on a line of its own (D8); an inline one is its span's text.
+		return plain(b.Spans)
+	case docmodel.Heading, docmodel.Paragraph:
+		// Named for the writers' kind census (server's TestEveryWriterNamesEveryKind): plain text has no heading mark.
+		return plain(b.Spans)
 	}
 	return plain(b.Spans)
 }

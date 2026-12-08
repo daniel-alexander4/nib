@@ -6,6 +6,7 @@ import (
 	"encoding/xml"
 	"fmt"
 	"io"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -289,5 +290,69 @@ func TestODTPictureHeightStaysInsideTwentyTwoInches(t *testing.T) {
 	}
 	if h > 22.001 {
 		t.Errorf("height %.3f in passes 22", h)
+	}
+}
+
+// TestAFormulaIsItsTextInItsOwnStyle (PLAN-pdf-maths P02.S01 T07, D8 before S02b): an inline formula is a span in the
+// Inline Formula text style inside its sentence, a display formula a paragraph in the Formula paragraph style; both
+// styles are defined, and a formula's markup-shaped text is escaped.
+func TestAFormulaIsItsTextInItsOwnStyle(t *testing.T) {
+	d := wtest.Formulas()
+	wtest.FormulaStimulus(t, d)
+	out, err := Write(context.Background(), d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := wtest.Open(t, out)
+	p.WellFormed(t)
+	c := string(p.Files["content.xml"])
+	var sentence, display string
+	for _, para := range strings.Split(c, "</text:p>") {
+		text := wtest.TagText(strings.ReplaceAll(para, `<text:s text:c="1"/>`, " "))
+		switch {
+		case strings.Contains(para, `<text:span text:style-name="Inline_20_Formula">`+wtest.InlineFormula+`</text:span>`):
+			sentence = text[strings.Index(text, "The identity"):]
+		case strings.Contains(para, `<text:p text:style-name="Formula">`):
+			display = text
+		}
+	}
+	if sentence != "The identity "+wtest.InlineFormula+" holds for every right triangle." || display != wtest.DisplayFormula {
+		t.Errorf("sentence %q, display %q", sentence, display)
+	}
+	st := string(p.Files["styles.xml"])
+	if !strings.Contains(st, `style:name="Formula"`) || !strings.Contains(st, `style:name="Inline_20_Formula"`) {
+		t.Error("the formula styles are not defined")
+	}
+	h, _ := Write(context.Background(), wtest.Hostile())
+	hp := wtest.Open(t, h)
+	hp.WellFormed(t)
+	if !strings.Contains(string(hp.Files["content.xml"]), "&lt;/span&gt;&lt;script&gt;alert(5)") {
+		t.Error("the hostile inline formula's text is not there escaped")
+	}
+}
+
+// TestARightToLeftDisplayFormulaKeepsItsDirection (code review W7): a display formula in a right-to-left block is a
+// paragraph in FormulaR — the Formula style, written right to left — and that style is defined.
+func TestARightToLeftDisplayFormulaKeepsItsDirection(t *testing.T) {
+	d := wtest.Formulas()
+	for i := range d.Blocks {
+		if d.Blocks[i].Kind == docmodel.Formula {
+			d.Blocks[i].Dir = "rtl"
+		}
+	}
+	out, err := Write(context.Background(), d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := wtest.Open(t, out)
+	p.WellFormed(t)
+	c := string(p.Files["content.xml"])
+	_, para, ok := strings.Cut(c, `<text:p text:style-name="FormulaR">`)
+	para, _, _ = strings.Cut(para, "</text:p>")
+	if text := wtest.TagText(strings.ReplaceAll(para, `<text:s text:c="1"/>`, " ")); !ok || text != wtest.DisplayFormula {
+		t.Errorf("the right-to-left display formula is not in FormulaR (%v, %q)", ok, text)
+	}
+	if !regexp.MustCompile(`<style:style style:name="FormulaR" style:family="paragraph" style:parent-style-name="Formula"><style:paragraph-properties style:writing-mode="rl-tb"/>`).MatchString(c) {
+		t.Error("FormulaR is not defined as the Formula style written right to left")
 	}
 }

@@ -1,0 +1,16 @@
+% The TeX fixture in Latin Modern (PLAN-pdf-maths P02.S01, build pin A7): the same body with \usepackage{lmodern}, so its
+% maths is set in LMMathItalic/LMMathSymbols/LMMathExtension and its prose in LMRoman — the maths-face table's Latin
+% Modern rows read on a real document. A ToUnicode map on every font, as unicode.tex.
+% The machine's TeX Live 2023 has no lmodern package; it is built with the maths corpus instrument's own TeX tree (TeX
+% Live 2023's final lm archive, pinned by SHA-256 in build/mathcorpus.sh, made by `./build/mathcorpus.sh --fetch-tex`):
+%   TEXMFHOME=~/.cache/pdf2epub-eval/texmf TEXMFVAR=~/.cache/pdf2epub-eval/texmf-var SOURCE_DATE_EPOCH=1765065600 \
+%     pdflatex -no-shell-escape lmodern.tex
+% run twice from this directory (pdfTeX 1.40.25); a third run is byte-identical. The map is added below, not by updmap.
+\pdfmapfile{+lm.map}
+\input glyphtounicode
+\pdfgentounicode=1
+\documentclass{article}
+\usepackage{lmodern}
+\begin{document}
+\input{body}
+\end{document}

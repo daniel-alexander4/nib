@@ -1,0 +1,15 @@
+% The TeX fixture tagged by LaTeX itself (PLAN-pdf-maths P02.S01, D7): the same body under the tagging project's math
+% phase, so the PDF carries a structure tree with /Formula elements (their /ActualText is the LaTeX source, never an alt).
+% Built from this directory with `FORCE_SOURCE_DATE=1 SOURCE_DATE_EPOCH=1765065600 pdflatex -no-shell-escape tagged.tex`,
+% run twice (TeX Live 2023, pdfTeX 1.40.25). FORCE_SOURCE_DATE is what makes it repeatable: without it the math phase
+% embeds each formula's LaTeX source as an associated file dated with the BUILD DAY (/Params /ModDate), so a rebuild on
+% another day differs in those eight dates (measured 2026-12-08: the copy built 2026-12-07 carried D:20261207, a rebuild
+% D:20261208). With it, a third run, a build in another directory and a build with the sources' file dates moved to 2027
+% are byte-identical.
+\DocumentMetadata{testphase={phase-III,math}}
+\input glyphtounicode
+\pdfgentounicode=1
+\documentclass{article}
+\begin{document}
+\input{body}
+\end{document}

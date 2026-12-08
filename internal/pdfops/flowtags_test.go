@@ -161,7 +161,7 @@ func TestATaggedParagraphCarriesItsStructure(t *testing.T) {
 			if e := got[21]; e.Text != "Carried" || e.Page != 2 {
 				t.Errorf("the carried element reads %q on page %d, want \"Carried\" on page 2", e.Text, e.Page)
 			}
-			if e := got[22]; e.Text != "Stays hereand here" || e.Page != 1 {
+			if e := got[22]; e.Text != "Stays here and here" || e.Page != 1 {
 				t.Errorf("the element that stays reads %q on page %d", e.Text, e.Page)
 			}
 			if !c.sh.page2Untagged {
@@ -413,8 +413,8 @@ func TestATaggedGrowthFlowsWithItsStructure(t *testing.T) {
 			got, defects, ctx, tree := structureOf(t, out)
 			want := func(obj, page int, text string) {
 				t.Helper()
-				if e := got[obj]; e.Page != page || e.Text != text+text {
-					t.Errorf("element %d reads %q on page %d, want %q on page %d", obj, e.Text, e.Page, text+text, page)
+				if e := got[obj]; e.Page != page || e.Text != text+" "+text {
+					t.Errorf("element %d reads %q on page %d, want %q on page %d", obj, e.Text, e.Page, text+" "+text, page)
 				}
 			}
 			want(100+15, 2, cascadeLine(1, 15))    // page 1's last paragraph, now on page 2
@@ -462,7 +462,7 @@ func TestASplitSequenceIsCarriedAsASecondKid(t *testing.T) {
 		t.Fatalf("refused: %s", cause)
 	}
 	got, defects, ctx, tree := structureOf(t, out)
-	if e := got[21]; e.Text != "Stays hereand hereCarried" || e.Page != 1 {
+	if e := got[21]; e.Text != "Stays here and here Carried" || e.Page != 1 {
 		t.Errorf("the split element reads %q on page %d, want its page 1 text then its page 2 text, on page 1", e.Text, e.Page)
 	}
 	if len(defects) != 0 {
@@ -616,7 +616,7 @@ func TestInterleavedSequencesAreEachOpenedOnce(t *testing.T) {
 	}
 	assertSequences(t, out, 2, map[int]int{1: 1, 2: 1})
 	got, defects, _, _ := structureOf(t, out)
-	if got[21].Text != "Line oneLine three" || got[26].Text != "Line two" || len(defects) != 0 {
+	if got[21].Text != "Line one Line three" || got[26].Text != "Line two" || len(defects) != 0 {
 		t.Errorf("elements read %q and %q, defects %+v", got[21].Text, got[26].Text, defects)
 	}
 }

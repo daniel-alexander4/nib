@@ -1,16 +1,25 @@
 {
-  "about": "Written by hand from body.tex, never read off nib's output (PLAN-pdf-maths.md P01 pins: committed fixtures; D6 alt text). words: every prose word of body.tex outside maths, in source order, punctuation dropped; formulas: each $...$ and \\[...\\] in source order with the linear text a reader should hear; region: what D5's carve-out must take for the one formula whose operators are set in the prose face.",
+  "about": "Written by hand from body.tex, never read off nib's output (PLAN-pdf-maths.md P01 pins: committed fixtures; D6 alt text). words: every prose word of body.tex outside maths, in source order, punctuation dropped; formulas: each $...$ and \\[...\\] in source order with the linear text a reader should hear; region: what D5's carve-out must take for the one formula whose operators are set in the prose face. Added for PLAN-pdf-maths P02.S01 (2026-12-07), also by hand from body.tex: formulas[].region is every glyph the formula's carve-out region holds — compared as a multiset of characters with white space dropped, because the order inside a region is the alt's job; fraction bars and radical bars are rules, not glyphs, and \\, is a space, not a glyph. blocks is page 1's model in reading order, kind as docmodel spells it (formula is the kind P02.S01 adds) and the words it starts with: the section heading, the two paragraphs before the display, the display formula as its own block (it parts the LaTeX paragraph in three), the paragraph after it, the two enumerate items; the running footer (the page number) is not a block.",
   "words": ["Rates","of","change","Sand","is","poured","onto","a","surface","at","forming","a","conical","pile","whose","base","diameter","is","always","equal","to","its","altitude","How","fast","is","the","altitude","increasing","when","the","pile","is","3","cm","high","This","paragraph","runs","over","several","lines","so","that","line","joining","can","be","judged","from","the","output","alone","The","office","staff","fixed","the","affluent","fluffy","flag","and","the","first","official","reflex","was","to","finish","The","derivative","is","the","identity","holds","and","the","quadratic","formula","reads","We","also","have","and","Find","Find","the","limit"],
   "ligatureWords": ["office","staff","fixed","affluent","fluffy","flag","first","official","reflex","finish"],
   "formulas": [
-    {"source": "15\\,\\mathrm{cm}^3/\\mathrm{sec}", "display": false, "alt": "15 cm^3/sec"},
-    {"source": "f'(x) = \\sec^2 x - 2", "display": false, "alt": "f′(x) = sec^2 x − 2"},
-    {"source": "x = 2\\sin y", "display": false, "alt": "x = 2 sin y"},
-    {"source": "x = \\frac{-b \\pm \\sqrt{b^2 - 4ac}}{2a}.", "display": true, "alt": "x = (−b ± √(b^2 − 4ac))/(2a)."},
-    {"source": "\\sum_{k=1}^{n} k = \\frac{n(n+1)}{2}", "display": false, "alt": "∑_(k=1)^n k = (n(n+1))/(2)"},
-    {"source": "\\int_0^1 x^2\\,dx = \\frac13", "display": false, "alt": "∫_0^1 x^2 dx = (1)/(3)"},
-    {"source": "(1-2i)(3+4i)", "display": false, "alt": "(1−2i)(3+4i)"},
-    {"source": "\\lim_{x\\to 0} \\frac{\\sin x}{x}", "display": false, "alt": "lim_(x→0) (sin x)/(x)"}
+    {"source": "15\\,\\mathrm{cm}^3/\\mathrm{sec}", "display": false, "alt": "15 cm^3/sec", "region": "15cm3/sec"},
+    {"source": "f'(x) = \\sec^2 x - 2", "display": false, "alt": "f′(x) = sec^2 x − 2", "region": "f′(x)=sec2x−2"},
+    {"source": "x = 2\\sin y", "display": false, "alt": "x = 2 sin y", "region": "x=2siny"},
+    {"source": "x = \\frac{-b \\pm \\sqrt{b^2 - 4ac}}{2a}.", "display": true, "alt": "x = (−b ± √(b^2 − 4ac))/(2a).", "region": "x=−b±√b2−4ac2a."},
+    {"source": "\\sum_{k=1}^{n} k = \\frac{n(n+1)}{2}", "display": false, "alt": "∑_(k=1)^n k = (n(n+1))/(2)", "region": "∑k=1nk=n(n+1)2"},
+    {"source": "\\int_0^1 x^2\\,dx = \\frac13", "display": false, "alt": "∫_0^1 x^2 dx = (1)/(3)", "region": "∫01x2dx=13"},
+    {"source": "(1-2i)(3+4i)", "display": false, "alt": "(1−2i)(3+4i)", "region": "(1−2i)(3+4i)"},
+    {"source": "\\lim_{x\\to 0} \\frac{\\sin x}{x}", "display": false, "alt": "lim_(x→0) (sin x)/(x)", "region": "limx→0sinxx"}
+  ],
+  "blocks": [
+    {"kind": "heading", "starts": "1 Rates of change"},
+    {"kind": "paragraph", "starts": "Sand is poured"},
+    {"kind": "paragraph", "starts": "The office staff"},
+    {"kind": "formula", "starts": "x ="},
+    {"kind": "paragraph", "starts": "We also have"},
+    {"kind": "listitem", "starts": "1. Find"},
+    {"kind": "listitem", "starts": "2. Find the limit"}
   ],
   "region": {"source": "x = 2\\sin y", "text": "x = 2 sin y", "note": "=, 2 and sin are CMR10, the prose face; only x and y are CMMI10 (pdffonts, 2026-12-07)"}
 }

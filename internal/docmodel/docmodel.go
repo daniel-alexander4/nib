@@ -14,7 +14,14 @@ const (
 	ListItem  Kind = "listitem"
 	Table     Kind = "table"
 	Figure    Kind = "figure"
+	// Formula is a display formula: one span, carrying Math (PLAN-pdf-maths D7). An inline formula is a span with Math
+	// inside its paragraph.
+	Formula Kind = "formula"
 )
+
+// AllKinds is every Kind, in the const block's order. A census holds it to the block (`go/ast`), and the writers' kind
+// census reads it, so a kind no writer handles cannot be added silently.
+var AllKinds = []Kind{Heading, Paragraph, ListItem, Table, Figure, Formula}
 
 // Source says which structure a document, or one of its pages, was read from (D17).
 const (
@@ -29,7 +36,42 @@ type Span struct {
 	Bold   bool
 	Italic bool
 	Link   string
+	// Math is set when the span is a formula (PLAN-pdf-maths D7, grill pin A1): Text is its linear text — the one string,
+	// so every escape door and the word oracle already cover it — and Math says how a writer carries it.
+	Math *Math
 }
+
+// Math is how a formula is carried: one outcome from D6's table, and the cause where the outcome is the floor. Writers
+// switch on Outcome, never on which other fields happen to be set. The picture (P02.S02b) and the MathML tree (P04,
+// `internal/mathml`) join it later.
+type Math struct {
+	Outcome string
+	Cause   string
+}
+
+// D6's one table of outcomes and causes (PLAN-pdf-maths): every writer, the header, the CLI and the window read these.
+const (
+	MathOutcomeMathML  = "mathml"   // P04: the parser was sure
+	MathOutcomePicture = "picture"  // P02.S02b: the region cropped to a picture, the text its alt
+	MathOutcomeAltOnly = "alt-only" // the linear text alone, for the cause below
+)
+
+// Why a formula is alt-only (D6's causes; mathgeom's refusals map onto the last four).
+const (
+	MathCauseNotAsked         = "not-asked" // the caller did not ask for pictures (read.Options.Pictures false)
+	MathCauseNoTool           = "no-tool"
+	MathCauseToolFailed       = "tool-failed"
+	MathCauseOverMemory       = "over-memory"
+	MathCauseTooLarge         = "too-large"
+	MathCauseOverBudget       = "over-budget"
+	MathCauseOverPixels       = "over-pixels"
+	MathCauseToolStopped      = "tool-stopped"
+	MathCauseOverExportBudget = "over-export-budget"
+	MathCauseUnconsumedGlyph  = "unconsumed-glyph"
+	MathCauseAmbiguous        = "ambiguous"
+	MathCauseUnsupported      = "unsupported-construct"
+	MathCauseOverBound        = "over-bound"
+)
 
 // Cell is one table cell: its paragraphs, each a run of spans. ColSpan and RowSpan are at least 1.
 type Cell struct {

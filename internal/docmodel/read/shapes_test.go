@@ -18,7 +18,7 @@ func TestAFigureInsideAParagraphOrCaptionIsReadFromTheTree(t *testing.T) {
 		{Parent: -1, Kind: "H1", Standard: "H1", Page: 1, Text: "Title", Kids: []int{5}},
 		{Parent: 4, Kind: "Figure", Standard: "Figure", Page: 1, Alt: "a bird", Place: [4]float64{0.2, 0.2, 0.3, 0.3}},
 	}}
-	got, boxes := treeBlocks(tree)
+	got, boxes, _ := treeBlocksWithFormulas(tree, nil)
 	var alts []string
 	for _, b := range got[1] {
 		if b.Kind == docmodel.Figure {

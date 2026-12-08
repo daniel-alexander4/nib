@@ -85,6 +85,16 @@ U.S. government servers by the SHA-256 manifest `build/producers/sourced.tsv`, r
 Neither corpus is committed: third-party documents carry their authors' rights, and the script refuses an output
 directory inside the repository.
 
+**`./build/mathcorpus.sh` scores the export reader's maths carve-out (ADR-228) on real TeX papers**, from a local list
+it does not ship (`~/nib/math-corpus.txt`, or `NIB_MATHCORPUS_LIST`): arXiv e-prints fetched by SHA-256 and built with
+pdfLaTeX and SyncTeX, their formulas read by `pandoc --sandbox` (found by name — put a pandoc on `PATH` or name it in
+`NIB_PANDOC`), and each formula scored whole, start-only or missed, with false positives counted. It builds against a
+pinned TeX tree of its own (`cm-super` and `lm`), fetched once with `./build/mathcorpus.sh --fetch-tex`, and checks
+every corpus EPUB with EPUBCheck (`NIB_EPUBCHECK_JAR` names the jar, else `epubcheck` on `PATH`). Like
+`./build/accuracy.sh` and `./build/exportfidelity.sh` it is an instrument and in no tier
+(`TestTheMathsCorpusInstrumentIsInNoTier`); a missing tool, tree or validator is NOT RUN by name and exits non-zero,
+never a pass.
+
 There is also `./build/dhtlive.sh`, the **one harness that is not hermetic**. It runs
 the self-address probe against the real BitTorrent DHT, because P04.S02's acceptance
 requires this host's mapped port to be observed *on the wire from a real node* and no

@@ -406,7 +406,7 @@ func TestAnIntegerMCIDIsNotLeftUnderAParentThatOnlyInheritsThePage(t *testing.T)
 	if _, isInt := k[1].(types.Integer); isInt || mcr == nil || !refTo(mcr["Pg"], 3) || *mcr.IntEntry("MCID") != 0 {
 		t.Errorf("under a parent that only inherits page object 3 the integer was written %v — want an MCR naming it", k[1])
 	}
-	if got := byID(viewOf(t, out))[22]; got.text != "EpsilonAlpha" {
+	if got := byID(viewOf(t, out))[22]; got.text != "Epsilon Alpha" {
 		t.Errorf("element 22 reads %q", got.text)
 	}
 }
@@ -441,7 +441,7 @@ func TestMarkedContentAndObjectReferencesMoveWithTheirPage(t *testing.T) {
 		t.Errorf("the MCR into the form was written %v", d)
 	}
 	v := viewOf(t, out)
-	if got := byID(v)[8]; got.text != "AlphaBetaEpsilonGammaZetaDeltaThetaEta" {
+	if got := byID(v)[8]; got.text != "Alpha Beta Epsilon Gamma Zeta Delta Theta Eta" {
 		t.Errorf("the Document reads %q", got.text)
 	}
 }
@@ -709,7 +709,7 @@ func TestADeleteKeepsEveryWordAndEveryContentStream(t *testing.T) {
 		src := deleteFixture(documentPg, false)
 		before := viewOf(t, src)
 		wantText, streams := textByElement(before), contentStreams(t, src)
-		if wantText[8] != "AlphaBetaEpsilonGammaZetaDeltaThetaEta" || wantText[21] != "BetaEpsilonGammaZetaDelta" || len(streams) != 4 { // three pages and the one form a page draws
+		if wantText[8] != "Alpha Beta Epsilon Gamma Zeta Delta Theta Eta" || wantText[21] != "Beta Epsilon Gamma Zeta Delta" || len(streams) != 4 { // three pages and the one form a page draws
 			t.Fatalf("setup: the Document reads %q, the section %q, over %d streams", wantText[8], wantText[21], len(streams))
 		}
 		if byID(before)[8].marked {
@@ -788,7 +788,7 @@ func TestADeletedElementAStraySlotStillNamesClaimsNothing(t *testing.T) {
 	if k, has := left["K"]; has {
 		t.Errorf("the deleted element is still written with /K %v — its old kids have two owners", k)
 	}
-	if got := textByElement(viewOf(t, out)); got[8] != "AlphaBetaEpsilonGammaZetaDeltaThetaEta" {
+	if got := textByElement(viewOf(t, out)); got[8] != "Alpha Beta Epsilon Gamma Zeta Delta Theta Eta" {
 		t.Errorf("the Document reads %q", got[8])
 	}
 }

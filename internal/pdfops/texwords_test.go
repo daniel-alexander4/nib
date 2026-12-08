@@ -25,7 +25,12 @@ type texExpected struct {
 		Source  string `json:"source"`
 		Display bool   `json:"display"`
 		Alt     string `json:"alt"`
+		Region  string `json:"region"` // every glyph the formula's region holds, a multiset with white space dropped (P02.S01)
 	} `json:"formulas"`
+	Blocks []struct {
+		Kind   string `json:"kind"`
+		Starts string `json:"starts"`
+	} `json:"blocks"` // page 1's model in reading order (P02.S01)
 }
 
 func texFixture(t *testing.T, name string) []byte {

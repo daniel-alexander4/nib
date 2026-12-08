@@ -97,6 +97,10 @@ type pageLayout struct {
 	// about) — kept only by reflow's reader, so a re-set line's measure stops short of a field or a note beside it as it
 	// stops short of text and drawings (`paragraphMeasures`, P07 phase-close review).
 	annots [][4]float64
+	// formulas are the page's formulas and formulaCounts what the carve-out counted — set only by the export reader
+	// (`readPageExportLayout`, mathregion.go).
+	formulas      []carvedFormula
+	formulaCounts ExportFormulas
 }
 
 // readPageLayout is the door consumers call: a page's runs, grouped.
@@ -156,7 +160,13 @@ func readPageExportLayout(ctx *model.Context, pg pdfread.Page, shared ...*formWa
 	if pr.noText {
 		return pageLayout{noText: true}, pr.images, vis, nil
 	}
-	l := groupRunsAndTables(pr.runs, pr.shapes)
+	// The maths carve-out (mathregion.go, PLAN-pdf-maths D5): each formula becomes one run before the lines are made, so
+	// its scripts, limits and fraction parts never stand as lines of their own. The export reader's alone: the proposer
+	// (`readPageTableLayout`) and reflow read the runs as drawn.
+	runs, shapes, mc := carveMaths(pr.runs, pr.shapes)
+	vis.UnreadGlyphs -= mc.unread
+	l := groupRunsAndTables(runs, shapes)
+	l.formulas, l.formulaCounts = mc.formulas, mc.counts
 	// `groupRuns` says noText when no LINE survives, which is also so for a page whose only text is an artifact, white
 	// space, covered or off the page. The export's NoText is "no glyph in any stream" (pr.noText, settled above), and a page
 	// that draws text is not a scan (/pending 952; /pending 941 #12 guarded this only with a hand-built page).
@@ -551,18 +561,7 @@ func verticalRuns(runs []textRun) int {
 // **And a run does not continue a line across a gutter** (`guttersOf`, /pending 871): the lines are made once by the
 // rules above, and where they show a gutter that some line was joined across, they are made again with it.
 func lineSegments(runs []textRun) []textLine {
-	var rs []textRun
-	reach := 0.0
-	for _, r := range runs {
-		if joinsALine(r) {
-			rs = append(rs, r)
-			reach = math.Max(reach, raisedMaxEm*r.size) // the furthest a line's baseline is from a run that joins it
-		}
-	}
-	// Runs at one x stay in the order the page draws them: Acrobat draws "Note:" and the sentence after it from one
-	// x, and only that order says which is first.
-	sort.SliceStable(rs, func(i, j int) bool { return rs[i].x < rs[j].x })
-	lines := joinRuns(rs, reach, nil)
+	rs, reach, lines := linesBeforeGutters(runs)
 	if g := guttersOf(lines); g != nil && g.joinedAcross() {
 		lines = joinRuns(rs, reach, g)
 	}
@@ -577,6 +576,22 @@ func lineSegments(runs []textRun) []textLine {
 		}
 	}
 	return out
+}
+
+// linesBeforeGutters is lineSegments' first pass: the runs that join a line, left to right, how far a line's baseline
+// reaches, and the lines they make with no gutter known — what `guttersOf` reads a page's gutters from. The maths
+// carve-out reads the page's gutters through it too (`carveMaths`, K1), before any line of the page is made.
+func linesBeforeGutters(runs []textRun) (rs []textRun, reach float64, lines []*textLine) {
+	for _, r := range runs {
+		if joinsALine(r) {
+			rs = append(rs, r)
+			reach = math.Max(reach, raisedMaxEm*r.size) // the furthest a line's baseline is from a run that joins it
+		}
+	}
+	// Runs at one x stay in the order the page draws them: Acrobat draws "Note:" and the sentence after it from one
+	// x, and only that order says which is first.
+	sort.SliceStable(rs, func(i, j int) bool { return rs[i].x < rs[j].x })
+	return rs, reach, joinRuns(rs, reach, nil)
 }
 
 // A gutter is read from the lines the page already parts (/pending 871).
@@ -683,16 +698,38 @@ func (g *pageGutters) parts(l *textLine, r textRun) bool {
 	if r.x-l.x1 <= gutterGapEm*em || !g.at(r.x) || len(strings.Fields(l.text)) < gutterWords || endsInLeader(l.text) {
 		return false
 	}
+	return g.clearAt(r.x, r.y, em)
+}
+
+// clearAt says whether nothing within gutterClearEm above or below baseline y is drawn across the edge x.
+func (g *pageGutters) clearAt(x, y, em float64) bool {
 	clear := gutterClearEm * em
-	from := sort.Search(len(g.lines), func(i int) bool { return g.lines[i].y <= r.y+clear })
-	for i := from; i < len(g.lines) && g.lines[i].y >= r.y-clear; i++ {
+	from := sort.Search(len(g.lines), func(i int) bool { return g.lines[i].y <= y+clear })
+	for i := from; i < len(g.lines) && g.lines[i].y >= y-clear; i++ {
 		for _, q := range g.lines[i].runs {
-			if q.x < r.x-gutterEdgeTol && q.x+q.width > r.x+gutterEdgeTol {
+			if q.x < x-gutterEdgeTol && q.x+q.width > x+gutterEdgeTol {
 				return false
 			}
 		}
 	}
 	return true
+}
+
+// across says whether a gap on baseline y from x0 to x1 crosses a gutter: it is wider than gutterGapEm, and a gutter's
+// edge lies in it (by gutterEdgeTol at its right end, where the next column begins) with nothing drawn across that edge
+// within gutterClearEm — `parts`' tests for a reader that has glyphs and no lines yet (the maths carve-out's
+// `lineAround`, K1). `parts`' gutterWords and leader exemptions are a LINE's, about what reads with a page number or a
+// label; a formula's chain across a gutter has no such case. Nil gutters part nothing.
+func (g *pageGutters) across(x0, x1, y, em float64) bool {
+	if g == nil || x1-x0 <= gutterGapEm*em {
+		return false
+	}
+	for k := sort.SearchFloat64s(g.edges, x0); k < len(g.edges) && g.edges[k] <= x1+gutterEdgeTol; k++ {
+		if g.at(g.edges[k]) && g.clearAt(g.edges[k], y, em) {
+			return true
+		}
+	}
+	return false
 }
 
 // leaderDots is the fewest dots a line ends with that are a leader: one more than an ellipsis has.
@@ -733,8 +770,7 @@ func joinRuns(rs []textRun, reach float64, g *pageGutters) []*textLine {
 		for i := from; i < len(lines) && lines[i].y >= r.y-reach; i++ {
 			l := lines[i]
 			em := math.Max(l.size, r.size)
-			if (math.Abs(l.y-r.y) > 0.3*em && !raisedOn(r, l) && !opensRaised(l, r)) || r.x-l.x1 > joinGapEm*em || ruleBeside(r, l) ||
-				(g != nil && g.parts(l, r)) {
+			if !onBaselineOf(l, r) || r.x-l.x1 > joinGapEm*em || ruleBeside(r, l) || (g != nil && g.parts(l, r)) {
 				continue
 			}
 			if d, b := math.Abs(l.y-r.y), best; b == nil || d < math.Abs(b.y-r.y) || (d == math.Abs(b.y-r.y) && l.x1 > b.x1) {
@@ -754,13 +790,13 @@ func joinRuns(rs []textRun, reach float64, g *pageGutters) []*textLine {
 		}
 		// A line that was only its opening mark takes the baseline of the text that follows it, and its place among the
 		// lines with it.
-		if math.Abs(best.y-r.y) > 0.3*math.Max(best.size, r.size) && !raisedOn(r, best) {
+		if math.Abs(best.y-r.y) > baselineEm*math.Max(best.size, r.size) && !raisedOn(r, best) {
 			lines = append(lines[:bestAt], lines[bestAt+1:]...)
 			best.y = r.y
 			place(best)
 		}
 		em := math.Max(best.size, r.size)
-		if separatesWords(r.x-best.x1, em) && !strings.HasSuffix(best.text, " ") && !strings.HasPrefix(r.text, " ") {
+		if spaceBefore(best, r) {
 			best.text += " "
 		}
 		best.starts = append(best.starts, len(best.text))
@@ -770,6 +806,128 @@ func joinRuns(rs []textRun, reach float64, g *pageGutters) []*textLine {
 		best.size = em
 	}
 	return lines
+}
+
+// baselineEm is how near in height, in ems of the larger, two runs or glyphs stand and are on one baseline: the page
+// reading's line test (`onBaselineOf`, `joinRuns`, `sameBaseline`) and the maths carve-out's (`mathBaselineEm`, K9).
+const baselineEm = 0.3
+
+// onBaselineOf says whether r sits on line l's baseline as the page reading takes it: within 0.3 em of it, a raised
+// figure on it (`raisedOn`), or l so far only the raised mark that opens r's line (`opensRaised`). It is `joinRuns`' line
+// test and the structure view's (`treeText`), so the tree's text changes line where the page's does (T06b).
+func onBaselineOf(l *textLine, r textRun) bool {
+	return math.Abs(l.y-r.y) <= baselineEm*math.Max(l.size, r.size) || raisedOn(r, l) || opensRaised(l, r)
+}
+
+// spaceBefore says whether the page reading writes a space between line l and r, which continues it: the gap parts
+// two words (`separatesWords` over `wordGap`, against the larger of the line so far and r) and neither side already ends
+// or begins with one. `joinRuns`' join and the structure view's (`treeText`), so the tree's words are the page's (T06b).
+func spaceBefore(l *textLine, r textRun) bool {
+	return separatesWords(wordGap(l, r), math.Max(l.size, r.size)) && !strings.HasSuffix(l.text, " ") && !strings.HasPrefix(r.text, " ")
+}
+
+// wordGap is the room between line l and r, which continues it: from l's right edge to where r begins, or — where r
+// lies wholly to the left of where l begins — from r's right edge to l's start. The second is text set right to left
+// and drawn word by word in reading order, or kids a `/K` lists in the reverse of their places, which the structure
+// view joins in content order (R3); `joinRuns` takes runs left to right, so for it r never begins left of its line and
+// the gap is the first — for a mirrored run too, whose width is negative and whose end may lie left of the line's start.
+func wordGap(l *textLine, r textRun) float64 {
+	if r.x < l.x0 && r.x+r.width <= l.x0 {
+		return l.x0 - (r.x + r.width)
+	}
+	return r.x - l.x1
+}
+
+// treeText is text drawn in runs, joined as the page reading joins runs (T06b, ADR-009): a space where `joinRuns` writes
+// one between two runs on a line (`onBaselineOf`, `spaceBefore`) and where the text changes line or page, as a
+// paragraph's lines are joined (`textParagraph.text`) — never where one side already has one, and never inside a run's
+// own text. The structure view's (`readStructureView`) one join; it lives here because it names runs (ADR-009).
+//
+// **What is the same as the page reading, and what is not.** The tree joins in CONTENT order and the page left to right,
+// so where text runs leftward — right-to-left words drawn one by one, a `/K` listing its kids against their places — the
+// two hold the same words in different orders: the gap is measured from whichever side r lies on (`wordGap`), and a
+// `ReversedChars` run keeps its characters as set, as the page's lines do (R3). A turned or vertical run is NOT joined
+// as the page joins it: both measure it along a baseline its glyphs do not advance on (`rotatedRuns`, `verticalRuns`),
+// so the tree joins it with nothing, as it did before T06b, and a word drawn in two show operators stays one word (R2).
+type treeText struct {
+	text []byte
+	// first is the first run with text, and line the last line so far — its runs' left and right edges, baseline,
+	// largest size and text, as `joinRuns` keeps a line; oneLine says the whole text is that one line.
+	first   textRun
+	line    textLine
+	oneLine bool
+	// lastTurned says the last run joined is turned or vertical.
+	lastTurned bool
+	// firstPage and linePage are the pages first and line are on: text on another page is never on the same line.
+	firstPage, linePage int
+}
+
+// treeTextAt is m's text at k, made empty the first time k is asked for — so a key a run with no text reached still
+// exists, as it did when the index held strings.
+func treeTextAt(m map[[3]int]*treeText, k [3]int) *treeText {
+	t, ok := m[k]
+	if !ok {
+		t = &treeText{}
+		m[k] = t
+	}
+	return t
+}
+
+// add joins one run drawn on page pg. Only what a run is placed by is kept of it.
+func (t *treeText) add(r textRun, pg int) {
+	if r.text == "" {
+		return
+	}
+	one := textRun{text: r.text, x: r.x, y: r.y, width: r.width, size: r.size, rotated: r.rotated, vertical: r.vertical}
+	t.join(&treeText{text: []byte(r.text), first: one,
+		line:    textLine{x0: r.x, x1: r.x + r.width, y: r.y, size: r.size, text: r.text},
+		oneLine: true, lastTurned: r.rotated || r.vertical, firstPage: pg, linePage: pg})
+}
+
+// join appends o — a space between them where the page reading writes one, and o's last line as the line so far — and
+// answers where o's text begins in t's, or -1 where o has none: the structure view's record of where each kid lands in
+// its parent's text, which the export reader cuts a formula at (R1).
+func (t *treeText) join(o *treeText) int {
+	if o == nil || len(o.text) == 0 {
+		return -1
+	}
+	if len(t.text) == 0 {
+		t.text, t.first, t.line, t.oneLine = append(t.text, o.text...), o.first, o.line, o.oneLine
+		t.firstPage, t.linePage, t.lastTurned = o.firstPage, o.linePage, o.lastTurned
+		return 0
+	}
+	defer func() { t.lastTurned = o.lastTurned }()
+	if t.lastTurned || o.first.rotated || o.first.vertical {
+		at := len(t.text)
+		t.text = append(t.text, o.text...)
+		t.line, t.oneLine, t.linePage = o.line, false, o.linePage
+		return at
+	}
+	if t.linePage == o.firstPage && onBaselineOf(&t.line, o.first) {
+		sep := ""
+		if spaceBefore(&t.line, o.first) {
+			sep = " "
+		}
+		t.text = append(append(t.text, sep...), o.text...)
+		if o.oneLine {
+			// A line that was only its opening mark takes the baseline of what follows it, as in `joinRuns`.
+			y := t.line.y
+			if math.Abs(y-o.first.y) > baselineEm*math.Max(t.line.size, o.first.size) && !raisedOn(o.first, &t.line) {
+				y = o.first.y
+			}
+			t.line = textLine{x0: math.Min(t.line.x0, o.line.x0), x1: math.Max(t.line.x1, o.line.x1), y: y,
+				size: math.Max(t.line.size, o.line.size), text: t.line.text + sep + o.line.text}
+		} else {
+			t.line, t.oneLine, t.linePage = o.line, false, o.linePage
+		}
+		return len(t.text) - len(o.text)
+	}
+	if t.text[len(t.text)-1] != ' ' && o.text[0] != ' ' {
+		t.text = append(t.text, ' ')
+	}
+	t.text = append(t.text, o.text...)
+	t.line, t.oneLine, t.linePage = o.line, false, o.linePage
+	return len(t.text) - len(o.text)
 }
 
 // A raised figure — a footnote mark, an exponent — is set smaller than its line and above its baseline: no more than
@@ -866,7 +1024,7 @@ func joinsALine(r textRun) bool {
 }
 
 func sameBaseline(a, b textLine) bool {
-	return math.Abs(a.y-b.y) <= 0.3*math.Max(a.size, b.size)
+	return math.Abs(a.y-b.y) <= baselineEm*math.Max(a.size, b.size)
 }
 
 // columnsOf clusters line segments by overlapping horizontal extent, left to right.
@@ -1190,6 +1348,10 @@ func paragraphsWith(lines []textLine, column int, right, typical float64, steps 
 
 // breaksBefore is the paragraph rule: any one of four signals starts a new paragraph at l.
 func breaksBefore(prev, l textLine, right, typical float64, steps int) bool {
+	// A display formula is a paragraph of its own, parted from the lines either side (PLAN-pdf-maths D5).
+	if displayLine(prev) || displayLine(l) {
+		return true
+	}
 	em := math.Max(prev.size, l.size)
 	// A size change: a heading and its body are not one paragraph.
 	if math.Abs(prev.size-l.size) > 0.1*em {
@@ -1205,6 +1367,17 @@ func breaksBefore(prev, l textLine, right, typical float64, steps int) bool {
 	}
 	// A line that stopped short when the next line's first word would have fit.
 	return right-prev.x1 > firstWordWidth(l)+0.5*em
+}
+
+// displayLine says whether a line holds a display formula: a run the export reader's carve-out made of one and marked
+// `display` (mathregion.go `rebuild`). Only the export reader carves, so no other reader's line holds one.
+func displayLine(l textLine) bool {
+	for _, r := range l.runs {
+		if r.display {
+			return true
+		}
+	}
+	return false
 }
 
 // firstWordWidth estimates the width of a line's first word: the runs it is drawn in, up to the first white space —

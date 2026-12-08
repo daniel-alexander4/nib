@@ -229,3 +229,41 @@ func TestTheContentSecurityPolicyIsExactlyTheOneWeMean(t *testing.T) {
 	}
 	order(root)
 }
+
+// TestAFormulaIsItsTextMarkedInItsSentence (PLAN-pdf-maths P02.S01 T07, D8): an inline formula is its linear text in a
+// `<span class="formula">` inside its sentence, a display formula a `<p class="formula">` of its own, both through
+// `esc`; a formula whose text is markup stays text.
+func TestAFormulaIsItsTextMarkedInItsSentence(t *testing.T) {
+	d := wtest.Formulas()
+	wtest.FormulaStimulus(t, d)
+	out := string(writeOK(d))
+	for _, want := range []string{
+		`<p>The identity <span class="formula">` + wtest.InlineFormula + `</span> holds for every right triangle.</p>`,
+		`<p class="formula">` + esc(wtest.DisplayFormula) + `</p>`,
+		`<li>Find <span class="formula">n</span> now.`,
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("the page lacks %s\n%s", want, out)
+		}
+	}
+	if strings.Count(out, `class="formula"`) != 3 {
+		t.Errorf("%d formulas marked, want 3", strings.Count(out, `class="formula"`))
+	}
+	h := string(writeOK(wtest.Hostile()))
+	if !strings.Contains(h, `<span class="formula">a&lt;b &amp; c&gt;&#34;d&#34; &lt;/span&gt;&lt;script&gt;`) || strings.Contains(h, "alert(5)</script>") ||
+		!strings.Contains(h, `<p class="formula">&lt;/p&gt;&lt;script&gt;alert(6)`) {
+		t.Errorf("a formula's markup-shaped text was not escaped:\n%s", h)
+	}
+}
+
+// TestADisplayFormulaIsCentred (code review W8): the page's style centres a display formula's paragraph, as Word's and
+// OpenDocument's Formula style does.
+func TestADisplayFormulaIsCentred(t *testing.T) {
+	s := string(writeOK(wtest.Formulas()))
+	if !strings.Contains(s, "<style>") || !strings.Contains(s[strings.Index(s, "<style>"):strings.Index(s, "</style>")], "p.formula{text-align:center}") {
+		t.Error("the style does not centre p.formula")
+	}
+	if !strings.Contains(s, `<p class="formula">`+wtest.DisplayFormula+`</p>`) {
+		t.Error("the display formula is not a p.formula")
+	}
+}

@@ -1464,7 +1464,8 @@ points at Compress. On the command line, `nib shrink IN -o OUT [--level N | --ta
 Markdown, a web page (one HTML file, pictures inside it), plain text, a Word document (.docx), an
 OpenDocument text (.odt), an e-book (.epub) or a PowerPoint file (.pptx, one slide per page with each paragraph in a text box where the page sets it), in reading order, with headings, lists, tables, bold, italic and web links kept
 where the document has them (Word, OpenDocument and the e-book also keep the pictures; the page layout is not kept, the
-text reflows); **Pictures in the document
+text reflows, and a formula in a PDF made with TeX is kept as its text in its sentence, marked as a formula by a class
+in the web page and the e-book and by a style in Word and OpenDocument); **Pictures in the document
 (ZIP)** bundles the pictures inside the PDF into a zip — JPEGs come out as-is, other images are
 re-encoded as PNG/TIFF. Scanned (image-only) pages are read (OCR) first, which adds a text layer to them.
 Text a reader could not see — under a box, off the page, in a hidden layer — is left out, and the Save

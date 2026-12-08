@@ -52,6 +52,7 @@ func TestEveryModelStringIsCountedOrNamed(t *testing.T) {
 	exempt := map[string]string{
 		"Meta.Lang": "a language tag the reader sets", "Meta.Dir": "ltr or rtl", "Block.Kind": "an enum", "Block.Dir": "ltr or rtl",
 		"Span.Link": "a destination, judged by xmlw.SafeLink and not by Clean", "Image.Ext": "jpg or png", "Image.Placeholder": "an enum word",
+		"Math.Outcome": "an enum word from D6's table", "Math.Cause": "an enum word from D6's table",
 	}
 	seen := map[string]bool{}
 	var walk func(reflect.Type)

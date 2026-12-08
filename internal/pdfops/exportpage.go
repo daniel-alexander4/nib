@@ -32,6 +32,16 @@ type ExportSpan struct {
 	Bold   bool
 	Italic bool
 	Link   string
+	// Math is set when the span is a formula the carve-out found (mathregion.go, PLAN-pdf-maths P02.S01): Text is its
+	// linear text, and the span is never merged with a neighbour.
+	Math *ExportMath
+}
+
+// ExportMath is where a formula stands: its region in the page map's fractions of the displayed page (ADR-088), and
+// whether it is a display (a line of its own) or inline.
+type ExportMath struct {
+	Rect    MapRect
+	Display bool
 }
 
 // ExportParagraph is one paragraph in reading order.
@@ -142,6 +152,8 @@ type ExportPage struct {
 	// SkippedImages counts pictures drawn and not offered as figures: "artifact" (decoration the author marked) and
 	// "small" (under figureMinSide).
 	SkippedImages map[string]int
+	// Formulas counts the formulas the carve-out found on the page, and what it left (mathregion.go).
+	Formulas ExportFormulas
 }
 
 // ExportDoc is a document read for the model: its pages and what the catalog says of the whole.
@@ -272,7 +284,7 @@ func exportPageIn(ctx *model.Context, pg pdfread.Page, page int, budget *formWal
 	ep.DroppedLinks = links.Dropped
 	sp := newDisplaySpace(pg)
 	ep.Width, ep.Height = sp.w, sp.h
-	ep.NoText, ep.Unsupported, ep.Visibility = l.noText, l.unsupported, vis
+	ep.NoText, ep.Unsupported, ep.Visibility, ep.Formulas = l.noText, l.unsupported, vis, l.formulaCounts
 	for _, p := range l.paragraphs {
 		ep.Paragraphs = append(ep.Paragraphs, exportParagraph(sp, links, p.lines, p.running, &ep.UnstyledLines))
 	}
@@ -325,7 +337,8 @@ func exportParagraph(sp displaySpace, links PageLinkSet, lines []textLine, runni
 		if s.Text == "" {
 			return
 		}
-		if n := len(spans); n > 0 && spans[n-1].Bold == s.Bold && spans[n-1].Italic == s.Italic && spans[n-1].Link == s.Link {
+		// A formula is never joined to a neighbour, nor a neighbour to it.
+		if n := len(spans); n > 0 && s.Math == nil && spans[n-1].Math == nil && spans[n-1].Bold == s.Bold && spans[n-1].Italic == s.Italic && spans[n-1].Link == s.Link {
 			spans[n-1].Text += s.Text
 			return
 		}
@@ -335,8 +348,10 @@ func exportParagraph(sp displaySpace, links PageLinkSet, lines []textLine, runni
 		if i > 0 {
 			// The joining space belongs to the style of the text before it, so a bold title followed by a plain line
 			// does not begin the line with a plain space.
-			if n := len(spans); n > 0 {
+			if n := len(spans); n > 0 && spans[n-1].Math == nil {
 				spans[n-1].Text += " "
+			} else if n > 0 {
+				spans = append(spans, ExportSpan{Text: " "})
 			} else {
 				add(ExportSpan{Text: " "})
 			}
@@ -384,6 +399,15 @@ func lineSpans(sp displaySpace, links PageLinkSet, ln textLine) []ExportSpan {
 			return nil
 		}
 		s := ExportSpan{Text: ln.text[from:to], Bold: r.drawsBold(), Italic: r.italic}
+		if r.math > 0 {
+			// The space the line joined after the formula is in its cut (`joinRuns` writes it before the next run's start);
+			// it is the text's, not the formula's.
+			s.Math = &ExportMath{Rect: sp.rect(r.mathBox), Display: r.display}
+			if t := strings.TrimRight(s.Text, " "); t != s.Text {
+				out = append(out, ExportSpan{Text: t, Math: s.Math}, ExportSpan{Text: s.Text[len(t):]})
+				continue
+			}
+		}
 		if len(links.Links) > 0 {
 			if pieces := linkPieces(sp, links, r, s); pieces != nil {
 				out = append(out, pieces...)

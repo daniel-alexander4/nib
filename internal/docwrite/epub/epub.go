@@ -27,7 +27,7 @@ const (
 	// the machine it was made on, and the same model writes the same bytes.
 	modified = "2000-01-01T00:00:00Z"
 	xhtmlNS  = `xmlns="http://www.w3.org/1999/xhtml"`
-	style    = `body{line-height:1.5}table{border-collapse:collapse}td,th{border:1px solid #888;padding:.25em .5em;vertical-align:top}img{max-width:100%;height:auto}`
+	style    = `body{line-height:1.5}table{border-collapse:collapse}td,th{border:1px solid #888;padding:.25em .5em;vertical-align:top}img{max-width:100%;height:auto}` + html.FormulaStyle
 )
 
 // Parts is every part name Write can emit besides the pictures (`OEBPS/images/img-N.png|jpg`). A test holds the package to it.

@@ -10,6 +10,7 @@ package read
 
 import (
 	"context"
+	"sort"
 	"strings"
 
 	"nib/internal/docmodel"
@@ -19,6 +20,10 @@ import (
 // Options are what a caller supplies. Title is never read from a path.
 type Options struct {
 	Title string
+	// Pictures says whether the caller's format carries a formula as a picture (D7's "pictures only when wanted"): false
+	// for md and txt, which write the text, and — until P02.S02b wires the crop door — false for every caller, so every
+	// formula is alt-only, cause not-asked.
+	Pictures bool
 }
 
 // Read reads pdf into the model. ctx is observed between pages here and inside `pdfops.ExportRead`; a cancelled read
@@ -31,7 +36,7 @@ func Read(ctx context.Context, pdf []byte, opts Options) (docmodel.Document, err
 	if err := ctx.Err(); err != nil {
 		return docmodel.Document{}, err
 	}
-	tree, terr := pdfops.ReadStructure(pdf)
+	tree, at, terr := pdfops.ReadStructureJoined(pdf)
 	doc := docmodel.Document{Meta: docmodel.Meta{Title: opts.Title, Lang: ed.Lang}}
 	if doc.Meta.Lang == "" {
 		doc.Meta.Lang = "und"
@@ -43,8 +48,9 @@ func Read(ctx context.Context, pdf []byte, opts Options) (docmodel.Document, err
 	rep.TreeUnread = terr != nil
 	var byPage map[int][]docmodel.Block
 	var boxes map[*docmodel.Image][4]float64
+	var formulas map[*docmodel.Math]treeFormula
 	if rep.Tagged {
-		byPage, boxes = treeBlocks(tree)
+		byPage, boxes, formulas = treeBlocksWithFormulas(tree, at)
 	}
 	usedTree, usedProposal := false, false
 	for _, ep := range ed.Pages {
@@ -56,10 +62,12 @@ func Read(ctx context.Context, pdf []byte, opts Options) (docmodel.Document, err
 		flag := func(cause string) {
 			rep.FlaggedPages = append(rep.FlaggedPages, docmodel.FlaggedPage{Page: ep.Page, Cause: cause})
 		}
+		unreadFormulas := 0
 		if rep.Tagged {
 			tb := byPage[ep.Page]
-			if sameWords(tb, prop) && (len(tb) > 0 || len(prop) == 0) {
-				blocks = withStyles(tb, prop)
+			if takesTree(tb, prop) {
+				blocks, unreadFormulas = withFormulas(tb, ep, formulas)
+				blocks = withStyles(blocks, prop)
 				rep.RunningSetAside += countRunning(prop)
 				blocks = withFigures(blocks, ep, boxes)
 				usedTree = true
@@ -75,7 +83,7 @@ func Read(ctx context.Context, pdf []byte, opts Options) (docmodel.Document, err
 			rep.Layout[ep.Page] = ep.Unsupported
 			flag(docmodel.FlagLayout)
 		}
-		if ep.Visibility.UnreadGlyphs > 0 {
+		if readWithUnreadGlyphs(ep) || unreadFormulas > 0 {
 			flag(docmodel.FlagUnread)
 		}
 		if len(blocks) == 0 {
@@ -155,6 +163,8 @@ func proposalBlocks(ep pdfops.ExportPage) []docmodel.Block {
 			out = append(out, docmodel.Block{Kind: docmodel.Figure, Image: imageOf(ep.Figures[b.Figure])})
 		case strings.HasPrefix(b.Role, "H") && len(b.Role) == 2:
 			out = append(out, docmodel.Block{Kind: docmodel.Heading, Level: int(b.Role[1] - '0'), Spans: spansOf(b.Paragraph), Running: b.Paragraph.Running})
+		case b.Role == "Formula":
+			out = append(out, docmodel.Block{Kind: docmodel.Formula, Spans: spansOf(b.Paragraph)})
 		case b.Role == "LI":
 			sp := spansOf(b.Paragraph)
 			if len(sp) > 0 && b.Marker != "" {
@@ -171,7 +181,12 @@ func proposalBlocks(ep pdfops.ExportPage) []docmodel.Block {
 func spansOf(p pdfops.ExportParagraph) []docmodel.Span {
 	out := make([]docmodel.Span, 0, len(p.Spans))
 	for _, s := range p.Spans {
-		out = append(out, docmodel.Span{Text: s.Text, Bold: s.Bold, Italic: s.Italic, Link: s.Link})
+		sp := docmodel.Span{Text: s.Text, Bold: s.Bold, Italic: s.Italic, Link: s.Link}
+		if s.Math != nil {
+			// Until P02.S02b no caller asks for pictures, so every formula is its linear text (D6's floor without the tool).
+			sp.Math = &docmodel.Math{Outcome: docmodel.MathOutcomeAltOnly, Cause: docmodel.MathCauseNotAsked}
+		}
+		out = append(out, sp)
 	}
 	return out
 }
@@ -246,8 +261,21 @@ func countRunning(blocks []docmodel.Block) int {
 	return n
 }
 
-// words is a block's words, by kind, for the multiset comparison; running furniture is not compared.
+// words is a block's words, by kind, for the multiset comparison; running furniture is not compared. It is every word
+// the model writes, formulas' included: the fidelity instrument counts what is written through it.
 func words(blocks []docmodel.Block, into map[string]int) {
+	wordsOf(blocks, into, plain)
+}
+
+// proseWords is words with the formulas left out — a Formula block whole, and a Math span inside its paragraph — the
+// words `sameWords` compares (PLAN-pdf-maths D7's tagged pin, grill T06). The two sides cannot agree on a formula's
+// words: the proposal says one in its linear text (`b^2`, `(a)/(b)`) and the tree in its glyphs or its /Alt, so a
+// tagged maths page kept them in and never took its tree.
+func proseWords(blocks []docmodel.Block, into map[string]int) {
+	wordsOf(blocks, into, proseOf) // a Formula block's one span is a Math span, so it gives no word
+}
+
+func wordsOf(blocks []docmodel.Block, into map[string]int, text func([]docmodel.Span) string) {
 	for _, b := range blocks {
 		if b.Running {
 			continue
@@ -256,11 +284,11 @@ func words(blocks []docmodel.Block, into map[string]int) {
 		if b.Marker != "" {
 			parts = append(parts, b.Marker)
 		}
-		parts = append(parts, b.Text())
+		parts = append(parts, text(b.Spans))
 		for _, r := range b.Rows {
 			for _, c := range r {
 				for _, p := range c.Paragraphs {
-					parts = append(parts, plain(p))
+					parts = append(parts, text(p))
 				}
 			}
 		}
@@ -278,10 +306,29 @@ func plain(sp []docmodel.Span) string {
 	return s
 }
 
+// proseOf is a paragraph's text with each formula a space, so the words either side of one never join.
+func proseOf(sp []docmodel.Span) string {
+	var s string
+	for _, x := range sp {
+		if x.Math != nil {
+			s += " "
+			continue
+		}
+		s += x.Text
+	}
+	return s
+}
+
+// takesTree says a page takes its tree's blocks tb over the proposal's prop (D17): the tree accounts for exactly the
+// words the page shows, and holds some where the page shows any. Read's one test, and the fidelity instrument's (R8).
+func takesTree(tb, prop []docmodel.Block) bool {
+	return sameWords(tb, prop) && (len(tb) > 0 || len(prop) == 0)
+}
+
 func sameWords(a, b []docmodel.Block) bool {
 	ma, mb := map[string]int{}, map[string]int{}
-	words(a, ma)
-	words(b, mb)
+	proseWords(a, ma)
+	proseWords(b, mb)
 	if len(ma) != len(mb) {
 		return false
 	}
@@ -344,6 +391,133 @@ func withStyles(tree, prop []docmodel.Block) []docmodel.Block {
 		}
 	}
 	return out
+}
+
+// withFormulas gives each tree formula its text (PLAN-pdf-maths D7's tagged pin, grill pin A3): its /Alt; else the
+// linear text of the page's formula region under its Place; else the fixed words, counted in the answer so the page is
+// flagged unread as a page of unreadable regions is (R4). Never /ActualText — TeX Live's tagging writes the LaTeX source
+// there ("LaTeX formula starts …") — and never the element's glyphs, which flatten scripts and fractions into a line. The
+// outcome and cause are the proposal's own (alt-only, not-asked), so a formula is counted alike whichever structure the
+// page took.
+//
+// **Regions are given out over the whole page by descending overlap**, each region and each formula once (R4): taken
+// formula by formula, a line-broken formula's Place — the union of its lines, wide as the column — took a neighbour's
+// region before the neighbour was asked. A formula with an /Alt takes part, so it holds the region it stands over
+// although it says its /Alt: an /Alt over drawn glyphs is the author's statement, as a Figure's is (ADR-229). A formula
+// that draws no glyphs is kept only where a region stands under it, and is otherwise left out, never invented (R5).
+func withFormulas(blocks []docmodel.Block, ep pdfops.ExportPage, places map[*docmodel.Math]treeFormula) ([]docmodel.Block, int) {
+	type region struct {
+		rect [4]float64
+		text string
+	}
+	var regions []region
+	addFrom := func(p pdfops.ExportParagraph) {
+		for _, sp := range p.Spans {
+			if sp.Math != nil {
+				regions = append(regions, region{[4]float64(sp.Math.Rect), sp.Text})
+			}
+		}
+	}
+	for _, b := range ep.Blocks {
+		switch {
+		case b.Role == "Table" && b.Table >= 0 && b.Table < len(ep.Tables):
+			for _, row := range ep.Tables[b.Table].Rows {
+				for _, c := range row {
+					for _, p := range c.Paragraphs {
+						addFrom(p)
+					}
+				}
+			}
+		case b.Role != "Figure":
+			addFrom(b.Paragraph)
+		}
+	}
+	// A copy of the blocks down to their spans, and the formula spans in it in reading order.
+	var spans []*docmodel.Span
+	copySpans := func(sp []docmodel.Span) []docmodel.Span {
+		out := append([]docmodel.Span(nil), sp...)
+		for i := range out {
+			if _, ok := places[out[i].Math]; ok && out[i].Math != nil {
+				spans = append(spans, &out[i])
+			}
+		}
+		return out
+	}
+	out := make([]docmodel.Block, len(blocks))
+	copy(out, blocks)
+	for i := range out {
+		out[i].Spans = copySpans(out[i].Spans)
+		if len(out[i].Rows) > 0 {
+			rows := make([][]docmodel.Cell, len(out[i].Rows))
+			for r := range out[i].Rows {
+				rows[r] = append([]docmodel.Cell(nil), out[i].Rows[r]...)
+				for c := range rows[r] {
+					ps := make([][]docmodel.Span, len(rows[r][c].Paragraphs))
+					for k, p := range rows[r][c].Paragraphs {
+						ps[k] = copySpans(p)
+					}
+					rows[r][c].Paragraphs = ps
+				}
+			}
+			out[i].Rows = rows
+		}
+	}
+	type pair struct {
+		f, r int
+		o    float64
+	}
+	var pairs []pair
+	for f, sp := range spans {
+		for r, rg := range regions {
+			if o := overlap(places[sp.Math].place, rg.rect); o > 0 {
+				pairs = append(pairs, pair{f, r, o})
+			}
+		}
+	}
+	sort.SliceStable(pairs, func(a, b int) bool { return pairs[a].o > pairs[b].o }) // a tie: the earlier formula, then region
+	given, taken := make([]int, len(spans)), make([]bool, len(regions))
+	for f := range given {
+		given[f] = -1
+	}
+	for _, p := range pairs {
+		if given[p.f] < 0 && !taken[p.r] {
+			given[p.f], taken[p.r] = p.r, true
+		}
+	}
+	unread := 0
+	left := map[*docmodel.Math]bool{}
+	for f, sp := range spans {
+		tf := places[sp.Math]
+		switch {
+		case tf.glyphless && given[f] < 0:
+			left[sp.Math] = true
+		case tf.alt != "":
+			sp.Text = tf.alt
+		case given[f] >= 0:
+			sp.Text = regions[given[f]].text
+		default:
+			sp.Text = pdfops.FormulaUnreadable
+			unread++
+		}
+	}
+	if len(left) == 0 {
+		return out, unread
+	}
+	kept := out[:0]
+	for _, b := range out {
+		sp := b.Spans[:0:0]
+		for _, s := range b.Spans {
+			if !left[s.Math] || s.Math == nil {
+				sp = append(sp, s)
+			}
+		}
+		if b.Kind == docmodel.Formula && len(sp) == 0 {
+			continue
+		}
+		b.Spans = sp
+		kept = append(kept, b)
+	}
+	return kept, unread
 }
 
 // withFigures joins the tree's pictures to the page's pictures by the largest overlap of their boxes (a tree picture
@@ -486,4 +660,12 @@ func boundTables(blocks []docmodel.Block, rep *docmodel.Report) []docmodel.Block
 		out = append(out, bs...)
 	}
 	return out
+}
+
+// readWithUnreadGlyphs says a page left glyphs it could not read as text: those the visibility count holds, or those a
+// formula region took that are not readable (PLAN-pdf-maths L3). The carve-out takes a region's glyphs out of
+// UnreadGlyphs because the region says them in words (mathregion.go), so without its own count here a page of
+// unreadable formulas would no longer be flagged. The rest of ExportPage.Formulas reaches the report at P02.S03.
+func readWithUnreadGlyphs(ep pdfops.ExportPage) bool {
+	return ep.Visibility.UnreadGlyphs > 0 || ep.Formulas.Unreadable > 0
 }
