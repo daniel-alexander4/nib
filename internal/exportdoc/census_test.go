@@ -59,7 +59,7 @@ func goFiles(t *testing.T, each func(rel string, f *ast.File)) int {
 // pinnedFactsKeys is the number of keys the facts carry (PLAN-import-export Y3, PLAN-pdf-maths D9), written here and not
 // derived from the struct: a key added or removed must be added or removed in this line too, beside the window's
 // wording of it, so a key cannot arrive in the header without someone deciding what the window says about it.
-const pinnedFactsKeys = 36
+const pinnedFactsKeys = 37
 
 func factsTags(t *testing.T) []string {
 	t.Helper()

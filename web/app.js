@@ -10959,6 +10959,8 @@ function exportReport(f, only) {
   // The read's own two (not D6's outcomes): a page with more formulas than Nib reads, and one with more lines than it checks.
   if (n(f.formulasOverCap)) fs.push(formulas(n(f.formulasOverCap), 'left as ordinary text because ' + one(n(f.formulasOverCap), 'its page holds', 'their pages hold') + ' more formulas than Nib reads on one page.'));
   if (n(f.formulaRulesUnmatched)) fs.push('On pages with many drawn lines, ' + plural(n(f.formulaRulesUnmatched), 'line was', 'lines were') + ' not checked for being part of a formula, so a fraction there may read as two lines.');
+  // A third of the read's own: maths the PDF draws as shapes, which has no text to read (D11).
+  if (n(f.formulasVectorMaths)) fs.push(formulas(n(f.formulasVectorMaths), 'drawn as shapes in the PDF, with no text to read: kept as ' + one(n(f.formulasVectorMaths), 'a picture', 'pictures') + ' where this format holds pictures.'));
   // The toast's: the formula sentences, and the version caveat before them when there are any (it qualifies them).
   if (only === 'formulas') return fs.length ? (f.v !== 1 ? [s[0]] : []).concat(fs).join(' ') : '';
   s.push(...fs);
@@ -11020,8 +11022,8 @@ els.exportDocBtn.onclick = async () => {
   // the note is that format's own answer, and so is the toast after Save.
   const foreseen = (pictures) => {
     if (!pictures) return mdFacts;
-    // D6's outcomes are the format's own; formulasOverCap is the read's, the same for every format.
-    const f = Object.fromEntries(Object.entries(mdFacts).filter(([k]) => !k.startsWith('formulas') || k === 'formulasOverCap'));
+    // D6's outcomes are the format's own; formulasOverCap and formulasVectorMaths are the read's, the same for every format.
+    const f = Object.fromEntries(Object.entries(mdFacts).filter(([k]) => !k.startsWith('formulas') || k === 'formulasOverCap' || k === 'formulasVectorMaths'));
     const k = typeof mdFacts.formulasNotAsked === 'number' ? mdFacts.formulasNotAsked : 0;
     if (k && !svgExportAvailable) { f.formulasNoTool = k; f.formulasDegraded = k; }
     return f;

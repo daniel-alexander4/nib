@@ -191,6 +191,10 @@ type ExportFormulas struct {
 	// `mathRuleBudget` glyphs; Unsplittable the runs a region took whose glyphs do not rebuild their text (kept whole);
 	// Unreadable the regions with no glyph that reads as text (written as `mathUnreadable`'s words).
 	OverCap, RuleBudget, Unsplittable, Unreadable int
+	// VectorMaths counts formulas drawn as shapes inside a line of text, kept as pictures (PLAN-pdf-maths D11): apart
+	// from Inline, which counts the glyph formulas the carve-out found, and never Unreadable (a picture is not a glyph
+	// nobody can read).
+	VectorMaths int
 }
 
 // Add sums o into f.
@@ -200,6 +204,7 @@ func (f *ExportFormulas) Add(o ExportFormulas) {
 	f.OverCap += o.OverCap
 	f.RuleBudget += o.RuleBudget
 	f.Unsplittable += o.Unsplittable
+	f.VectorMaths += o.VectorMaths
 	f.Unreadable += o.Unreadable
 }
 
@@ -221,6 +226,9 @@ type mathCarve struct {
 	unread int
 	// ruleLooks is how many glyphs the rule matching looked at, every pass counted: what mathRuleBudget bounds (K5).
 	ruleLooks int
+	// consumedPaths are the indexes, in the page's whole paths, of the paths the regions' rules were cut from
+	// (`pageShape.path`): consumed once, so never read again as maths drawn as shapes (D11's consumed-once pin).
+	consumedPaths map[int]bool
 }
 
 // tokenClass is what a token is to the reach.
@@ -1783,6 +1791,11 @@ func (p *mathPage) rebuild(regions, order []int, display map[int]bool, shapes []
 	for i, s := range shapes {
 		if !used[i] {
 			keptShapes = append(keptShapes, s)
+		} else if s.path >= 0 {
+			if mc.consumedPaths == nil {
+				mc.consumedPaths = map[int]bool{}
+			}
+			mc.consumedPaths[s.path] = true
 		}
 	}
 	return out, keptShapes, *mc

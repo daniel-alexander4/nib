@@ -1472,6 +1472,65 @@ func TestREADMENamesEveryExtensionTheFormatTableOpens(t *testing.T) {
 	}
 }
 
+// TestTheShapeDrawnMathsInstrumentIsInNoTier — PLAN-pdf-maths P05.S01: build/vectormaths.sh reads other people's books
+// from a local list, so nothing that runs a tier names it, and its Go test skips unless its list is named.
+func TestTheShapeDrawnMathsInstrumentIsInNoTier(t *testing.T) {
+	const script = "build/vectormaths.sh"
+	info, err := os.Stat(script)
+	if err != nil {
+		t.Fatalf("%s is gone: %v", script, err)
+	}
+	if info.Mode()&0o111 == 0 {
+		t.Errorf("%s is not executable (mode %v)", script, info.Mode())
+	}
+	scanned := 0
+	for _, root := range []string{"build", "test"} {
+		err := filepath.WalkDir(root, func(p string, d os.DirEntry, err error) error {
+			if err != nil {
+				return err
+			}
+			if d.IsDir() && d.Name() == "node_modules" {
+				return filepath.SkipDir
+			}
+			if d.IsDir() || p == script {
+				return nil
+			}
+			b, rerr := os.ReadFile(p)
+			if rerr != nil {
+				return rerr
+			}
+			scanned++
+			if bytes.Contains(b, []byte("vectormaths.sh")) || bytes.Contains(b, []byte("TestVectorMathsCorpus")) {
+				t.Errorf("%s names the shape-drawn maths instrument; it is in no tier", p)
+			}
+			return nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, p := range []string{"Makefile", "build.sh"} {
+		b, err := os.ReadFile(p)
+		if err != nil {
+			t.Errorf("%s: %v", p, err)
+			continue
+		}
+		if bytes.Contains(b, []byte("vectormaths")) || bytes.Contains(b, []byte("TestVectorMathsCorpus")) {
+			t.Errorf("%s names the shape-drawn maths instrument; it is in no tier", p)
+		}
+	}
+	if scanned < 20 {
+		t.Errorf("scanned %d files under build/ and test/; this guard is reading the wrong tree", scanned)
+	}
+	src, err := os.ReadFile("internal/pdfops/vectormaths_test.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !regexp.MustCompile(`list := os\.Getenv\("NIB_VECTORMATHS_LIST"\)\s+if list == "" \{\s+t\.Skip\(`).Match(src) {
+		t.Error("TestVectorMathsCorpus no longer skips when NIB_VECTORMATHS_LIST is unset, so `go test ./...` would run it")
+	}
+}
+
 // TestTheMathsCorpusInstrumentIsInNoTier — PLAN-pdf-maths P03.S01's hostile-sources pin, by name: build/mathcorpus.sh
 // fetches other people's TeX from the network and compiles it, so nothing that runs a tier (the Makefile, build.sh, any
 // harness under build/ or test/) may call it, and its Go test must skip unless its local list is named. It is an

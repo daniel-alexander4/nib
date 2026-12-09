@@ -538,3 +538,54 @@ func TestAFormulaTakesTheRegionItOverlapsMostFirst(t *testing.T) {
 		t.Errorf("formulas read %q with %d unreadable, want [g h] and none", texts, unread)
 	}
 }
+
+// TestAPageDrawingMathsAsShapesWritesItsFormulasInTheirSentence — ADR-234 on a tagged page (code review of P05.S01): a
+// book that tags a formula drawn as shapes as a Figure gives it no box, so a page whose read drew maths as shapes is
+// read from the proposal, and the formula is a Math span in its paragraph with a crop requested; it is never a
+// placeholder picture apart from the paragraph while the facts say it was kept.
+func TestAPageDrawingMathsAsShapesWritesItsFormulasInTheirSentence(t *testing.T) {
+	glyph := func(x float64) string {
+		return fmt.Sprintf("%g 700 m %g 707 %g 707 %g 700 c h ", x, x+1, x+5, x+6)
+	}
+	content := "/P <</MCID 0>> BDC\nBT /F1 12 Tf 72 700 Td (We have ) Tj ET\nEMC\n" +
+		"/Figure <</MCID 1>> BDC\n" + glyph(130) + glyph(138) + glyph(146) + "f\nEMC\n" +
+		"/P <</MCID 2>> BDC\nBT /F1 12 Tf 156 700 Td ( for every one.) Tj ET\nEMC\n"
+	stream := fmt.Sprintf("<< /Length %d >>\nstream\n%s\nendstream", len(content), content)
+	pdf := testpdf.Assemble(map[int]string{
+		1:  "<< /Type /Catalog /Pages 2 0 R /MarkInfo << /Marked true >> /StructTreeRoot 7 0 R >>",
+		2:  "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+		3:  "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /StructParents 0 /Resources << /Font << /F1 5 0 R >> >> /Contents 4 0 R >>",
+		4:  stream,
+		5:  "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+		7:  "<< /Type /StructTreeRoot /K [10 0 R] /ParentTree 9 0 R /ParentTreeNextKey 1 >>",
+		9:  "<< /Nums [0 [10 0 R 11 0 R 10 0 R]] >>",
+		10: "<< /Type /StructElem /S /P /P 7 0 R /Pg 3 0 R /K [0 11 0 R 2] >>",
+		11: "<< /Type /StructElem /S /Figure /P 10 0 R /Pg 3 0 R /K 1 /Alt (x plus y) >>",
+	})
+	ed, err := pdfops.ExportRead(context.Background(), pdf, nil)
+	if err != nil || len(ed.Pages) != 1 || ed.Pages[0].Formulas.VectorMaths != 1 {
+		t.Fatalf("stimulus: one page drawing one formula as shapes, got %+v, %v", ed.Pages, err)
+	}
+	d, err := Read(context.Background(), pdf, Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d.Report.VectorFormulas != 1 {
+		t.Errorf("Report.VectorFormulas = %d, want 1", d.Report.VectorFormulas)
+	}
+	var maths, placeholders int
+	for _, b := range d.Blocks {
+		for _, sp := range b.Spans {
+			if sp.Math != nil {
+				maths++
+			}
+		}
+		if b.Image != nil && b.Image.Placeholder != "" {
+			placeholders++
+		}
+	}
+	if maths != 1 || placeholders != 0 {
+		t.Errorf("the page wrote %d formulas and %d placeholder pictures (source %s), want the formula in its sentence and no placeholder",
+			maths, placeholders, d.Report.Source)
+	}
+}

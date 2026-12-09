@@ -279,6 +279,10 @@ type Report struct {
 	// against a formula once its budget was spent (`RuleBudget`), so a fraction there may read as two lines. Both are
 	// facts about the read, the same for every format, and neither is one of D6's outcomes.
 	OverCapFormulas, UnmatchedRules int
+	// VectorFormulas counts the formulas the read found drawn as shapes inside a line of text (`pdfops.ExportFormulas.
+	// VectorMaths`, PLAN-pdf-maths D11): no text to read, so a picture where the format takes one. A fact about the read,
+	// like the two above, and not one of D6's outcomes (each is also counted there, by the outcome its writer gave it).
+	VectorFormulas int
 	// Pages counts the pages read (`read.CountPage`), so "every page draws no glyph" is a comparison with NoTextPages.
 	Pages int
 }

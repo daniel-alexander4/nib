@@ -55,6 +55,8 @@ type ExportMath struct {
 	ParseTime time.Duration
 	// ParseGlyphs is how many glyphs the parse was handed: what `mathgeom.MaxGlyphs` is chosen against (P03.S01 T07).
 	ParseGlyphs int
+	// Vector says the formula is drawn as shapes, not glyphs (PLAN-pdf-maths D11): a picture with no text to read.
+	Vector bool
 }
 
 // ExportParagraph is one paragraph in reading order.
@@ -435,7 +437,7 @@ func lineSpans(sp displaySpace, links PageLinkSet, ln textLine) []ExportSpan {
 			// The space the line joined after the formula is in its cut (`joinRuns` writes it before the next run's start);
 			// it is the text's, not the formula's.
 			s.Math = &ExportMath{Rect: sp.rect(r.mathBox), Display: r.display, Tree: r.mathTree, Parse: r.mathParse,
-				ParseTime: r.mathParseTime, ParseGlyphs: r.mathParseGlyphs}
+				ParseTime: r.mathParseTime, ParseGlyphs: r.mathParseGlyphs, Vector: r.vector}
 			s.Math.Baseline = s.Math.Rect[3]
 			if sp.rot == 0 {
 				_, s.Math.Baseline = sp.point(r.mathBox[0], r.y)

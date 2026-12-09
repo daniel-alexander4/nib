@@ -329,10 +329,11 @@ func TestTranslatedPathRewritesOnlyItsPoints(t *testing.T) {
 	}
 }
 
-// TestThePathGroupingHasTwoCallers is the census for P03.S03 T01's one door: `groupDrawnPaths` is called by the
-// untagged listing and the objects listing, and by nothing else in the package, so a drawing an edit names is the
-// drawing the region reader lists.
-func TestThePathGroupingHasTwoCallers(t *testing.T) {
+// TestThePathGroupingHasThreeCallers is the census for P03.S03 T01's one door: `groupDrawnPaths` is called by the
+// untagged listing, the objects listing and the export's shape-drawn maths stage (PLAN-pdf-maths P05.S01, D11's
+// pin), and by nothing else in the package, so a drawing an edit names is the drawing the region reader lists and the
+// export groups paths as both of them do.
+func TestThePathGroupingHasThreeCallers(t *testing.T) {
 	files, err := filepath.Glob("*.go")
 	if err != nil {
 		t.Fatal(err)
@@ -367,7 +368,7 @@ func TestThePathGroupingHasTwoCallers(t *testing.T) {
 		}
 	}
 	sort.Strings(callers)
-	if want := []string{"pageobjects.go:drawingsOf", "structregion.go:untaggedPieces"}; !reflect.DeepEqual(callers, want) {
+	if want := []string{"grouping.go:vectorMathsRuns", "pageobjects.go:drawingsOf", "structregion.go:untaggedPieces"}; !reflect.DeepEqual(callers, want) {
 		t.Errorf("groupDrawnPaths is called from %v, want exactly %v", callers, want)
 	}
 }

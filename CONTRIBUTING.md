@@ -96,6 +96,9 @@ every corpus EPUB with EPUBCheck (`NIB_EPUBCHECK_JAR` names the jar, else `epubc
 never a pass.
 It also measures the formula parser against D10 (ADR-233): each formula's tree from `internal/mathgeom`, judged
 against pandoc's MathML through `mathml.Canonical`, with its own verdict line; either verdict short of go exits 1.
+`./build/vectormaths.sh` is its sibling for maths a book draws as shapes (ADR-234): a local list of PDFs
+(`~/nib/vector-maths-pages.txt`), labelled by the books' own `Figure` tags, scored for recall and false positives; in no
+tier (`TestTheShapeDrawnMathsInstrumentIsInNoTier`).
 
 There is also `./build/dhtlive.sh`, the **one harness that is not hermetic**. It runs
 the self-address probe against the real BitTorrent DHT, because P04.S02's acceptance

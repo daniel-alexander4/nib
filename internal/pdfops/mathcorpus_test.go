@@ -172,7 +172,9 @@ func mathCorpusRegions(pdf []byte) ([]corpusRect, error) {
 	for _, ep := range d.Pages {
 		add := func(p ExportParagraph) {
 			for _, s := range p.Spans {
-				if s.Math != nil {
+				// A formula drawn as shapes is D11's, judged by build/vectormaths.sh against its own labels: this
+				// instrument scores the carve-out's glyph regions, as it always has (PLAN-pdf-maths P05.S01).
+				if s.Math != nil && !s.Math.Vector {
 					r := s.Math.Rect
 					out = append(out, corpusRect{Page: ep.Page, X0: r[0] * ep.Width, Y0: r[1] * ep.Height, X1: r[2] * ep.Width, Y1: r[3] * ep.Height,
 						Tree: s.Math.Tree, Parse: s.Math.Parse, ParseTime: s.Math.ParseTime, Glyphs: s.Math.ParseGlyphs, Display: s.Math.Display})

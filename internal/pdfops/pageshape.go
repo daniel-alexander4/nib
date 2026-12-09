@@ -35,6 +35,10 @@ type pageShape struct {
 	// a clipping path is known to cut it (PLAN-import-export X6). Only an opaque, unclipped piece covers what is below.
 	seq                            int
 	layerOff, translucent, clipped bool
+	// path is the index in `pageRuns.paths` of the whole path this piece was cut from, -1 where the walk kept no paths
+	// (`keepDrawings` off) or kept none for this paint: the one key from a piece to its path (PLAN-pdf-maths P05.S01's
+	// deepdive pin — a span repeats when a form is drawn twice, an index does not).
+	path int
 }
 
 // shapePath gathers the current path's pieces between the operator that starts it and the one that paints it.
@@ -118,7 +122,7 @@ func boxOfPoints(pts [][2]float64) [4]float64 {
 }
 
 // keepPieces records the current path's pieces as painted, and starts a new path. closes is a closing paint (`s`, `b`).
-func (w *runWalker) keepPieces(p *shapePath, gs runGState, stroked, filled, closes bool) {
+func (w *runWalker) keepPieces(p *shapePath, gs runGState, stroked, filled, closes bool, path int) {
 	p.endSub(closes)
 	lw := 0.0
 	if stroked {
@@ -135,6 +139,7 @@ func (w *runWalker) keepPieces(p *shapePath, gs runGState, stroked, filled, clos
 		s.whiteFill = s.filled && isWhitePaint(gs.fill)
 		w.draws++
 		s.seq, s.layerOff, s.translucent, s.clipped = w.draws, w.layerOff(), gs.extGState, !boxWithin(s.box, gs.clip)
+		s.path = path
 		w.shapes = append(w.shapes, s)
 	}
 	*p = shapePath{}

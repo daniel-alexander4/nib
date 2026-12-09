@@ -138,6 +138,12 @@ type drawnPath struct {
 	// ops every construction operator: one `re` and nothing else is a plain box.
 	stroked, curved bool
 	rects, ops      int
+	// filled says its inside is painted (`f`, `F`, `f*`, `B`, `b` and their even-odd forms); layerOff that it is drawn in
+	// OFF optional content, as a piece's is (PLAN-pdf-maths P05.S01: shape-drawn maths is a fill a reader sees).
+	filled, layerOff bool
+	// whiteFill says its inside is painted white in a device space (`isWhitePaint`): a ground or a knockout, which a
+	// reader sees as the page.
+	whiteFill bool
 	// ctm and qDepth are the graphics state it is painted in (the matrix, the nesting); stm the stream that draws it (0 the page's, else the form's object number); clips that a `W` made
 	// it a clip as well as a painted path. A drawing's edit reads them (PLAN-image-edit P03.S03).
 	ctm    runMatrix
@@ -171,7 +177,8 @@ func (w *runWalker) keepPath(d *drawnPath, src []byte, p markBox, gs runGState, 
 			}
 			b = [4]float64{b[0] - half, b[1] - half, b[2] + half, b[3] + half}
 		}
-		d.box, d.stroked, d.span.end = b, stroked, end
+		d.box, d.stroked, d.filled, d.layerOff, d.span.end = b, stroked, filled, w.layerOff(), end
+		d.whiteFill = filled && isWhitePaint(gs.fill)
 		d.ctm, d.qDepth, d.stm = gs.ctm, gs.qDepth, w.stm
 		d.clipBox, d.clipRough = gs.clip, gs.clipRough
 		if d.span.start <= end && end <= len(src) {

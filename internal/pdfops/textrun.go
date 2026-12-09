@@ -142,12 +142,15 @@ type textRun struct {
 	// state is the text state the run was shown under — kept with the glyphs, for reflow to re-emit text where the run
 	// was and to restore what it leaves behind (P06.S04).
 	state runTextState
-	// math is set only on the synthetic run the export reader's maths carve-out makes of a formula (mathregion.go,
-	// PLAN-pdf-maths P02.S01): its 1-based index among the page's formulas, 0 for every other run. display says the
+	// math is set only on the synthetic run the export reader makes of a formula — the maths carve-out's (mathregion.go,
+	// PLAN-pdf-maths P02.S01) or the shape-drawn maths stage's after them (grouping.go, P05.S01): its 1-based index
+	// among the page's formulas, 0 for every other run. display says the
 	// formula stands alone on its band, and mathBox is the region's box in user space (kept for the crop, P02.S02b).
 	math    int
 	display bool
 	mathBox [4]float64
+	// vector says the formula is drawn as shapes, not glyphs: the shape-drawn maths stage's run (grouping.go, D11).
+	vector bool
 	// mathTree, mathParse and mathParseTime are the parser's reading of the formula (P03.S01), under
 	// ExportOptions.Formulas only.
 	mathTree        *mathml.Node
@@ -339,6 +342,25 @@ func readPageShapes(ctx *model.Context, pg pdfread.Page, shared ...*formWalkBudg
 // (`keepShapes` is the map reader's alone, ADR-088).
 func readPageDrawings(ctx *model.Context, pg pdfread.Page, shared ...*formWalkBudget) (pageRuns, error) {
 	return readPageRunsAs(ctx, pg, false, false, true, pageBudget(shared))
+}
+
+// readPageExportShapes is readPageShapes with every painted path also kept whole, in the SAME walk: the export's reader
+// (PLAN-pdf-maths P05.S01). The carve-out reads the pieces and the shape-drawn maths stage the paths, and each piece
+// names its path (`pageShape.path`), so a rule the carve-out took is never read again as maths drawn as shapes. One
+// walk, because a second charges every form twice against the export's one budget and a span is no key (a form drawn
+// twice repeats it).
+func readPageExportShapes(ctx *model.Context, pg pdfread.Page, shared ...*formWalkBudget) (pageRuns, error) {
+	return readPageRunsAs(ctx, pg, true, true, true, pageBudget(shared))
+}
+
+// keptPath runs keep, which may append to w.paths, and answers the index of the path it kept, or -1.
+func (w *runWalker) keptPath(keep func()) int {
+	n := len(w.paths)
+	keep()
+	if len(w.paths) > n {
+		return len(w.paths) - 1
+	}
+	return -1
 }
 
 func readPageRunsWith(ctx *model.Context, pg pdfread.Page, keep, shapes bool, budget *formWalkBudget) (pageRuns, error) {
@@ -1243,19 +1265,19 @@ func (w *runWalker) walk(src []byte, res types.Dict, gs runGState, depth int, vi
 		case "S", "s", "B", "B*", "b", "b*":
 			gs.clipRough = gs.clipRough || (clipping && !straightRect(drawn, gs.ctm))
 			op := string(tok.Bytes(src))
-			w.keepPath(&drawn, src, path, gs, true, op != "S" && op != "s", tok.End)
+			kept := w.keptPath(func() { w.keepPath(&drawn, src, path, gs, true, op != "S" && op != "s", tok.End) })
 			w.markPath(path, gs, true)
 			if w.keepShapes {
-				w.keepPieces(&pieces, gs, true, op != "S" && op != "s", op == "s" || op == "b" || op == "b*")
+				w.keepPieces(&pieces, gs, true, op != "S" && op != "s", op == "s" || op == "b" || op == "b*", kept)
 			}
 			gs.clip, clipping = clipTo(gs.clip, path, clipping)
 			path = markBox{}
 		case "f", "F", "f*":
 			gs.clipRough = gs.clipRough || (clipping && !straightRect(drawn, gs.ctm))
-			w.keepPath(&drawn, src, path, gs, false, true, tok.End)
+			kept := w.keptPath(func() { w.keepPath(&drawn, src, path, gs, false, true, tok.End) })
 			w.markPath(path, gs, false)
 			if w.keepShapes {
-				w.keepPieces(&pieces, gs, false, true, false)
+				w.keepPieces(&pieces, gs, false, true, false, kept)
 			}
 			gs.clip, clipping = clipTo(gs.clip, path, clipping)
 			path = markBox{}

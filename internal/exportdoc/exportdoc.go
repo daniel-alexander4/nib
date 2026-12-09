@@ -232,6 +232,9 @@ type Facts struct {
 	// past the carve-out's cap, and rules it did not try once its budget was spent. Not in formulasDegraded, which is D6's.
 	FormulasOverCap       int `json:"formulasOverCap"`
 	FormulaRulesUnmatched int `json:"formulaRulesUnmatched"`
+	// FormulasVectorMaths is the read's own too (docmodel.Report.VectorFormulas): formulas drawn as shapes, with no text
+	// to read (PLAN-pdf-maths D11). Each is also in D6's counts, by the outcome its format gave it.
+	FormulasVectorMaths int `json:"formulasVectorMaths"`
 }
 
 func sum(m map[string]int) (n int) {
@@ -253,7 +256,7 @@ func FactsOf(rep docmodel.Report, signed bool, unapplied int) Facts {
 		FormulasOverPixels: m.OverPixels, FormulasToolStopped: m.ToolStopped, FormulasOverExportBudget: m.OverExportBudget,
 		FormulasUnconsumedGlyph: m.UnconsumedGlyph, FormulasAmbiguous: m.Ambiguous, FormulasUnsupportedConstruct: m.UnsupportedConstruct,
 		FormulasOverBound: m.OverBound, FormulasNoRegion: m.NoRegion, FormulasUnknown: m.Unknown, FormulasDegraded: m.Degraded(),
-		FormulasOverCap: rep.OverCapFormulas, FormulaRulesUnmatched: rep.UnmatchedRules,
+		FormulasOverCap: rep.OverCapFormulas, FormulaRulesUnmatched: rep.UnmatchedRules, FormulasVectorMaths: rep.VectorFormulas,
 	}
 	for _, p := range rep.FlaggedPages {
 		f.FlaggedPages = append(f.FlaggedPages, PageFlag{Page: p.Page, Cause: p.Cause})

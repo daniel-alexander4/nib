@@ -59,9 +59,10 @@ or `mixed`; `""` when nothing was read, as for an encrypted document), `droppedL
 carries pictures — `formulasNoTool` (pdftocairo not found), `formulasToolFailed`, `formulasOverMemory`, `formulasTooLarge`,
 `formulasOverBudget`, `formulasOverPixels`, `formulasToolStopped`, `formulasOverExportBudget`, `formulasUnconsumedGlyph`,
 `formulasAmbiguous`, `formulasUnsupportedConstruct`, `formulasOverBound`, `formulasNoRegion`, `formulasUnknown` — and `formulasDegraded`,
-the sum of those causes (every formula written as text except `formulasNotAsked`). Two are the read's own and the same for every format:
-`formulasOverCap` (formulas left as ordinary text because their page holds more than Nib reads on one page) and `formulaRulesUnmatched`
-(drawn lines not checked for being part of a formula once the page's budget was spent). Without `--json` the nonzero counts go to stderr.
+the sum of those causes (every formula written as text except `formulasNotAsked`). Three are the read's own and the same for every format:
+`formulasOverCap` (formulas left as ordinary text because their page holds more than Nib reads on one page), `formulaRulesUnmatched`
+(drawn lines not checked for being part of a formula once the page's budget was spent) and `formulasVectorMaths` (formulas the PDF
+draws as shapes inside a line of text, with no text to read; each is also counted by the outcome its format gave it). Without `--json` the nonzero counts go to stderr.
 
 A **refusal** exits `3`, writes nothing, and puts `export refused: TOKEN: words` on stderr. The tokens are stable:
 

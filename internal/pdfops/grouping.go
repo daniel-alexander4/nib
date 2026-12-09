@@ -151,7 +151,7 @@ func readPageTableLayout(ctx *model.Context, pg pdfread.Page, shared ...*formWal
 // readPageExportLayout is readPageTableLayout that also hands back every image the page draws, as the export model
 // reads them (exportpage.go): the same grouping door, with no Figure rule applied.
 func readPageExportLayout(ctx *model.Context, pg pdfread.Page, opts ExportOptions, shared ...*formWalkBudget) (pageLayout, []drawnImage, ExportVisibility, error) {
-	pr, err := readPageShapes(ctx, pg, shared...)
+	pr, err := readPageExportShapes(ctx, pg, shared...)
 	if err != nil {
 		return pageLayout{}, nil, ExportVisibility{}, err
 	}
@@ -165,6 +165,11 @@ func readPageExportLayout(ctx *model.Context, pg pdfread.Page, opts ExportOption
 	// (`readPageTableLayout`) and reflow read the runs as drawn.
 	runs, shapes, mc := carveMathsWith(pr.runs, pr.shapes, opts.Formulas)
 	vis.UnreadGlyphs -= mc.unread
+	// Maths drawn as shapes inside a line of text (D11): a picture in its sentence, from the paths the carve-out's rules
+	// did not take.
+	vector := vectorMathsRuns(pr.paths, mc.consumedPaths, mc.formulas, runs, visibleBoxOf(pg))
+	runs = append(runs, vector...)
+	mc.counts.VectorMaths += len(vector)
 	l := groupRunsAndTables(runs, shapes)
 	l.formulas, l.formulaCounts = mc.formulas, mc.counts
 	// `groupRuns` says noText when no LINE survives, which is also so for a page whose only text is an artifact, white
@@ -1541,4 +1546,201 @@ func linkPieces(sp displaySpace, links PageLinkSet, r textRun, s ExportSpan) []E
 	}
 	out[len(out)-1].Text += rest
 	return out
+}
+
+// The shape-drawn maths stage's measures (PLAN-pdf-maths P05.S01, D11), in the ems of the line a formula stands on.
+const (
+	vectorTallEm   = 2.5 // the tallest an inline formula drawn as shapes stands: a fraction set in a line, not a figure
+	vectorAnchorEm = 1.5 // the widest gap from a prose run to the formula that begins beside it (a list marker's included)
+	vectorBelowEm  = 0.3 // a line's band about its baseline: a glyph whose centre is in it stands on the line
+	vectorAboveEm  = 0.8
+	vectorRiseEm   = 1.4 // how far above and below the baseline a fraction's or a script's parts reach
+	vectorSinkEm   = 0.7
+	// vectorStrokeThin is the widest a stroked straight line's box stands across its length (points): an axis, a tick,
+	// an arrow's shaft. Maths drawn as shapes is filled; a fill such a line passes through is a figure's point or
+	// marker, not a formula (TeX graphs: a dot on an axis beside its tick label).
+	vectorStrokeThin = 1.5
+	// vectorStrokeInset is how far inside a group's box, as a share of its height and width, a line must reach to
+	// cross it: an underline touching a formula's foot does not.
+	vectorStrokeInset = 0.2
+	// vectorMinOps is the fewest construction operators a formula drawn as shapes is drawn with, over all its paths, one
+	// of them curved: a glyph's outline takes many. Fewer is a mark — an underline, a rule, a box, a bullet's disc (m, four
+	// curves, h), a filled check box, a redaction (code review of P05.S01).
+	vectorMinOps = 8
+)
+
+// vectorMathsRuns is the shape-drawn maths stage (PLAN-pdf-maths P05.S01, D11): maths a book draws as path fills
+// (Prince/MathJax) has no glyph to read, so it is kept as a picture in its sentence. The filled, visible, non-artifact
+// paths no formula region took (by its rules, `consumed`, or by standing in its box) are grouped through the ONE path
+// grouping (`groupDrawnPaths`); a group on a prose line's band and no taller than `vectorTallEm` begins a formula
+// within `vectorAnchorEm` of a prose run, or continues one within `mathReachEm` of it; a group above or below the line
+// within reach joins it (a fraction's parts, a script). A group that holds prose, or that a stroked straight line crosses
+// (an axis through a graph's point, `vectorStrokeThin`), is no part of one. Formulas on a line are parted wherever prose stands between
+// them. Each is one synthetic run: `FormulaUnreadable` as its text, `vector` set, the line's baseline and size, so the
+// lines, the spans and the crop door (ADR-230) carry it as they carry a formula the carve-out found. A display drawn as
+// shapes has no prose line, so it is not found here (declared).
+func vectorMathsRuns(paths []drawnPath, consumed map[int]bool, carved []carvedFormula, runs []textRun, vis [4]float64) []textRun {
+	var cand []drawnPath
+	for i, p := range paths {
+		if !p.filled || p.whiteFill || p.layerOff || p.artifact || p.patterned || consumed[i] {
+			continue
+		}
+		cx, cy := (p.box[0]+p.box[2])/2, (p.box[1]+p.box[3])/2
+		if cx < vis[0] || cx > vis[2] || cy < vis[1] || cy > vis[3] {
+			continue // off what the page shows (exportvis.go: the crop box)
+		}
+		// Grouped as an untagged page's would be: the grouping door parts paths of different marked content, and a
+		// tagged book's tags must not draw its formulas' edges for it (the instrument's labels are those tags).
+		p.marked, p.mcid = false, -1
+		inRegion := false
+		for _, f := range carved {
+			if cx >= f.box[0] && cx <= f.box[2] && cy >= f.box[1] && cy <= f.box[3] {
+				inRegion = true
+				break
+			}
+		}
+		if !inRegion {
+			cand = append(cand, p)
+		}
+	}
+	if len(cand) == 0 {
+		return nil
+	}
+	var strokes [][4]float64
+	for _, p := range paths {
+		if p.stroked && !p.curved && !p.layerOff && (p.box[2]-p.box[0] <= vectorStrokeThin || p.box[3]-p.box[1] <= vectorStrokeThin) {
+			strokes = append(strokes, p.box)
+		}
+	}
+	groups, over := groupDrawnPaths(cand)
+	if over {
+		return nil // a grouping that stopped at its budget is part of the page's drawings: nothing is read from it
+	}
+	var prose []textRun
+	for _, r := range runs {
+		// As the carve-out reads prose (`upright`): no artifact, turned, vertical, reversed or invisible run is a line a
+		// formula stands on.
+		if r.math == 0 && r.size > 0 && upright(r) && strings.TrimSpace(r.text) != "" {
+			prose = append(prose, r)
+		}
+	}
+	if len(prose) == 0 {
+		return nil
+	}
+	holdsProse := func(b [4]float64) bool {
+		for _, r := range prose {
+			cx, cy := r.x+r.width/2, r.y+0.25*r.size
+			if cx > b[0] && cx < b[2] && cy > b[1] && cy < b[3] {
+				return true
+			}
+		}
+		return false
+	}
+	crossed := func(b [4]float64) bool {
+		dx, dy := vectorStrokeInset*(b[2]-b[0]), vectorStrokeInset*(b[3]-b[1])
+		in := [4]float64{b[0] + dx, b[1] + dy, b[2] - dx, b[3] - dy}
+		for _, s := range strokes {
+			if s[0] <= in[2] && s[2] >= in[0] && s[1] <= in[3] && s[3] >= in[1] {
+				return true
+			}
+		}
+		return false
+	}
+	hgap := func(a, b [4]float64) float64 { return math.Max(a[0]-b[2], b[0]-a[2]) }
+	// line is the prose run a group stands on (-1 for none); out says the group is no part of a formula: it holds
+	// prose, or a stroked line crosses it.
+	line := make([]int, len(groups))
+	outside := make([]bool, len(groups))
+	for gi, g := range groups {
+		line[gi] = -1
+		if outside[gi] = holdsProse(g.box) || crossed(g.box); outside[gi] {
+			continue
+		}
+		cy := (g.box[1] + g.box[3]) / 2
+		best := math.Inf(1)
+		for ri, r := range prose {
+			if cy < r.y-vectorBelowEm*r.size || cy > r.y+vectorAboveEm*r.size || g.box[3]-g.box[1] > vectorTallEm*r.size {
+				continue
+			}
+			if d := hgap(g.box, [4]float64{r.x, r.y, r.x + r.width, r.y}); d < best {
+				best, line[gi] = d, ri
+			}
+		}
+	}
+	// Grow formulas from the groups beside prose, along their lines, then take the parts above and below.
+	taken := make([]bool, len(groups))
+	type formula struct {
+		box     [4]float64
+		y, size float64
+		anchor  int
+		ops     int
+		curved  bool
+	}
+	var out []formula
+	order := make([]int, len(groups))
+	for i := range order {
+		order[i] = i
+	}
+	sort.Slice(order, func(a, b int) bool { return groups[order[a]].box[0] < groups[order[b]].box[0] })
+	proseBetween := func(a, b [4]float64, y, size float64) bool {
+		lo, hi := math.Min(a[2], b[2]), math.Max(a[0], b[0])
+		for _, r := range prose {
+			if math.Abs(r.y-y) < vectorBelowEm*size && r.x+r.width > lo && r.x < hi {
+				return true
+			}
+		}
+		return false
+	}
+	for _, gi := range order {
+		if taken[gi] || line[gi] < 0 {
+			continue
+		}
+		r := prose[line[gi]]
+		if hgap(groups[gi].box, [4]float64{r.x, r.y, r.x + r.width, r.y}) > vectorAnchorEm*r.size {
+			continue
+		}
+		f := formula{box: groups[gi].box, y: r.y, size: r.size, anchor: line[gi]}
+		take := func(g int) {
+			for _, m := range groups[g].members {
+				f.ops += cand[m].ops
+				f.curved = f.curved || cand[m].curved
+			}
+		}
+		take(gi)
+		taken[gi] = true
+		for grew := true; grew; {
+			grew = false
+			for _, gj := range order {
+				if taken[gj] {
+					continue
+				}
+				b := groups[gj].box
+				if outside[gj] || b[3]-b[1] > vectorTallEm*f.size || hgap(f.box, b) > mathReachEm*f.size {
+					continue
+				}
+				cy := (b[1] + b[3]) / 2
+				onLine := line[gj] >= 0 && math.Abs(prose[line[gj]].y-f.y) < vectorBelowEm*f.size
+				near := cy >= f.y-vectorSinkEm*f.size && cy <= f.y+vectorRiseEm*f.size && line[gj] < 0
+				if (onLine || near) && !proseBetween(f.box, b, f.y, f.size) {
+					f.box = unionBox(f.box, b)
+					take(gj)
+					taken[gj], grew = true, true
+				}
+			}
+		}
+		if f.ops >= vectorMinOps && f.curved {
+			out = append(out, f)
+		}
+	}
+	vr := make([]textRun, 0, len(out))
+	for k, f := range out {
+		// As the carve-out's synthetic run (mathregion.go's rebuild): the run it stands beside, its glyphs taken away.
+		sr := prose[f.anchor]
+		sr.text, sr.x, sr.width, sr.y, sr.size = FormulaUnreadable, f.box[0], f.box[2]-f.box[0], f.y, f.size
+		sr.glyphs, sr.kernAfter, sr.lead, sr.decoded, sr.bold, sr.italic = nil, 0, 0, true, false, false
+		sr.codes = 1
+		sr.math, sr.display, sr.mathBox, sr.vector = len(carved)+k+1, false, f.box, true
+		vr = append(vr, sr)
+	}
+	return vr
 }

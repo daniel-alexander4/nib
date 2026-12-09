@@ -74,7 +74,11 @@ func Read(ctx context.Context, pdf []byte, opts Options) (docmodel.Document, err
 		unreadFormulas := 0
 		if rep.Tagged {
 			tb := byPage[ep.Page]
-			if takesTree(tb, prop) {
+			// A page that draws maths as shapes (ADR-234) is read from the proposal, which places each formula in its
+			// sentence: the tree tags them as Figures with no box (Prince), so the tree's blocks would hold a placeholder
+			// apart from the paragraph and the pictures the read counted would not be written. Flagged tree-incomplete:
+			// the tree does not say where its formulas stand.
+			if takesTree(tb, prop) && ep.Formulas.VectorMaths == 0 {
 				blocks, unreadFormulas = withFormulasAt(tb, ep, formulas, where)
 				blocks = withStyles(blocks, prop)
 				rep.RunningSetAside += countRunning(prop)
@@ -156,6 +160,7 @@ func CountPage(rep *docmodel.Report, ep pdfops.ExportPage) {
 	rep.UnstyledLines += ep.UnstyledLines
 	rep.OverCapFormulas += ep.Formulas.OverCap
 	rep.UnmatchedRules += ep.Formulas.RuleBudget
+	rep.VectorFormulas += ep.Formulas.VectorMaths
 	if ep.NoText {
 		rep.NoTextPages++
 	}
