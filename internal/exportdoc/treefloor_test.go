@@ -14,7 +14,7 @@ import (
 	"nib/internal/docmodel/read"
 )
 
-// TestATreeDoesNotLiftTheFloor — PLAN-pdf-maths P03.S01 (grill pin; D8 before P04): a formula read to a tree keeps
+// TestATreeDoesNotLiftTheFloor — PLAN-pdf-maths P03.S01 (grill pin; D8 while no writer emits MathML — P04 not built, /pending 1011): a formula read to a tree keeps
 // the outcome the crop door gave it, and every writer writes the same bytes with the tree as without it. The stimulus
 // is asserted first: the read with trees on carries at least one tree, so "the same bytes" is a statement about
 // formulas that were parsed.

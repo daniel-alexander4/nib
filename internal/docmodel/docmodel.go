@@ -45,7 +45,7 @@ type Span struct {
 
 // Math is how a formula is carried: one outcome from D6's table, and the cause where the outcome is the floor. Writers
 // switch on Outcome, never on which other fields happen to be set — so a Tree, read since P03.S01, lifts nothing until
-// P04 gives a writer the outcome that carries it.
+// a writer is given the outcome that carries it — PLAN-pdf-maths P04 was not built (D10 no-go), so /pending 1011.
 type Math struct {
 	Outcome string
 	Cause   string

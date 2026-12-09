@@ -55,9 +55,9 @@ func TestEveryModelStringIsCountedOrNamed(t *testing.T) {
 		"Math.Outcome": "an enum word from D6's table", "Math.Cause": "an enum word from D6's table",
 		"Math.Parse": "an enum word: the parser's causes (D6's four and parser-panic)",
 	}
-	// A tree's text is read by no writer until P04 gives one the outcome that carries it (PLAN-pdf-maths P03.S01); P04
-	// brings it under BidiControlsIn and the Clean door, and takes this row out. Not walked: a tree's type is recursive.
-	opaque := map[string]string{"Math.Tree": "read by no writer before P04"}
+	// A tree's text is read by no writer until one is given the outcome that carries it (PLAN-pdf-maths P03.S01; P04 was
+	// not built, D10 no-go: /pending 1011); that writer brings it under BidiControlsIn and the Clean door, and takes this row out. Not walked: a tree's type is recursive.
+	opaque := map[string]string{"Math.Tree": "read by no writer (/pending 1011)"}
 	seen := map[string]bool{}
 	var walk func(reflect.Type)
 	walk = func(ty reflect.Type) {
