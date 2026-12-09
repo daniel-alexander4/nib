@@ -10,9 +10,11 @@ import (
 	"io"
 	"math"
 	"strings"
+	"time"
 
 	"github.com/pdfcpu/pdfcpu/pkg/pdfcpu/model"
 
+	"nib/internal/mathml"
 	"nib/internal/pdfread"
 )
 
@@ -46,6 +48,13 @@ type ExportMath struct {
 	// depth is 0 — declared: at 90 and 270 the line runs down the display, and at 180 the "below" of the line is up it.
 	Baseline float64
 	Display  bool
+	// Tree is the formula read by `mathgeom.Parse`, and Parse the parser's cause where it read none ("" with a tree);
+	// both are set only under ExportOptions.Formulas, and ParseTime is what the parse took (the instrument's max and p99).
+	Tree      *mathml.Node
+	Parse     string
+	ParseTime time.Duration
+	// ParseGlyphs is how many glyphs the parse was handed: what `mathgeom.MaxGlyphs` is chosen against (P03.S01 T07).
+	ParseGlyphs int
 }
 
 // ExportParagraph is one paragraph in reading order.
@@ -182,6 +191,19 @@ func ExportPages(pdf []byte, pages []int) ([]ExportPage, error) {
 // after each picture is decoded (/pending 941 #1), and its error is returned as it is. A document pdfcpu will not open for
 // its encryption is `ErrEncrypted` (ADR-231).
 func ExportRead(ctx context.Context, pdf []byte, pages []int) (ExportDoc, error) {
+	return ExportReadWith(ctx, pdf, pages, ExportOptions{})
+}
+
+// ExportOptions says what an export read does beyond the reading every export needs.
+type ExportOptions struct {
+	// Formulas reads each formula's tree (`mathgeom.Parse`, PLAN-pdf-maths P03.S01) onto its ExportMath. Off, nothing
+	// is parsed and the read carries no tree (the carve-out's own rules are the same either way); nothing in the product sets it until a writer
+	// carries the tree (P04). The corpus instrument sets it: the one call it scores is the one an export will make.
+	Formulas bool
+}
+
+// ExportReadWith is ExportRead with options.
+func ExportReadWith(ctx context.Context, pdf []byte, pages []int, opts ExportOptions) (ExportDoc, error) {
 	if err := ctx.Err(); err != nil {
 		return ExportDoc{}, err
 	}
@@ -193,11 +215,11 @@ func ExportRead(ctx context.Context, pdf []byte, pages []int) (ExportDoc, error)
 	if cat, cerr := pc.Catalog(); cerr == nil && cat != nil {
 		lang = readLang(pc.XRefTable, cat["Lang"])
 	}
-	out, err := exportPagesIn(ctx, pc, pdf, pages)
+	out, err := exportPagesIn(ctx, pc, pdf, pages, opts)
 	return ExportDoc{Lang: lang, Pages: out}, err
 }
 
-func exportPagesIn(cctx context.Context, ctx *model.Context, pdf []byte, pages []int) ([]ExportPage, error) {
+func exportPagesIn(cctx context.Context, ctx *model.Context, pdf []byte, pages []int, opts ExportOptions) ([]ExportPage, error) {
 	if len(pages) == 0 {
 		for p := 1; p <= ctx.PageCount; p++ {
 			pages = append(pages, p)
@@ -215,7 +237,7 @@ func exportPagesIn(cctx context.Context, ctx *model.Context, pdf []byte, pages [
 			return nil, err
 		}
 		pg := pageAt(ctx, nil, p)
-		ep, pr, err := exportPageIn(ctx, pg, p, budget)
+		ep, pr, err := exportPageIn(ctx, pg, p, budget, opts)
 		if err != nil {
 			return nil, err
 		}
@@ -283,9 +305,9 @@ func (pr pageRead) block(ep *ExportPage, el proposedElement) {
 	ep.Blocks = append(ep.Blocks, b)
 }
 
-func exportPageIn(ctx *model.Context, pg pdfread.Page, page int, budget *formWalkBudget) (ExportPage, pageRead, error) {
+func exportPageIn(ctx *model.Context, pg pdfread.Page, page int, budget *formWalkBudget, opts ExportOptions) (ExportPage, pageRead, error) {
 	ep := ExportPage{Page: page}
-	l, images, vis, err := readPageExportLayout(ctx, pg, budget)
+	l, images, vis, err := readPageExportLayout(ctx, pg, opts, budget)
 	if err != nil {
 		return ep, pageRead{}, err
 	}
@@ -412,7 +434,8 @@ func lineSpans(sp displaySpace, links PageLinkSet, ln textLine) []ExportSpan {
 		if r.math > 0 {
 			// The space the line joined after the formula is in its cut (`joinRuns` writes it before the next run's start);
 			// it is the text's, not the formula's.
-			s.Math = &ExportMath{Rect: sp.rect(r.mathBox), Display: r.display}
+			s.Math = &ExportMath{Rect: sp.rect(r.mathBox), Display: r.display, Tree: r.mathTree, Parse: r.mathParse,
+				ParseTime: r.mathParseTime, ParseGlyphs: r.mathParseGlyphs}
 			s.Math.Baseline = s.Math.Rect[3]
 			if sp.rot == 0 {
 				_, s.Math.Baseline = sp.point(r.mathBox[0], r.y)

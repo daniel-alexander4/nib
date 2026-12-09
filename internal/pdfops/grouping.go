@@ -150,7 +150,7 @@ func readPageTableLayout(ctx *model.Context, pg pdfread.Page, shared ...*formWal
 
 // readPageExportLayout is readPageTableLayout that also hands back every image the page draws, as the export model
 // reads them (exportpage.go): the same grouping door, with no Figure rule applied.
-func readPageExportLayout(ctx *model.Context, pg pdfread.Page, shared ...*formWalkBudget) (pageLayout, []drawnImage, ExportVisibility, error) {
+func readPageExportLayout(ctx *model.Context, pg pdfread.Page, opts ExportOptions, shared ...*formWalkBudget) (pageLayout, []drawnImage, ExportVisibility, error) {
 	pr, err := readPageShapes(ctx, pg, shared...)
 	if err != nil {
 		return pageLayout{}, nil, ExportVisibility{}, err
@@ -163,7 +163,7 @@ func readPageExportLayout(ctx *model.Context, pg pdfread.Page, shared ...*formWa
 	// The maths carve-out (mathregion.go, PLAN-pdf-maths D5): each formula becomes one run before the lines are made, so
 	// its scripts, limits and fraction parts never stand as lines of their own. The export reader's alone: the proposer
 	// (`readPageTableLayout`) and reflow read the runs as drawn.
-	runs, shapes, mc := carveMaths(pr.runs, pr.shapes)
+	runs, shapes, mc := carveMathsWith(pr.runs, pr.shapes, opts.Formulas)
 	vis.UnreadGlyphs -= mc.unread
 	l := groupRunsAndTables(runs, shapes)
 	l.formulas, l.formulaCounts = mc.formulas, mc.counts

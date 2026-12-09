@@ -6,6 +6,7 @@ import (
 	"reflect"
 	"sort"
 	"strconv"
+	"time"
 	"unicode"
 	"unicode/utf8"
 
@@ -16,6 +17,7 @@ import (
 
 	"nib/internal/contentstream"
 	"nib/internal/fontcode"
+	"nib/internal/mathml"
 	"nib/internal/pdfread"
 )
 
@@ -146,6 +148,12 @@ type textRun struct {
 	math    int
 	display bool
 	mathBox [4]float64
+	// mathTree, mathParse and mathParseTime are the parser's reading of the formula (P03.S01), under
+	// ExportOptions.Formulas only.
+	mathTree        *mathml.Node
+	mathParse       string
+	mathParseTime   time.Duration
+	mathParseGlyphs int
 }
 
 // runTextState is the text state at a show operator: the text and line matrices as the operator began (text space,

@@ -31,7 +31,7 @@ func exportLayoutOf(t *testing.T, pdf []byte) (pageLayout, ExportVisibility) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	l, _, vis, err := readPageExportLayout(ctx, pageAt(ctx, nil, 1))
+	l, _, vis, err := readPageExportLayout(ctx, pageAt(ctx, nil, 1), ExportOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1393,5 +1393,59 @@ func TestAParagraphOfInlineFormulasIsNoDisplayFormula(t *testing.T) {
 	}
 	if !formulaPiece(textParagraph{lines: []textLine{line(true)}}) {
 		t.Error("a paragraph of one display formula was not")
+	}
+}
+
+// TestTheCarveOutTakesAnAccentAndAnInnerSemicolon — ADR-233 §5, each rule with its stimulus and a control. A prose-face
+// accent mark set over a maths-face letter is the formula's (`\hat x`), and one beside the formula is not; a prose `;`
+// set solid between two of a formula's glyphs, a thin space after it, is the formula's (`(a;b)`), and one followed by a
+// word space is the sentence's.
+func TestTheCarveOutTakesAnAccentAndAnInnerSemicolon(t *testing.T) {
+	fonts := map[string]string{
+		"F1": "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>",
+		"F2": "<< /Type /Font /Subtype /Type1 /BaseFont /CMMI10 /Encoding /WinAnsiEncoding /FirstChar 97 /LastChar 120 /Widths [529 429 433 520 466 496 477 576 345 412 521 298 878 600 485 503 446 451 469 361 572 485 716 572] >>",
+	}
+	formulaText := func(content string) []string {
+		t.Helper()
+		// A sentence on the line: a line of formulas alone is taken whole (`joinLines`), which would hide both rules.
+		content += " BT /F1 10 Tf 1 0 0 1 20 700 Tm (We have) Tj 1 0 0 1 120 700 Tm (for every one of them.) Tj ET"
+		l, _ := exportLayoutOf(t, pageWith(content, "", "", "", fonts))
+		var out []string
+		for _, f := range l.formulas {
+			out = append(out, f.text)
+		}
+		return out
+	}
+	holds := func(fs []string, s string) bool {
+		for _, f := range fs {
+			if strings.Contains(f, s) {
+				return true
+			}
+		}
+		return false
+	}
+	// x̂ + y: the circumflex (WinAnsi 0x88) centred over the x.
+	over := "BT /F2 10 Tf 1 0 0 1 50 700 Tm (x) Tj 1 0 0 1 60 700 Tm (y) Tj ET BT /F1 10 Tf 1 0 0 1 51.2 700 Tm (\\210) Tj ET"
+	beside := "BT /F2 10 Tf 1 0 0 1 50 700 Tm (x) Tj 1 0 0 1 60 700 Tm (y) Tj ET BT /F1 10 Tf 1 0 0 1 67 700 Tm (\\210) Tj ET"
+	if fs := formulaText(over); !holds(fs, "ˆ") {
+		t.Errorf("an accent over a formula's letter: formulas %q, want it taken", fs)
+	}
+	if fs := formulaText(beside); len(fs) != 1 || holds(fs, "ˆ") {
+		t.Errorf("an accent beside the formula: formulas %q, want one formula without it", fs)
+	}
+	// a;b: a (5.29 pt), the `;` set solid after it (2.78 pt), a thin space (1.6 pt), b; the control puts 2.4 pt (0.24
+	// em, a shrunk word space) after the `;`, with a and b still one formula by the reach.
+	inner := "BT /F2 10 Tf 1 0 0 1 50 700 Tm (a) Tj 1 0 0 1 59.7 700 Tm (b) Tj ET BT /F1 10 Tf 1 0 0 1 55.3 700 Tm (;) Tj ET"
+	spaced := "BT /F2 10 Tf 1 0 0 1 50 700 Tm (a) Tj 1 0 0 1 60.5 700 Tm (b) Tj ET BT /F1 10 Tf 1 0 0 1 55.3 700 Tm (;) Tj ET"
+	if fs := formulaText(inner); !holds(fs, ";") {
+		t.Errorf("a semicolon inside a formula: formulas %q, want it taken", fs)
+	}
+	if fs := formulaText(spaced); len(fs) != 1 || holds(fs, ";") {
+		t.Errorf("a semicolon followed by a word space: formulas %q, want one formula without it", fs)
+	}
+	// And one with a word space BEFORE it (2.4 pt), a thin space after: the sentence's too.
+	before := "BT /F2 10 Tf 1 0 0 1 50 700 Tm (a) Tj 1 0 0 1 61 700 Tm (b) Tj ET BT /F1 10 Tf 1 0 0 1 57.7 700 Tm (;) Tj ET"
+	if fs := formulaText(before); len(fs) != 1 || holds(fs, ";") {
+		t.Errorf("a semicolon after a word space: formulas %q, want one formula without it", fs)
 	}
 }

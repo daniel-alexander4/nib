@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"io"
 	"math"
+	"nib/internal/mathml"
 	"os"
 	"os/exec"
 	"path"
@@ -95,7 +96,9 @@ func TestMathCorpus(t *testing.T) {
 	if keyed {
 		rows = readMathCorpusRows(filepath.Join(dir, "results.tsv"))
 	}
-	var tot mathCorpusTotals
+	var tot, local mathCorpusTotals
+	var parser, synthetic parserTotals
+	built := map[string]string{} // source id → its kept build, for the label requests
 	// The scored sources' builds, for the EPUBs the script checks next (TestMathCorpusEpubs, PLAN-pdf-maths D12's
 	// textbook pin): an id and a built PDF per line. Written whole each run, resumed rows included.
 	var epubInputs strings.Builder
@@ -115,21 +118,44 @@ func TestMathCorpus(t *testing.T) {
 		} else {
 			r.Resumed = true
 		}
-		tot.add(r)
+		if s.origin == "arxiv" {
+			tot.add(r)
+			parser.add(r)
+		} else { // a local source localises a failure and decides neither verdict (D10)
+			local.add(r)
+			synthetic.add(r)
+		}
 		fmt.Printf("MATHCORPUS source %s %s\n", s.id, r.line())
 		if r.Status == "scored" {
-			built, err := mathCorpusBuilt(dir, s, tools)
+			b, err := mathCorpusBuilt(dir, s, tools)
 			if err != nil {
 				t.Fatal(err)
 			}
-			fmt.Fprintf(&epubInputs, "%s\t%s\n", s.id, built)
+			built[s.id] = b
+			fmt.Fprintf(&epubInputs, "%s\t%s\n", s.id, b)
 		}
 	}
 	verdict, why := tot.verdict()
+	if local.sources > 0 {
+		fmt.Printf("MATHCORPUS local-sources (decide nothing) %s\n", local.line())
+	}
 	fmt.Printf("MATHCORPUS total %s\n", tot.line())
 	fmt.Printf("MATHCORPUS verdict=%s %s (unjudged=%d/%d regions, unlocated=%d/%d formulas)\n", verdict, why, tot.unjudged, tot.regions, tot.unlocated, tot.located+tot.unlocated)
 	if verdict != "go" {
 		t.Errorf("verdict %s: %s", verdict, why)
+	}
+	// D10's go/no-go (P03.S01): the parser over the same regions. A validation run's hand-written regions carry no parse.
+	if os.Getenv("NIB_MATHCORPUS_REGIONS") != "" {
+		fmt.Printf("MATHCORPUS parser NOT RUN (NIB_MATHCORPUS_REGIONS is set: a validation run's hand-written regions carry no parse)\n")
+		return
+	}
+	if synthetic.scored {
+		fmt.Printf("MATHCORPUS parser local-sources (decide nothing) %s\n", synthetic.tally())
+	}
+	pv, pwhy := parserReport(t, parser, dir, built, tools.versions)
+	fmt.Printf("MATHCORPUS parser verdict=%s %s\n", pv, pwhy)
+	if pv != "go" {
+		t.Errorf("parser verdict %s: %s", pv, pwhy)
 	}
 }
 
@@ -138,7 +164,7 @@ func TestMathCorpus(t *testing.T) {
 // (P02.S01 T03): every Math span of every paragraph and table cell, its region's rect scaled by the displayed page. Before
 // T03 it returned none, and the run scored a recall of 0 — the instrument's red proof.
 func mathCorpusRegions(pdf []byte) ([]corpusRect, error) {
-	d, err := ExportRead(context.Background(), pdf, nil)
+	d, err := ExportReadWith(context.Background(), pdf, nil, ExportOptions{Formulas: true}) // the one call an export makes
 	if err != nil {
 		return nil, err
 	}
@@ -148,7 +174,8 @@ func mathCorpusRegions(pdf []byte) ([]corpusRect, error) {
 			for _, s := range p.Spans {
 				if s.Math != nil {
 					r := s.Math.Rect
-					out = append(out, corpusRect{Page: ep.Page, X0: r[0] * ep.Width, Y0: r[1] * ep.Height, X1: r[2] * ep.Width, Y1: r[3] * ep.Height})
+					out = append(out, corpusRect{Page: ep.Page, X0: r[0] * ep.Width, Y0: r[1] * ep.Height, X1: r[2] * ep.Width, Y1: r[3] * ep.Height,
+						Tree: s.Math.Tree, Parse: s.Math.Parse, ParseTime: s.Math.ParseTime, Glyphs: s.Math.ParseGlyphs, Display: s.Math.Display})
 				}
 			}
 		}
@@ -171,6 +198,13 @@ func mathCorpusRegions(pdf []byte) ([]corpusRect, error) {
 type corpusRect struct {
 	Page           int
 	X0, Y0, X1, Y1 float64
+	// The parser's reading of the region (P03.S01): its tree or cause, and what the parse took. Hand-written regions
+	// have neither and are not parser-scored.
+	Tree      *mathml.Node  `json:"-"`
+	Parse     string        `json:"-"`
+	ParseTime time.Duration `json:"-"`
+	Glyphs    int           `json:"-"`
+	Display   bool          `json:"-"`
 }
 
 // handWrittenRegions reads regions written by hand (validation only: the committed fixture's formulas, boxed from
@@ -193,6 +227,7 @@ type mathTools struct {
 	pdflatex, synctex, pdftotext, pandoc string
 	texmf                                string // the instrument's own TeX tree (cm-super, lm, revtex): build/mathcorpus.sh's header
 	key                                  string // a digest of every tool's version line and the tree's: part of each row's key
+	versions                             string // pdflatex's, pandoc's, synctex's and pdftotext's version lines, by name
 }
 
 // texTreeFiles are the files a corpus build needs from the instrument's TeX tree; build/mathcorpus.sh's TEX_NEEDS names
@@ -252,10 +287,15 @@ func mathCorpusTools() (mathTools, string) {
 	}
 	first := func(name string, args ...string) string {
 		out, _ := toolOutput(toolTimeout, "", name, args...)
+		if len(bytes.TrimSpace(out)) == 0 { // pdftotext -v answers on stderr
+			out, _ = exec.Command(name, args...).CombinedOutput()
+		}
 		l, _, _ := strings.Cut(string(out), "\n")
 		return strings.TrimSpace(l)
 	}
 	versions := strings.Join([]string{first(tl.pdflatex, "--version"), first(tl.pandoc, "--version"), first(tl.synctex, "help"), first(tl.pdftotext, "-v"), manifest}, "\n")
+	tl.versions = fmt.Sprintf("pdflatex=%q pandoc=%q synctex=%q pdftotext=%q", first(tl.pdflatex, "--version"), first(tl.pandoc, "--version"),
+		first(tl.synctex, "help"), first(tl.pdftotext, "-v"))
 	h := sha256.Sum256([]byte(versions))
 	tl.key = hex.EncodeToString(h[:6])
 	return tl, ""
@@ -277,6 +317,7 @@ var (
 // …` for a local source, the fixture's validation); P01's `<pdf>\t<pages>` lines in the same list are counted and left
 // to their own readers.
 func parseMathCorpusList(raw string) (srcs []mathSource, pdfLines int, bad []string) {
+	seen := map[string]bool{}
 	for _, line := range strings.Split(strings.ReplaceAll(raw, "\r", ""), "\n") {
 		l := strings.TrimSpace(line)
 		if l == "" || strings.HasPrefix(l, "#") {
@@ -295,6 +336,16 @@ func parseMathCorpusList(raw string) (srcs []mathSource, pdfLines int, bad []str
 		if s.origin == "file" {
 			s.id = "file:" + m[3][:12]
 		}
+		// The same bytes or the same paper twice would count its formulas twice and tighten every bound.
+		paper := s.origin + ":" + strings.SplitN(s.ref, "v", 2)[0]
+		if s.origin == "file" {
+			paper = s.id
+		}
+		if seen[s.sha256] || seen[paper] {
+			bad = append(bad, fmt.Sprintf("%.40q (a duplicate)", l))
+			continue
+		}
+		seen[s.sha256], seen[paper] = true, true
 		srcs = append(srcs, s)
 	}
 	return
@@ -317,7 +368,8 @@ type mathCorpusResult struct {
 	Unjudged     int // regions holding a scanned formula the instrument could not place there: neither hit nor false
 	Pages        int
 	BuildSeconds float64
-	Resumed      bool `json:"-"`
+	Parser       parserResult // the parser's score (P03.S01, mathparsescore_test.go)
+	Resumed      bool         `json:"-"`
 }
 
 // transientStatuses are exclusions decided by this run's machine, not by the source's bytes and the keyed tools: the
@@ -326,7 +378,9 @@ type mathCorpusResult struct {
 var transientStatuses = map[string]bool{"unreadable": true, "refused-hash": true, "regions-failed": true, "synctex-failed": true}
 
 // persists says whether a result may be resumed by a later run.
-func (r mathCorpusResult) persists() bool { return !transientStatuses[r.Status] }
+func (r mathCorpusResult) persists() bool {
+	return !transientStatuses[r.Status] && r.Parser.RefError == "" // a reference that failed (a timeout, a memory cap) is asked again
+}
 
 func (r mathCorpusResult) line() string {
 	if r.Status != "scored" {
@@ -391,6 +445,10 @@ func runMathCorpusSource(t *testing.T, s mathSource, dir string, tl mathTools, r
 	r.Located, r.Unlocated = sc.located, located.Unlocated
 	r.WholeN, r.WholeHit, r.StartN, r.StartHit, r.Regions, r.FalsePos = sc.wholeN, sc.wholeHit, sc.startN, sc.startHit, sc.regions, sc.falsePos
 	r.Unjudged = sc.unjudged
+	if r.Parser, err = scoreParser(s, located, regs, sv.edit); err != nil {
+		r.Status = "synctex-failed"
+		t.Errorf("%s: %v", s.id, err)
+	}
 	return r
 }
 
@@ -410,6 +468,11 @@ type mathLocated struct {
 	// BblMaths names, per bibliography file the source ships (its base name), the lines that hold maths: a region
 	// `synctex edit` sends to one of them is unjudged, one sent to a prose line of the bibliography stays false.
 	BblMaths map[string][]int
+	// TeX and MathML are, per scanned formula in the scanner's order, its source text and pandoc/texmath's MathML for
+	// it ("" where texmath could not render it): the parser's reference (P03.S01, `scoreParser`).
+	TeX      []string
+	MathML   []string
+	RefError string // why no reference could be asked for this source ("" when it was)
 }
 
 // bblMathsLine is TeX maths on one bibliography line: a `$` that is not `\$`, `\(`, `\[`, or a maths environment.
@@ -500,11 +563,12 @@ func locateMathCorpusSource(t *testing.T, s mathSource, data []byte, dir string,
 	l.Scanned = len(formulas)
 
 	// pandoc's count, from stdin so nothing beside the one file is reachable even before --sandbox.
-	kinds, err := pandocMathKinds(tl, work, orig)
+	pm, err := pandocMaths(tl, work, orig)
 	if err != nil {
 		r.Status = "pandoc-failed"
 		return l, nil
 	}
+	kinds := pm.kinds
 	r.Pandoc, l.Pandoc = len(kinds), len(kinds)
 	if len(kinds) != len(formulas) {
 		r.Status = "count-differs"
@@ -515,6 +579,13 @@ func locateMathCorpusSource(t *testing.T, s mathSource, data []byte, dir string,
 			r.Status = "kind-differs"
 			return l, nil
 		}
+	}
+	// The parser's reference (P03.S01): each scanned formula's source TeX, and pandoc's MathML for it.
+	if l.MathML, err = pandocMathML(tl, work, string(orig), formulas); err != nil {
+		l.RefError = err.Error() // the source is scored for regions and not for the parser, and the count says so
+	}
+	for _, f := range formulas {
+		l.TeX = append(l.TeX, f.text)
 	}
 
 	start := time.Now()
@@ -730,22 +801,32 @@ func buildMathSource(tl mathTools, work, out, main string) bool {
 // pandocMathKinds lists the formulas pandoc's LaTeX reader finds, in order — the title's and the abstract's (meta)
 // first, as a paper typesets them, then the body — as display (true) or inline (false).
 func pandocMathKinds(tl mathTools, dir string, tex []byte) ([]bool, error) {
+	pm, err := pandocMaths(tl, dir, tex)
+	return pm.kinds, err
+}
+
+// pandocMath is what pandoc's reader made of a source's formulas, in its order: each one's kind.
+type pandocMath struct {
+	kinds []bool
+}
+
+func pandocMaths(tl mathTools, dir string, tex []byte) (pandocMath, error) {
+	var pm pandocMath
 	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second) // past `timeout 60`
 	defer cancel()
 	cmd := toolCmd(ctx, dir, "timeout", "60", tl.pandoc, "--sandbox", "+RTS", "-M512m", "-RTS", "-f", "latex", "-t", "json")
 	cmd.Stdin = bytes.NewReader(tex)
 	out, err := cmd.Output()
 	if err != nil {
-		return nil, err
+		return pm, err
 	}
 	var doc struct {
 		Meta   map[string]any `json:"meta"`
 		Blocks any            `json:"blocks"`
 	}
 	if err := json.Unmarshal(out, &doc); err != nil {
-		return nil, err
+		return pm, err
 	}
-	var kinds []bool
 	var walk func(any)
 	walk = func(x any) {
 		switch v := x.(type) {
@@ -753,7 +834,7 @@ func pandocMathKinds(tl mathTools, dir string, tex []byte) ([]bool, error) {
 			if v["t"] == "Math" {
 				if c, ok := v["c"].([]any); ok && len(c) == 2 {
 					if k, ok := c[0].(map[string]any); ok {
-						kinds = append(kinds, k["t"] == "DisplayMath")
+						pm.kinds = append(pm.kinds, k["t"] == "DisplayMath")
 					}
 				}
 				return
@@ -786,7 +867,65 @@ func pandocMathKinds(tl mathTools, dir string, tex []byte) ([]bool, error) {
 		}
 	}
 	walk(doc.Blocks)
-	return kinds, nil
+	return pm, nil
+}
+
+// pandocMathML is the reference (D10): pandoc/texmath's MathML for each scanned formula, asked of the same pandoc with
+// the same sandbox, timeout and memory cap. Its input is the source's own preamble (its macros) and then the scanned
+// formulas in the scanner's order, one paragraph each (`formulaDocument`), so the i-th paragraph is formula i BY
+// CONSTRUCTION — a whole-source render orders formulas as pandoc's reader meets them, which is not always the scanner's
+// order (measured on the first run: `$\R_{>0}$` was given the MathML of the formula after it). A paragraph count or a
+// display kind that disagrees is an error for the source, never a shifted pairing. A formula texmath cannot render is
+// written as TeX in a span: its reference is "" (the grill pin: labelled when the parser read a tree, never dropped).
+func pandocMathML(tl mathTools, dir string, src string, fs []texFormula) ([]string, error) {
+	doc, err := formulaDocument(src, fs, "\n\n")
+	if err != nil {
+		return nil, err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
+	defer cancel()
+	cmd := toolCmd(ctx, dir, "timeout", "60", tl.pandoc, "--sandbox", "+RTS", "-M512m", "-RTS", "-f", "latex", "-t", "html", "--math-method=mathml")
+	cmd.Stdin = strings.NewReader(doc)
+	out, err := cmd.Output()
+	if err != nil {
+		return nil, err
+	}
+	paras := strings.Split(string(out), "<p>")[1:]
+	if len(paras) != len(fs) {
+		return nil, fmt.Errorf("pandoc wrote %d paragraphs for %d formulas", len(paras), len(fs))
+	}
+	refs := make([]string, len(paras))
+	for i, p := range paras {
+		a, b := strings.Index(p, "<math"), strings.Index(p, "</math>")
+		if a < 0 || b < a {
+			continue // texmath could not render it
+		}
+		if block := strings.Contains(p[a:min(len(p), a+40)], `display="block"`); block != fs[i].display {
+			return nil, fmt.Errorf("formula %d: pandoc's display kind is not the scanner's", i)
+		}
+		refs[i] = p[a : b+len("</math>")]
+	}
+	return refs, nil
+}
+
+// formulaDocument is the source's preamble and then each scanned formula, in the scanner's order, separated by sep:
+// the reference's input (a blank line: one paragraph each) and the synthetic corpus's (a page each).
+func formulaDocument(src string, fs []texFormula, sep string) (string, error) {
+	begin := strings.Index(src, `\begin{document}`)
+	if begin < 0 {
+		return "", fmt.Errorf("no \\begin{document}")
+	}
+	var b strings.Builder
+	b.WriteString(src[:begin])
+	b.WriteString("\\begin{document}\n")
+	for i, f := range fs {
+		if i > 0 {
+			b.WriteString(sep)
+		}
+		b.WriteString(f.text)
+	}
+	b.WriteString("\n\\end{document}\n")
+	return b.String(), nil
 }
 
 // ---- the scanner and the line-split copy ----
@@ -1827,6 +1966,11 @@ func mathCorpusBuilt(dir string, s mathSource, tl mathTools) (string, error) {
 // build's name.
 func mathCorpusSelf() (string, error) {
 	self, err := os.ReadFile("mathcorpus_test.go")
+	if err == nil {
+		var score []byte
+		score, err = os.ReadFile("mathparsescore_test.go") // the parser's score reads what this file caches
+		self = append(self, score...)
+	}
 	if err != nil {
 		return "", err
 	}

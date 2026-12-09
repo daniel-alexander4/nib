@@ -53,7 +53,11 @@ func TestEveryModelStringIsCountedOrNamed(t *testing.T) {
 		"Meta.Lang": "a language tag the reader sets", "Meta.Dir": "ltr or rtl", "Block.Kind": "an enum", "Block.Dir": "ltr or rtl",
 		"Span.Link": "a destination, judged by xmlw.SafeLink and not by Clean", "Image.Ext": "jpg or png", "Image.Placeholder": "an enum word",
 		"Math.Outcome": "an enum word from D6's table", "Math.Cause": "an enum word from D6's table",
+		"Math.Parse": "an enum word from D6's table (the parser's causes)",
 	}
+	// A tree's text is read by no writer until P04 gives one the outcome that carries it (PLAN-pdf-maths P03.S01); P04
+	// brings it under BidiControlsIn and the Clean door, and takes this row out. Not walked: a tree's type is recursive.
+	opaque := map[string]string{"Math.Tree": "read by no writer before P04"}
 	seen := map[string]bool{}
 	var walk func(reflect.Type)
 	walk = func(ty reflect.Type) {
@@ -66,6 +70,10 @@ func TestEveryModelStringIsCountedOrNamed(t *testing.T) {
 		for i := 0; i < ty.NumField(); i++ {
 			f := ty.Field(i)
 			name := ty.Name() + "." + f.Name
+			if opaque[name] != "" {
+				seen[name] = true
+				continue
+			}
 			ft := f.Type
 			for ft.Kind() == reflect.Slice || ft.Kind() == reflect.Ptr {
 				ft = ft.Elem()
@@ -82,6 +90,11 @@ func TestEveryModelStringIsCountedOrNamed(t *testing.T) {
 		}
 	}
 	walk(reflect.TypeOf(Document{}))
+	for name := range opaque {
+		if !seen[name] {
+			t.Errorf("%s is named opaque but is not a field of the model any more", name)
+		}
+	}
 	for name := range counted {
 		if !seen[name] {
 			t.Errorf("%s is counted but is not a string field of the model any more", name)

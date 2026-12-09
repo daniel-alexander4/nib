@@ -2,9 +2,12 @@ package pdfops
 
 import (
 	"math"
+	"nib/internal/mathgeom"
+	"nib/internal/mathml"
 	"regexp"
 	"sort"
 	"strings"
+	"time"
 	"unicode"
 	"unicode/utf8"
 )
@@ -18,14 +21,16 @@ import (
 //
 //  1. Seeds are the glyphs set in a maths face (`mathFaceOf`): the face table lists maths faces only, so prose is never a
 //     seed — the `=`, the `2` and `sin` of `x = 2\sin y` are set in CMR10, the prose face.
-//  2. A smaller glyph raised or lowered beside a region joins it (a script or a limit).
+//  2. A smaller glyph raised or lowered beside a region joins it (a script or a limit), and so does an accent mark set
+//     over one of its glyphs — TeX takes `\hat`, `\tilde`, `\bar`, `\dot` from the prose face (`accentOver`).
 //  3. A thin horizontal rule joins as a fraction bar when glyphs stand above and below it, it touches a region, and it is
 //     drawn as a bar for them (`barFits`: no wider than the wider part, each part one piece, neither going on past it as
 //     text), or as a radical's bar where it starts at a `√`'s top; what stands over and under it joins too. Matching
 //     looks at no more than `mathRuleBudget` glyphs across all its passes; past it no further rule is matched and those
 //     left are counted (`ExportFormulas.RuleBudget`).
 //  4. The reach: on a region's baseline a text-face token beside it is taken while it is digits, an operator, relation
-//     or bracket symbol, one of `mathOperatorNames`, a `:` set solid against `=`, or the base of a script the region took
+//     or bracket symbol, one of `mathOperatorNames`, a `:` set solid against `=`, a `;` or `,` between two of its glyphs
+//     (`innerSemicolon`), or the base of a script the region took
 //     (set solid against it). Any other word stops it, and so does sentence punctuation.
 //  5. Past `mathRegionCap` regions on a page the rest stay text, counted `OverCap` — before any line is joined.
 //  6. A line holding nothing but formulas is one (`joinLines`), and a display line is judged by its span (A7, A8):
@@ -95,6 +100,21 @@ var mathFaceRows = []struct {
 // mathFaceOf is the face table's answer for a run's /BaseFont. TeX Gyre's maths faces (TeXGyreTermesMath,
 // TeXGyrePagellaMath, …) are the one row that is not a prefix: the family is TeX Gyre and the face says Math.
 func mathFaceOf(baseFont string) mathFace {
+	key := fontKey(baseFont)
+	for _, row := range mathFaceRows {
+		if strings.HasPrefix(key, row.prefix) {
+			return row.class
+		}
+	}
+	if strings.HasPrefix(key, "texgyre") && strings.Contains(key, "math") {
+		return mathUnicode
+	}
+	return notMathFace
+}
+
+// fontKey is a base font's name as the face and variant tables read it: the subset tag off, lower case, letters and
+// digits only.
+func fontKey(baseFont string) string {
 	name := baseFont
 	if len(name) > 7 && name[6] == '+' && strings.IndexFunc(name[:6], func(r rune) bool { return r < 'A' || r > 'Z' }) < 0 {
 		name = name[7:]
@@ -105,16 +125,7 @@ func mathFaceOf(baseFont string) mathFace {
 			b.WriteRune(r)
 		}
 	}
-	key := b.String()
-	for _, row := range mathFaceRows {
-		if strings.HasPrefix(key, row.prefix) {
-			return row.class
-		}
-	}
-	if strings.HasPrefix(key, "texgyre") && strings.Contains(key, "math") {
-		return mathUnicode
-	}
-	return notMathFace
+	return b.String()
 }
 
 // mathOperatorNames are the operator names a formula sets in the prose face (`\sin`, `\lim`, …): the one list the reach
@@ -140,6 +151,7 @@ const FormulaUnreadable = "formula, not readable as text"
 
 // The carve-out's geometry, in ems of the glyphs it compares.
 const (
+	mathThinGapEm  = 0.2        // TeX's thin space (1/6 em) fits; a shrunk word space (2/9 em at the least) does not
 	mathReachEm    = 0.6        // the widest gap a region reaches across to a glyph beside it: past TeX's thick space and a word space
 	mathBaselineEm = baselineEm // two glyphs this near in height are on one baseline: the page reading's own constant (K9)
 	mathLineGapEm  = 3.0        // a display's parts stand at most this far apart on its line: \qquad is 2 em, a matrix column 1 em
@@ -255,6 +267,7 @@ type mathRule struct {
 }
 
 type mathPage struct {
+	parse   bool // read each kept region's tree (carveMathsWith)
 	runs    []textRun
 	atoms   []mathAtom
 	toks    []mathToken
@@ -425,6 +438,11 @@ func atomBand(y, size float64, face mathFace, text string) (float64, float64) {
 // synthetic run and the runs it cut into their remaining parts, the shapes without the rules a region took, and what was
 // found.
 func carveMaths(runs []textRun, shapes []pageShape) ([]textRun, []pageShape, mathCarve) {
+	return carveMathsWith(runs, shapes, false)
+}
+
+// carveMathsWith is carveMaths that, with parse, also reads each kept region's tree (`parseRegion`, P03.S01).
+func carveMathsWith(runs []textRun, shapes []pageShape, parse bool) ([]textRun, []pageShape, mathCarve) {
 	var mc mathCarve
 	faces := map[string]mathFace{} // looked up once per font name
 	faceOf := func(r textRun) mathFace {
@@ -446,7 +464,7 @@ func carveMaths(runs []textRun, shapes []pageShape) ([]textRun, []pageShape, mat
 		return runs, shapes, mc
 	}
 	rs, reach, lines := linesBeforeGutters(runs)
-	p := &mathPage{runs: runs, buckets: map[int][]int{}, gutters: guttersOf(lines)}
+	p := &mathPage{runs: runs, buckets: map[int][]int{}, gutters: guttersOf(lines), parse: parse}
 	if p.gutters != nil && p.gutters.joinedAcross() {
 		lines = joinRuns(rs, reach, p.gutters) // lineSegments' second pass: the page's lines as its reading makes them
 	}
@@ -756,12 +774,14 @@ func (p *mathPage) grow() {
 				p.take(b.tok, ra) // a script or a limit of the region
 			case p.isBaseOf(b, a):
 				p.take(b.tok, ra) // the base of a script the region took
+			case accentOver(b, a):
+				p.take(b.tok, ra) // `\hat{y}`: the accent TeX sets over the glyph, from the prose face
 			case p.afterScript(a, b) && (tok.class == tokDigits || tok.class == tokSymbol):
 				p.take(b.tok, ra) // `[10^{-9}]`: the bracket stands on the base's line, after the script
 			case math.Abs(a.y-b.y) <= mathBaselineEm*em || (a.face == mathExtension && bandOverlap(a.lo, a.hi, b.lo, b.hi) > 0):
 				switch tok.class {
 				case tokPunct:
-					if colonEquals(a, b) {
+					if colonEquals(a, b) || p.innerSemicolon(b, ra) {
 						p.take(b.tok, ra)
 					}
 				case tokDigits, tokSymbol, tokUnread:
@@ -852,6 +872,34 @@ func colonEquals(a, b mathAtom) bool {
 	em := math.Max(a.size, b.size)
 	gap := math.Max(a.x0-b.x1, b.x0-a.x1)
 	return setSolid(gap, em)
+}
+
+// innerSemicolon says whether b is a `;` or `,` inside region r: set solid after one of r's glyphs on its line and
+// followed, across no more than TeX's thin space (`mathThinGapEm`), by another. TeX sets a formula's `;` from the prose
+// face (\mathcode "603B, family 0) with a thin space after it, and a `,` inside `\textrm{TE,TM}` with none; a sentence's
+// punctuation is followed by a word space, which shrinks to no less than 2/9 em.
+func (p *mathPage) innerSemicolon(b mathAtom, r int) bool {
+	if b.text != ";" && b.text != "," {
+		return false
+	}
+	before, after := false, false
+	for _, ci := range p.near(b.lo, b.hi, b.x0-mathReachEm*p.maxSize, b.x1+mathReachEm*p.maxSize, map[int]bool{}) {
+		c := p.atoms[ci]
+		if p.regionOf(ci) != r {
+			continue
+		}
+		em := math.Max(b.size, c.size)
+		if math.Abs(c.y-b.y) > mathBaselineEm*em {
+			continue
+		}
+		switch {
+		case c.x1 <= b.x0+0.1*em && setSolid(b.x0-c.x1, em):
+			before = true
+		case c.x0 >= b.x1-0.1*em && c.x0-b.x1 <= mathThinGapEm*em:
+			after = true
+		}
+	}
+	return before && after
 }
 
 // isBaseOf says whether b's token is the base of a script region atom s has: s stands right after the token's last glyph,
@@ -1692,6 +1740,10 @@ func (p *mathPage) rebuild(regions, order []int, display map[int]bool, shapes []
 		sr.glyphs, sr.kernAfter, sr.lead, sr.decoded, sr.bold, sr.italic = nil, 0, 0, true, false, false
 		sr.codes = len(m)
 		sr.math, sr.display, sr.mathBox = len(mc.formulas), f.display, b
+		if p.parse {
+			sr.mathTree, sr.mathParse, sr.mathParseTime = parseRegion(p.runs, p.atoms, m, bars, f.display)
+			sr.mathParseGlyphs = len(m)
+		}
 		synth[main.run] = append(synth[main.run], sr)
 	}
 	// Which glyphs of each run a region took.
@@ -2020,4 +2072,82 @@ func levelText(ps []mathPiece, base, size float64) string {
 		write(text, it.p.x0, x1, it.p.size)
 	}
 	return out.String()
+}
+
+// parseRegion reads one kept region's tree from the atoms and rules the carve-out gave it (PLAN-pdf-maths P03.S01):
+// the boxes `mathgeom` reads, its tree or its cause, and how long it took. A panic in the parser is the region's
+// refusal (`unsupported-construct`), never the export's failure — the export stands on the picture floor regardless.
+func parseRegion(runs []textRun, atoms []mathAtom, members []int, bars []mathRule, display bool) (tree *mathml.Node, cause string, took time.Duration) {
+	in := mathgeom.Input{Display: display, WordGapEm: wordGapEm}
+	for _, i := range members {
+		a := atoms[i]
+		in.Glyphs = append(in.Glyphs, mathgeom.Glyph{Text: a.text, Face: geomFace[a.face], X0: a.x0, X1: a.x1, Y: a.y,
+			Size: a.size, Lo: a.lo, Hi: a.hi, Unread: !a.decoded || a.opaque, Variant: mathVariantOf(runs[a.run].baseFont, a.text)})
+	}
+	for _, r := range bars {
+		in.Rules = append(in.Rules, mathgeom.Rule{X0: r.x0, X1: r.x1, Y: r.y, Radical: r.radical})
+	}
+	start := time.Now()
+	defer func() {
+		took = time.Since(start)
+		if recover() != nil {
+			tree, cause = nil, string(mathgeom.CausePanic) // counted apart: the instrument names it, never as unsupported
+		}
+	}()
+	t, c := mathgeom.Parse(in)
+	return t, string(c), 0
+}
+
+// geomFace is what each carve-out face is to the parser.
+var geomFace = map[mathFace]mathgeom.Face{notMathFace: mathgeom.FaceText, mathLetters: mathgeom.FaceLetters,
+	mathSymbols: mathgeom.FaceSymbols, mathExtension: mathgeom.FaceExtension, mathUnicode: mathgeom.FaceUnicode}
+
+// mathVariants are the fonts whose letters are a mathematical alphabet (the AMS and Computer Modern names TeX's
+// \mathbb, \mathcal, \bm, \mathbf, \mathsf, \mathfrak and \mathtt load), by the same key `mathFaceOf` reads: the first
+// prefix that matches wins, so a longer name comes before its own prefix.
+var mathVariants = []struct {
+	prefix   string
+	variant  mathml.Variant
+	capitals bool // only A–Z are letters in it (cmsy's lowercase are symbols)
+}{
+	{"msbm", mathml.DoubleStruck, false},
+	{"cmbsy", mathml.BoldScript, true},
+	{"cmsy", mathml.Script, true},
+	{"rsfs", mathml.Script, true},
+	{"cmmib", mathml.BoldItalic, false},
+	{"cmbx", mathml.Bold, false},
+	{"cmssbx", mathml.SansSerifBold, false},
+	{"cmssi", mathml.SansSerifItalic, false},
+	{"cmss", mathml.SansSerif, false},
+	{"eufb", mathml.BoldFraktur, false},
+	{"eufm", mathml.Fraktur, false},
+	{"cmtt", mathml.Monospace, false},
+}
+
+// mathVariantOf is the alphabet a glyph of baseFont is set in, VariantNone for any other font.
+func mathVariantOf(baseFont, text string) mathml.Variant {
+	key := fontKey(baseFont)
+	for _, v := range mathVariants {
+		if strings.HasPrefix(key, v.prefix) {
+			if v.capitals && !(len(text) == 1 && text[0] >= 'A' && text[0] <= 'Z') {
+				return mathml.VariantNone
+			}
+			return v.variant
+		}
+	}
+	return mathml.VariantNone
+}
+
+// mathAccentMarks are the spacing accents TeX sets over a letter from the prose face (OT1 cmr: ˆ ˜ ¯ ˙ ¨ ´ ` ˘ ˇ ˚).
+const mathAccentMarks = "ˆ˜¯ˉ˙¨´`˘ˇ˚"
+
+// accentOver says b is an accent mark standing over a: its centre within a's extent, its baseline no more than
+// mathScriptMinEm below a's and within an em above it.
+func accentOver(b, a mathAtom) bool {
+	if len([]rune(b.text)) != 1 || !strings.Contains(mathAccentMarks, b.text) {
+		return false
+	}
+	em := math.Max(a.size, b.size)
+	cx := (b.x0 + b.x1) / 2
+	return cx >= a.x0-0.1*em && cx <= a.x1+0.1*em && b.y >= a.y-mathScriptMinEm*em && b.y <= a.y+em
 }

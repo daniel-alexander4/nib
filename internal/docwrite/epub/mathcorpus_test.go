@@ -51,6 +51,9 @@ func TestMathCorpusEpubs(t *testing.T) {
 			continue // the file ends in a newline; a scoring that scored nothing writes an empty file
 		}
 		id, pdfPath, ok := strings.Cut(line, "\t")
+		if ok && strings.HasPrefix(id, "file:") {
+			continue // a local source (the synthetic corpus): it decides nothing, and is no arXiv package to check
+		}
 		if !ok || !ids.MatchString(id) {
 			t.Errorf("input line not understood: %q", line)
 			failed++

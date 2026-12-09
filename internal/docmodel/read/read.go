@@ -24,12 +24,15 @@ type Options struct {
 	// html, epub, docx and odt, false for md and txt, which write the text — there every formula is alt-only, cause
 	// not-asked, and no process is started.
 	Pictures bool
+	// Trees reads each formula's tree (`pdfops.ExportOptions.Formulas`, P03.S01) onto its `Math`. Nothing sets it until
+	// a writer carries the tree (P04); the tree never changes a formula's outcome.
+	Trees bool
 }
 
 // Read reads pdf into the model. ctx is observed between pages here and inside `pdfops.ExportRead`; a cancelled read
 // returns the context's error (/pending 941 #1).
 func Read(ctx context.Context, pdf []byte, opts Options) (docmodel.Document, error) {
-	ed, err := pdfops.ExportRead(ctx, pdf, nil)
+	ed, err := pdfops.ExportReadWith(ctx, pdf, nil, pdfops.ExportOptions{Formulas: opts.Trees})
 	if err != nil {
 		return docmodel.Document{}, err
 	}
@@ -222,7 +225,8 @@ func spansAt(p pdfops.ExportParagraph, page int, where map[*docmodel.Math]pdfops
 	for _, s := range p.Spans {
 		sp := docmodel.Span{Text: s.Text, Bold: s.Bold, Italic: s.Italic, Link: s.Link}
 		if s.Math != nil {
-			sp.Math = &docmodel.Math{Outcome: docmodel.MathOutcomeAltOnly, Cause: docmodel.MathCauseNotAsked}
+			sp.Math = &docmodel.Math{Outcome: docmodel.MathOutcomeAltOnly, Cause: docmodel.MathCauseNotAsked,
+				Tree: s.Math.Tree, Parse: s.Math.Parse}
 			if where != nil {
 				where[sp.Math] = requestOf(page, s.Math)
 			}
@@ -633,8 +637,11 @@ func withFormulasAt(blocks []docmodel.Block, ep pdfops.ExportPage, places map[*d
 			sp.Text = pdfops.FormulaUnreadable
 			unread++
 		}
-		if given[f] >= 0 && where != nil && !left[sp.Math] {
-			where[sp.Math] = requestOf(ep.Page, regions[given[f]].m)
+		if given[f] >= 0 && !left[sp.Math] {
+			sp.Math.Tree, sp.Math.Parse = regions[given[f]].m.Tree, regions[given[f]].m.Parse
+			if where != nil {
+				where[sp.Math] = requestOf(ep.Page, regions[given[f]].m)
+			}
 		}
 	}
 	if len(left) == 0 {

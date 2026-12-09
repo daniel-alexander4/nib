@@ -5,6 +5,8 @@
 // import graph, so a writer cannot grow its own reading of the page and give a fifth document of one PDF.
 package docmodel
 
+import "nib/internal/mathml"
+
 // Kind is what a Block is.
 type Kind string
 
@@ -42,8 +44,8 @@ type Span struct {
 }
 
 // Math is how a formula is carried: one outcome from D6's table, and the cause where the outcome is the floor. Writers
-// switch on Outcome, never on which other fields happen to be set. The MathML tree (P04, `internal/mathml`) joins it
-// later.
+// switch on Outcome, never on which other fields happen to be set — so a Tree, read since P03.S01, lifts nothing until
+// P04 gives a writer the outcome that carries it.
 type Math struct {
 	Outcome string
 	Cause   string
@@ -53,6 +55,10 @@ type Math struct {
 	// DepthPt is how far an inline formula's picture reaches below the line's baseline, in points: a writer lowers the
 	// picture by it so the formula sits on the line. 0 for a display.
 	DepthPt float64
+	// Tree is the formula as `mathgeom` read it (P03.S01), nil where it was not asked for or the parser refused; Parse
+	// is the parser's cause then ("" with a tree, and where nothing was asked).
+	Tree  *mathml.Node
+	Parse string
 }
 
 // D6's one table of outcomes and causes (PLAN-pdf-maths): every writer, the header, the CLI and the window read these.

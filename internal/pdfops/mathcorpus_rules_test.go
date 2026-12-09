@@ -104,10 +104,18 @@ func TestTheLineSplitCopyPutsEveryFormulaOnLinesOfItsOwnAndChangesNothingTeXSets
 func TestTheMathCorpusListReadsSourcesAndLeavesP01sLines(t *testing.T) {
 	sha := strings.Repeat("ab", 32)
 	list := "# comment\n/home/x/book.pdf\t300-302\narxiv:2506.05492 sha256=" + sha + " licence=CC-BY-4.0\n" +
-		"file:/tmp/f.tex sha256=" + sha + " licence=AGPL-3.0-only\narxiv:../../etc sha256=" + sha + " licence=CC0-1.0\narxiv:2506.05492 licence=CC-BY-4.0\n"
+		"file:/tmp/f.tex sha256=" + strings.Repeat("ef", 32) + " licence=AGPL-3.0-only\narxiv:../../etc sha256=" + sha + " licence=CC0-1.0\narxiv:2506.05492 licence=CC-BY-4.0\n"
 	srcs, pdfs, bad := parseMathCorpusList(list)
 	if len(srcs) != 2 || srcs[0].origin != "arxiv" || srcs[0].ref != "2506.05492" || srcs[1].origin != "file" || pdfs != 1 || len(bad) != 2 {
 		t.Errorf("sources %+v, pdf lines %d, not understood %d (want 2, 1, 2)", srcs, pdfs, len(bad))
+	}
+	// A paper listed twice — the same bytes, or the same paper at another version — is refused, not scored twice.
+	other := strings.Repeat("cd", 32)
+	for _, dup := range []string{"arxiv:2506.05492v2 sha256=" + other, "arxiv:2601.00001 sha256=" + sha} {
+		srcs, _, bad := parseMathCorpusList("arxiv:2506.05492 sha256=" + sha + " licence=CC-BY-4.0\n" + dup + " licence=CC-BY-4.0\n")
+		if len(srcs) != 1 || len(bad) != 1 || !strings.Contains(bad[0], "duplicate") {
+			t.Errorf("%s: sources %d, refused %v", dup, len(srcs), bad)
+		}
 	}
 }
 
@@ -195,15 +203,15 @@ func TestTheMathCorpusScoreCountsWholeStartOnlyAndFalsePositives(t *testing.T) {
 		wholeHit, wholeN, startHit, startN, fp int
 	}{
 		{"none", nil, 0, 2, 0, 1, 0},
-		{"all", []corpusRect{{1, 99, 192, 151, 203}, {1, 399, 292, 540, 303}, {2, 199, 380, 421, 420}}, 2, 2, 1, 1, 0},
-		{"the inline region stops short of its end", []corpusRect{{1, 99, 192, 130, 203}}, 0, 2, 0, 1, 0},
-		{"the region is on another page", []corpusRect{{2, 99, 192, 146, 203}}, 0, 2, 0, 1, 1},
-		{"the display region misses its number", []corpusRect{{2, 199, 380, 380, 420}}, 0, 2, 0, 1, 0},
-		{"the display cut in two: neither piece is whole, the second is surplus", []corpusRect{{2, 199, 380, 270, 420}, {2, 275, 380, 421, 420}}, 0, 2, 0, 1, 1},
-		{"the display region took the prose line above it", []corpusRect{{2, 199, 368, 421, 420}}, 0, 2, 0, 1, 0},
-		{"a whole display and a fragment of it: the fragment is surplus", []corpusRect{{2, 199, 380, 421, 420}, {2, 279, 390, 381, 410}}, 1, 2, 0, 1, 1},
-		{"a region on the display's line margin but on none of its ink", []corpusRect{{2, 80, 390, 120, 410}}, 0, 2, 0, 1, 1},
-		{"a region holding nothing", []corpusRect{{1, 10, 10, 20, 20}}, 0, 2, 0, 1, 1},
+		{"all", []corpusRect{{Page: 1, X0: 99, Y0: 192, X1: 151, Y1: 203}, {Page: 1, X0: 399, Y0: 292, X1: 540, Y1: 303}, {Page: 2, X0: 199, Y0: 380, X1: 421, Y1: 420}}, 2, 2, 1, 1, 0},
+		{"the inline region stops short of its end", []corpusRect{{Page: 1, X0: 99, Y0: 192, X1: 130, Y1: 203}}, 0, 2, 0, 1, 0},
+		{"the region is on another page", []corpusRect{{Page: 2, X0: 99, Y0: 192, X1: 146, Y1: 203}}, 0, 2, 0, 1, 1},
+		{"the display region misses its number", []corpusRect{{Page: 2, X0: 199, Y0: 380, X1: 380, Y1: 420}}, 0, 2, 0, 1, 0},
+		{"the display cut in two: neither piece is whole, the second is surplus", []corpusRect{{Page: 2, X0: 199, Y0: 380, X1: 270, Y1: 420}, {Page: 2, X0: 275, Y0: 380, X1: 421, Y1: 420}}, 0, 2, 0, 1, 1},
+		{"the display region took the prose line above it", []corpusRect{{Page: 2, X0: 199, Y0: 368, X1: 421, Y1: 420}}, 0, 2, 0, 1, 0},
+		{"a whole display and a fragment of it: the fragment is surplus", []corpusRect{{Page: 2, X0: 199, Y0: 380, X1: 421, Y1: 420}, {Page: 2, X0: 279, Y0: 390, X1: 381, Y1: 410}}, 1, 2, 0, 1, 1},
+		{"a region on the display's line margin but on none of its ink", []corpusRect{{Page: 2, X0: 80, Y0: 390, X1: 120, Y1: 410}}, 0, 2, 0, 1, 1},
+		{"a region holding nothing", []corpusRect{{Page: 1, X0: 10, Y0: 10, X1: 20, Y1: 20}}, 0, 2, 0, 1, 1},
 	}
 	for _, c := range cases {
 		sc := scoreMathRegions(fs, words, c.regs)
@@ -303,19 +311,19 @@ func TestARegionHoldingAFormulaTheInstrumentCouldNotPlaceIsUnjudged(t *testing.T
 		why      string
 	}
 	cases := []reg{
-		{corpusRect{1, 300, 400, 320, 410}, "main.tex", 20, true, "inside the unlocated formula's line"},
-		{corpusRect{1, 300, 420, 320, 430}, "main.tex", 21, false, "the line after an unlocated formula: prose"},
-		{corpusRect{1, 300, 440, 320, 450}, "main.tex", 19, false, "the line before an unlocated formula: prose"},
-		{corpusRect{2, 99, 192, 121, 203}, "main.tex", 10, true, "a copy of the page-1 formula on page 2"},
-		{corpusRect{1, 300, 500, 320, 510}, "main.tex", 10, false, "a fragment of the formula placed on this page, though an unlocated one is on the next line"},
-		{corpusRect{1, 300, 520, 320, 530}, "main.tex", 11, true, "the unlocated formula on the line after a located one"},
-		{corpusRect{1, 300, 600, 320, 610}, "main.tex", 99, false, "no formula"},
-		{corpusRect{1, 300, 640, 320, 650}, "main.tex", 32, false, "a line two formulas hold: the first, located on this page, decides"},
-		{corpusRect{1, 300, 700, 320, 710}, "article.cls", 20, false, "a class file's line 20 is not the scanned file's"},
-		{corpusRect{1, 300, 800, 320, 810}, "main.bbl", 3, true, "a bibliography line holding maths"},
-		{corpusRect{1, 300, 820, 320, 830}, "main.bbl", 4, false, "a prose line of the bibliography"},
+		{corpusRect{Page: 1, X0: 300, Y0: 400, X1: 320, Y1: 410}, "main.tex", 20, true, "inside the unlocated formula's line"},
+		{corpusRect{Page: 1, X0: 300, Y0: 420, X1: 320, Y1: 430}, "main.tex", 21, false, "the line after an unlocated formula: prose"},
+		{corpusRect{Page: 1, X0: 300, Y0: 440, X1: 320, Y1: 450}, "main.tex", 19, false, "the line before an unlocated formula: prose"},
+		{corpusRect{Page: 2, X0: 99, Y0: 192, X1: 121, Y1: 203}, "main.tex", 10, true, "a copy of the page-1 formula on page 2"},
+		{corpusRect{Page: 1, X0: 300, Y0: 500, X1: 320, Y1: 510}, "main.tex", 10, false, "a fragment of the formula placed on this page, though an unlocated one is on the next line"},
+		{corpusRect{Page: 1, X0: 300, Y0: 520, X1: 320, Y1: 530}, "main.tex", 11, true, "the unlocated formula on the line after a located one"},
+		{corpusRect{Page: 1, X0: 300, Y0: 600, X1: 320, Y1: 610}, "main.tex", 99, false, "no formula"},
+		{corpusRect{Page: 1, X0: 300, Y0: 640, X1: 320, Y1: 650}, "main.tex", 32, false, "a line two formulas hold: the first, located on this page, decides"},
+		{corpusRect{Page: 1, X0: 300, Y0: 700, X1: 320, Y1: 710}, "article.cls", 20, false, "a class file's line 20 is not the scanned file's"},
+		{corpusRect{Page: 1, X0: 300, Y0: 800, X1: 320, Y1: 810}, "main.bbl", 3, true, "a bibliography line holding maths"},
+		{corpusRect{Page: 1, X0: 300, Y0: 820, X1: 320, Y1: 830}, "main.bbl", 4, false, "a prose line of the bibliography"},
 	}
-	regs := []corpusRect{{1, 99, 192, 121, 203}} // the located inline formula, whole (the display has no ink here: no region)
+	regs := []corpusRect{{Page: 1, X0: 99, Y0: 192, X1: 121, Y1: 203}} // the located inline formula, whole (the display has no ink here: no region)
 	answers := map[[2]float64]reg{}
 	wantUnjudged, wantFP := 0, 0
 	for _, c := range cases {
@@ -368,6 +376,10 @@ func TestATransientExclusionIsNeverResumed(t *testing.T) {
 			t.Errorf("%s persists %v, want %v", st, got, want)
 		}
 	}
+	// A scored source whose reference failed (a timeout, the memory cap) is asked again, not resumed without one.
+	if (mathCorpusResult{Status: "scored", Parser: parserResult{RefError: "pandoc: timeout"}}).persists() {
+		t.Error("a scored source with no reference persists")
+	}
 }
 
 // TestAnInlineRegionThatTakesProseIsNotWhole (I5): the display's prose-reach test applied to an inline formula: a
@@ -384,9 +396,9 @@ func TestAnInlineRegionThatTakesProseIsNotWhole(t *testing.T) {
 		r     corpusRect
 		whole int
 	}{
-		{"exactly the formula", corpusRect{1, 99, 191, 151, 203}, 1},
-		{"the formula and the next word", corpusRect{1, 99, 191, 192, 203}, 0},
-		{"the formula and the word before", corpusRect{1, 58, 191, 151, 203}, 0},
+		{"exactly the formula", corpusRect{Page: 1, X0: 99, Y0: 191, X1: 151, Y1: 203}, 1},
+		{"the formula and the next word", corpusRect{Page: 1, X0: 99, Y0: 191, X1: 192, Y1: 203}, 0},
+		{"the formula and the word before", corpusRect{Page: 1, X0: 58, Y0: 191, X1: 151, Y1: 203}, 0},
 	} {
 		sc := scoreMathRegions([]locatedFormula{f}, words, []corpusRect{c.r})
 		if sc.wholeHit != c.whole || sc.wholeN != 1 || sc.falsePos != 0 {
@@ -480,14 +492,14 @@ func TestAMovingArgumentsLineIsJudgedOnlyForItsFormulas(t *testing.T) {
 		unjudged bool
 		why      string
 	}{
-		{corpusRect{2, 300, 400, 320, 410}, 13, true, "the argument's closing line of an unlocated formula"},
-		{corpusRect{2, 300, 420, 320, 430}, 14, false, "the line after the argument closed: prose"},
-		{corpusRect{2, 300, 440, 320, 450}, 12, false, "a line between the formula and its argument's close"},
-		{corpusRect{2, 300, 460, 320, 470}, 10, true, "the formula's own line"},
-		{corpusRect{3, 300, 480, 320, 490}, 42, false, "a caption's line on the page its located formula is placed"},
-		{corpusRect{4, 300, 500, 320, 510}, 42, true, "the same caption line on another page"},
+		{corpusRect{Page: 2, X0: 300, Y0: 400, X1: 320, Y1: 410}, 13, true, "the argument's closing line of an unlocated formula"},
+		{corpusRect{Page: 2, X0: 300, Y0: 420, X1: 320, Y1: 430}, 14, false, "the line after the argument closed: prose"},
+		{corpusRect{Page: 2, X0: 300, Y0: 440, X1: 320, Y1: 450}, 12, false, "a line between the formula and its argument's close"},
+		{corpusRect{Page: 2, X0: 300, Y0: 460, X1: 320, Y1: 470}, 10, true, "the formula's own line"},
+		{corpusRect{Page: 3, X0: 300, Y0: 480, X1: 320, Y1: 490}, 42, false, "a caption's line on the page its located formula is placed"},
+		{corpusRect{Page: 4, X0: 300, Y0: 500, X1: 320, Y1: 510}, 42, true, "the same caption line on another page"},
 	}
-	regs := []corpusRect{{3, 99, 192, 121, 203}}
+	regs := []corpusRect{{Page: 3, X0: 99, Y0: 192, X1: 121, Y1: 203}}
 	answers := map[float64]int{}
 	for _, c := range cases {
 		regs = append(regs, c.r)
@@ -541,16 +553,16 @@ func TestADisplaysInkLeavesThePrecedingParagraphsLastLine(t *testing.T) {
 	ink = ink[:3]
 	f.Ink = ink
 	score := func(r corpusRect) int { return scoreMathRegions([]locatedFormula{f}, words, []corpusRect{r}).wholeHit }
-	if score(corpusRect{1, 148, 118, 222, 132}) != 1 {
+	if score(corpusRect{Page: 1, X0: 148, Y0: 118, X1: 222, Y1: 132}) != 1 {
 		t.Error("the display's own region is not whole")
 	}
-	if score(corpusRect{1, 148, 118, 197, 132}) != 0 {
+	if score(corpusRect{Page: 1, X0: 148, Y0: 118, X1: 197, Y1: 132}) != 0 {
 		t.Error("half a display scored whole")
 	}
-	if score(corpusRect{1, 148, 118, 172, 132}) != 0 {
+	if score(corpusRect{Page: 1, X0: 148, Y0: 118, X1: 172, Y1: 132}) != 0 {
 		t.Error("a display without its \\text{and} scored whole")
 	}
-	if score(corpusRect{1, 70, 98, 222, 132}) != 0 {
+	if score(corpusRect{Page: 1, X0: 70, Y0: 98, X1: 222, Y1: 132}) != 0 {
 		t.Error("a region taking the paragraph's last line with the display scored whole")
 	}
 	if _, err := displayInk(words, f, "main.tex", func(int, float64, float64) (string, int, error) { return "", 0, os.ErrNotExist }); err == nil {

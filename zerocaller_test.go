@@ -99,6 +99,7 @@ func TestEveryExportedFunctionUnderInternalHasAProductionCaller(t *testing.T) {
 		"ExportSet":              "gated — PLAN-import-export.md P02.S03c. The export oracle's fixtures; today only pdfops' own test reads them.",
 		"(Package).WellFormed":   "test-support — parses every XML member of a written package strictly (internal/docwrite/wtest); the docx and odt tests and the export route test read it (ADR-194).",
 		"LibreOfficeText":        "test-support — converts a written package to text with soffice, skipped by name where it is absent (ADR-194).",
+		"ParseXML":               "test-support — reads pandoc/texmath's MathML into the closed tree for build/mathcorpus.sh's reference (internal/pdfops mathcorpus_test.go, ADR-233); P04's serializer is its first production reader, and P04 is blocked on D10's no-go.",
 		"EpubCheck":              "test-support — runs epubcheck over a written EPUB, skipped by name where it is absent (ADR-195, ADR-196).",
 		"(Package).DecodesAsPNG": "test-support — a written package's picture member decodes as a PNG (internal/docwrite/wtest; the docx, odt and epub tests read it, ADR-196).",
 		"ReadBack":               "test-support — the model's words in order within LibreOffice's text, and the words beyond them (ADR-194; /pending 941 #21).",
