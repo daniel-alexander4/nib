@@ -9,6 +9,7 @@ import (
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
+	"nib/internal/exportdoc"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -40,13 +41,13 @@ func (c *tripCtx) Err() error {
 // points ends it with the context's error and no bytes, and it observes at least once a block.
 func TestEveryWriterObservesTheContextAndHonoursIt(t *testing.T) {
 	d := wtest.Hostile()
-	for name, f := range exportFormats {
-		if f.slides {
+	for name, f := range exportdoc.Formats {
+		if f.Slides {
 			continue // no flowing writer: TestASlidesExportStopsOnACancel holds the PowerPoint path
 		}
 		t.Run(name, func(t *testing.T) {
 			probe := &tripCtx{Context: context.Background()}
-			out, err := f.write(probe, d)
+			out, err := f.Write(probe, d)
 			if err != nil || len(out) == 0 {
 				t.Fatalf("a writer given a live context: %d bytes, %v", len(out), err)
 			}
@@ -55,7 +56,7 @@ func TestEveryWriterObservesTheContextAndHonoursIt(t *testing.T) {
 				t.Fatalf("the writer looked at the context %d times for %d blocks — a long document is not interruptible", total, len(d.Blocks))
 			}
 			for n := int64(1); n <= total; n++ {
-				out, err := f.write(&tripCtx{Context: context.Background(), n: n}, d)
+				out, err := f.Write(&tripCtx{Context: context.Background(), n: n}, d)
 				if err != context.Canceled || out != nil {
 					t.Fatalf("a cancel at observation %d of %d: %d bytes, err %v — want context.Canceled and no bytes", n, total, len(out), err)
 				}
@@ -88,7 +89,7 @@ func TestACancelledExportAnswersNothing(t *testing.T) {
 	}
 	cancelled, cancel := context.WithCancel(context.Background())
 	cancel()
-	for format := range exportFormats {
+	for format := range exportdoc.Formats {
 		rec := exportRequest(s, cancelled, "format="+format)
 		if rec.Body.Len() != 0 || rec.Header().Get("X-Nib-Export") != "" {
 			t.Errorf("%s: a cancelled export wrote %d bytes (%q) and header %q", format, rec.Body.Len(), rec.Body.String(), rec.Header().Get("X-Nib-Export"))
@@ -107,7 +108,7 @@ func TestACancelledExportAnswersNothing(t *testing.T) {
 		t.Fatal(err)
 	}
 	wr := &tripCtx{Context: context.Background()}
-	if _, err := exportFormats["docx"].write(wr, model); err != nil {
+	if _, err := exportdoc.Formats["docx"].Write(wr, model); err != nil {
 		t.Fatal(err)
 	}
 	if want := rd.calls.Load() + wr.calls.Load(); probe.calls.Load() != want {
@@ -201,16 +202,16 @@ func TestASlidesExportStopsOnACancel(t *testing.T) {
 			pdf = f.PDF
 		}
 	}
-	if body, _, _, err := slidesOf(context.Background(), pdf, "t"); err != nil || len(body) == 0 {
+	if body, _, _, _, err := exportdoc.Slides(context.Background(), pdf, "t"); err != nil || len(body) == 0 {
 		t.Fatalf("a live context: %d bytes, %v", len(body), err)
 	}
 	probe := &tripCtx{Context: context.Background()}
-	if _, _, _, err := slidesOf(probe, pdf, "t"); err != nil {
+	if _, _, _, _, err := exportdoc.Slides(probe, pdf, "t"); err != nil {
 		t.Fatal(err)
 	}
 	total := probe.calls.Load()
 	for n := int64(1); n <= total; n++ {
-		body, _, _, err := slidesOf(&tripCtx{Context: context.Background(), n: n}, pdf, "t")
+		body, _, _, _, err := exportdoc.Slides(&tripCtx{Context: context.Background(), n: n}, pdf, "t")
 		if !errors.Is(err, context.Canceled) || body != nil {
 			t.Fatalf("a cancel at observation %d of %d: %d bytes, err %v", n, total, len(body), err)
 		}
@@ -229,7 +230,7 @@ func TestASlidesExportPastTheCapIsRefusedBeforeTheRead(t *testing.T) {
 		t.Fatal(err)
 	}
 	probe := &tripCtx{Context: context.Background()}
-	if _, _, _, err := slidesOf(probe, pdf, "t"); !errors.Is(err, pptxexport.ErrTooManySlides) {
+	if _, _, _, _, err := exportdoc.Slides(probe, pdf, "t"); !errors.Is(err, pptxexport.ErrTooManySlides) {
 		t.Fatalf("%v, want ErrTooManySlides", err)
 	}
 	if n := probe.calls.Load(); n != 0 {
@@ -246,7 +247,7 @@ func TestASlidesExportNamesTheArtifactTextItLeftOut(t *testing.T) {
 			pdf = f.PDF
 		}
 	}
-	if _, rep, _, err := slidesOf(context.Background(), pdf, "t"); err != nil || rep.ArtifactText != 1 {
+	if _, rep, _, _, err := exportdoc.Slides(context.Background(), pdf, "t"); err != nil || rep.ArtifactText != 1 {
 		t.Fatalf("slides: ArtifactText = %d, err %v, want 1", rep.ArtifactText, err)
 	}
 }

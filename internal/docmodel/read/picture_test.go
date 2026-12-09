@@ -206,7 +206,7 @@ func TestAPathStrippedExportIsCountedAltText(t *testing.T) {
 }
 
 // TestTheCropDoorHasOneCaller — D6's one-writer pin, by census over every non-test Go file of the repo: the crop door
-// `pdfops.CropFormulas` is called from `Pictures` alone, and `Pictures` from `Read` and the presentation's `slidesOf`
+// `pdfops.CropFormulas` is called from `Pictures` alone, and `Pictures` from `Read` and the presentation's `exportdoc.Slides`
 // alone; the formula counters are incremented nowhere but `FormulaOutcomes.Count`.
 func TestTheCropDoorHasOneCaller(t *testing.T) {
 	root := filepath.Join("..", "..", "..")
@@ -307,8 +307,8 @@ func TestTheCropDoorHasOneCaller(t *testing.T) {
 	}
 	got := append([]string(nil), calls["Pictures"]...)
 	sort.Strings(got)
-	if strings.Join(got, ",") != "Read,slidesOf" {
-		t.Errorf("Pictures is called from %v, want Read and slidesOf", got)
+	if strings.Join(got, ",") != "Read,Slides" {
+		t.Errorf("Pictures is called from %v, want Read and exportdoc.Slides", got)
 	}
 	if len(bumps) > 0 {
 		t.Errorf("a formula counter is written outside FormulaOutcomes.Count: %v", bumps)

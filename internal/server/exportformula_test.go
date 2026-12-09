@@ -10,6 +10,7 @@ import (
 	stdhtml "html"
 	"image"
 	"image/png"
+	"nib/internal/exportdoc"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -36,7 +37,7 @@ const (
 )
 
 // TestEveryWriterNamesEveryKind is the writers' kind census (PLAN-pdf-maths D7, grill T07): every flowing format in
-// exportFormats has a `case docmodel.<Kind>` for every Kind in the model's const block, read from the source with
+// exportdoc.Formats has a `case docmodel.<Kind>` for every Kind in the model's const block, read from the source with
 // go/ast, so a kind a writer does not handle cannot fall silently to its default paragraph. A writer whose package names
 // no kind at all is followed to the writer package it delegates to (epub writes html.XHTML's body).
 func TestEveryWriterNamesEveryKind(t *testing.T) {
@@ -45,13 +46,13 @@ func TestEveryWriterNamesEveryKind(t *testing.T) {
 		t.Fatalf("the const block declares %d kinds and AllKinds holds %d, pinned at %d: tell this census", len(kinds), len(docmodel.AllKinds), pinnedKinds)
 	}
 	flowing, slides := 0, 0
-	for format, f := range exportFormats {
-		if f.slides {
+	for format, f := range exportdoc.Formats {
+		if f.Slides {
 			slides++
 			continue
 		}
 		flowing++
-		fn := runtime.FuncForPC(reflect.ValueOf(f.write).Pointer()).Name() // nib/internal/docwrite/markdown.Write
+		fn := runtime.FuncForPC(reflect.ValueOf(f.Write).Pointer()).Name() // nib/internal/docwrite/markdown.Write
 		pkg := fn[:strings.LastIndex(fn, ".")]
 		named, delegates := kindCases(t, pkg)
 		if len(named) == 0 && len(delegates) > 0 {
@@ -77,7 +78,7 @@ func TestEveryWriterNamesEveryKind(t *testing.T) {
 		}
 	}
 	if flowing != pinnedFlowingWriters || slides != pinnedSlideWriters {
-		t.Errorf("exportFormats holds %d flowing and %d slide writers, pinned at %d and %d", flowing, slides, pinnedFlowingWriters, pinnedSlideWriters)
+		t.Errorf("exportdoc.Formats holds %d flowing and %d slide writers, pinned at %d and %d", flowing, slides, pinnedFlowingWriters, pinnedSlideWriters)
 	}
 }
 
@@ -156,7 +157,7 @@ func kindCases(t *testing.T, pkg string) (map[string]bool, []string) {
 }
 
 // TestTheTeXFixturesFormulasReachEveryFormat (PLAN-pdf-maths P02.S01 T07, S7b/S7c; P02.S02b T05): the committed TeX
-// fixture read into the model holds seven inline formulas and one display; every format in exportFormats — pptx through
+// fixture read into the model holds seven inline formulas and one display; every format in exportdoc.Formats — pptx through
 // its own page reader — writes each one: md and txt as its text, an inline one between the words it stands between;
 // html, epub, docx and odt as its picture IN that place, the picture's alt text the formula's text; pptx as its picture
 // at its own place on the slide, its text not written a second time. The EPUB, pictures and all, passes EPUBCheck where
@@ -236,9 +237,9 @@ func TestTheTeXFixturesFormulasReachEveryFormat(t *testing.T) {
 		}
 	}
 	var epubOut []byte
-	for format, f := range exportFormats {
-		if f.slides {
-			body, rep, _, err := slidesOf(ctx, pdf, "fixture")
+	for format, f := range exportdoc.Formats {
+		if f.Slides {
+			body, rep, _, _, err := exportdoc.Slides(ctx, pdf, "fixture")
 			if err != nil {
 				t.Fatalf("%s: %v", format, err)
 			}
@@ -259,8 +260,8 @@ func TestTheTeXFixturesFormulasReachEveryFormat(t *testing.T) {
 			}
 			continue
 		}
-		if !f.pictures {
-			out, err := f.write(ctx, doc)
+		if !f.Pictures {
+			out, err := f.Write(ctx, doc)
 			if err != nil {
 				t.Fatalf("%s: %v", format, err)
 			}
@@ -274,7 +275,7 @@ func TestTheTeXFixturesFormulasReachEveryFormat(t *testing.T) {
 			}
 			continue
 		}
-		out, err := f.write(ctx, withPics)
+		out, err := f.Write(ctx, withPics)
 		if err != nil {
 			t.Fatalf("%s: %v", format, err)
 		}
@@ -399,7 +400,7 @@ func TestAFormulaPictureIsSizedAndLoweredInEveryWriter(t *testing.T) {
 	}}
 	ctx := context.Background()
 	write := func(format string) []byte {
-		out, err := exportFormats[format].write(ctx, doc)
+		out, err := exportdoc.Formats[format].Write(ctx, doc)
 		if err != nil || len(out) == 0 {
 			t.Fatalf("%s: %v", format, err)
 		}
@@ -478,7 +479,7 @@ func TestTheRouteAsksForPicturesByFormat(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !exportFormats["html"].pictures || exportFormats["md"].pictures || exportFormats["txt"].pictures {
+	if !exportdoc.Formats["html"].Pictures || exportdoc.Formats["md"].Pictures || exportdoc.Formats["txt"].Pictures {
 		t.Fatal("stimulus: the format table does not ask html for pictures and md/txt for none")
 	}
 	ts, _ := startServerWith(t)
@@ -515,7 +516,7 @@ func TestATwoLineDisplayIsTwoPicturesInEveryWriter(t *testing.T) {
 	}}
 	ctx := context.Background()
 	write := func(format string) []byte {
-		out, err := exportFormats[format].write(ctx, doc)
+		out, err := exportdoc.Formats[format].Write(ctx, doc)
 		if err != nil || len(out) == 0 {
 			t.Fatalf("%s: %v", format, err)
 		}

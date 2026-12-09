@@ -9,7 +9,7 @@ meaning, a new exit code for an old condition) and never for an addition, so a p
 
 - Set **`NIB_HEADLESS=1`**. Any first argument that is not a command is then `unknown command` (exit 1), and no argument is a usage
   error; the desktop app, its server and its browser are never started. `version` and `help` still answer.
-- No command writes pdfcpu's configuration directory (`$XDG_CONFIG_HOME/pdfcpu`, or `~/.config/pdfcpu`). `fields`, `text`, `info`, `export-xfdf`, `merge`, `split`, `flatten` and `images --out-dir -` touch no disk at all (`images` into a folder writes only its pictures there), and so does `fill` or `author` on ASCII values. A command that draws text (`stamp`, `pagenum`, `contents`, `import`/`office`, …) or a fill/author with non-ASCII values works in a scratch directory of its own under the temporary directory (`nib-pdfcpu-*`: pdfcpu's configuration and nib's public fonts, never a document or a value) and removes it when it ends; only a killed process leaves one.
+- No command writes pdfcpu's configuration directory (`$XDG_CONFIG_HOME/pdfcpu`, or `~/.config/pdfcpu`). `fields`, `text`, `info`, `export-xfdf`, `merge`, `split`, `flatten` and `images --out-dir -` touch no disk at all (`images` into a folder writes only its pictures there), and so does `fill` or `author` on ASCII values. `export` writes only its `-o` file, except that a document with formulas, in a format that carries pictures, has them drawn by pdftocairo in a scratch directory under the temporary directory (`nib-<uid>/…`), removed when the command ends. A command that draws text (`stamp`, `pagenum`, `contents`, `import`/`office`, …) or a fill/author with non-ASCII values works in a scratch directory of its own under the temporary directory (`nib-pdfcpu-*`: pdfcpu's configuration and nib's public fonts, never a document or a value) and removes it when it ends; only a killed process leaves one.
 - No refusal repeats a value you supplied to a form field. A field's name, a path and the options the form offers may appear in a message.
 - A command that produces a PDF writes it to `-o FILE` (staged in a `.nib-*.tmp` beside FILE until it is renamed into place) or, with
   `-o -`, to stdout, where nothing is staged. `IN` and `fill --data` accept `-` for stdin (not both at once).
@@ -27,7 +27,8 @@ meaning, a new exit code for an old condition) and never for an addition, so a p
 
 `0` success. `1` every usage, input or I/O error. `2` a verification that fails: `verify` (a signature is invalid or absent) and `ua`
 (a clause fails or could not be checked); `timestamp --verify` also answers 2 for a proof that is still pending; `discover` and
-`rendezvous` use 2 for a usage error because 1 is their verdict. Messages go to stderr and are for people: parse the exit code, not the text.
+`rendezvous` use 2 for a usage error because 1 is their verdict. `3` a document `export` refuses, with a cause token on stderr (below).
+Messages go to stderr and are for people: parse the exit code, not the text — `export`'s cause token is the one exception, and is stable.
 
 ## `nib version --json`
 
@@ -36,6 +37,37 @@ has, sorted; `capabilities` is every behaviour a program may need to ask about b
 and a new one is an addition. The ones there are:
 
 - `images-stdout` — `nib images IN --out-dir -` writes the pictures to stdout as the stream below. A nib without the key has neither.
+- `export-formula-pictures` — `nib export` writes each formula of a TeX-made PDF as a picture in `docx`, `odt`, `pptx`, `html` and
+  `epub` (when pdftocairo is found), and counts every formula in its `--json` facts. A nib without the key has no `export` formula keys.
+
+## `nib export --format FORMAT IN -o OUT [--json] [--strict]`
+
+Writes `IN` (`-` for stdin) as `FORMAT` — `md`, `html`, `txt`, `docx`, `odt`, `epub` or `pptx` — through the same read and writers as the
+window's *Document as…* (ADR-231). `-o -` writes the file to stdout (refused onto a terminal, and refused with `--json`: stdout is the
+file); `-o` naming `IN` itself is refused (the export is not a PDF). Nothing is written on a refusal.
+
+`--json` prints one line of JSON to stdout — the same facts the window reads from `X-Nib-Export` — on a refusal, and on success once the
+file is written (a write that fails prints none).
+Integers, booleans and page lists only, never a word of the document. Keys: `v` (1; additive keys keep it), `source` (`tree`, `proposal`
+or `mixed`; `""` when nothing was read, as for an encrypted document), `droppedLinks`, `placeholderImages`, `flaggedPages` (array of `{page, cause}`), `scannedPages` (array of page numbers),
+`coveredText`, `hiddenText`, `offPage`, `unreadGlyphs`, `artifactText`, `tablesAsText`, `bidiControls`, `signed`, `unappliedRedactions`
+(always 0 here), `truncated` (a list above was cut at 1,024), and one count per formula outcome: `formulasMathml`, `formulasPicture`,
+`formulasNotAsked` (`md` and `txt` carry a formula as its text by design), and the causes a formula was written as its text in a format that
+carries pictures — `formulasNoTool` (pdftocairo not found), `formulasToolFailed`, `formulasOverMemory`, `formulasTooLarge`,
+`formulasOverBudget`, `formulasOverPixels`, `formulasToolStopped`, `formulasOverExportBudget`, `formulasUnconsumedGlyph`,
+`formulasAmbiguous`, `formulasUnsupportedConstruct`, `formulasOverBound`, `formulasNoRegion`, `formulasUnknown` — and `formulasDegraded`,
+the sum of those causes (every formula written as text except `formulasNotAsked`). Without `--json` the nonzero counts go to stderr.
+
+A **refusal** exits `3`, writes nothing, and puts `export refused: TOKEN: words` on stderr. The tokens are stable:
+
+- `encrypted` — the document is password-protected (`nib decrypt` first);
+- `no-text` — every page is a scan (a picture and no text): the window still exports its pages as pictures, a program gets a refusal;
+- `unread-glyphs` — there is nothing to write and the document's characters cannot be read as text;
+- `empty` — there is nothing to write for another reason (blank pages, a drawing with no text, text covered, hidden or off the page);
+- `degraded` — only with `--strict`: some formula was written as its text in a format that carries pictures (`formulasDegraded` > 0).
+
+Without `--strict` a degraded export is written and exits `0`; read `formulasDegraded` to tell. Several `nib export` processes at once are
+not bounded by any shared limit on the outside tools they start (each process has its own).
 
 ## `nib fields IN --json`
 

@@ -92,7 +92,7 @@ func PreparePDFA(pdf []byte) (data []byte, blockers []string, err error) {
 	// fonts referenced by AcroForm /DA and widget /AP streams, which veraPDF flags.
 	ctx, err := inspectionRead(pdf)
 	if err != nil {
-		if isEncryptionErr(err) {
+		if encryptionBlocker(err) {
 			return nil, []string{pdfaEncryptedMsg}, nil
 		}
 		return nil, nil, err
@@ -295,11 +295,4 @@ func clearImageInterpolate(xt *model.XRefTable) {
 			delete(sd.Dict, "Interpolate")
 		}
 	}
-}
-
-// isEncryptionErr reports whether err is pdfcpu refusing to read an encrypted PDF
-// without the password, so PreparePDFA can return a clear blocker instead.
-func isEncryptionErr(err error) bool {
-	s := strings.ToLower(err.Error())
-	return strings.Contains(s, "password") || strings.Contains(s, "encrypt")
 }

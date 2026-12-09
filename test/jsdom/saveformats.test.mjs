@@ -37,6 +37,9 @@ let docAnswer = null;      // a Response the document export gives instead of th
 let docFacts = '{"source":"proposal"}';
 let docRev = null;         // the revision the document export says it read at (X-Nib-Doc-Rev, ADR-146)
 let docGate = null;        // a promise the document export waits on before it answers (a view switch lands meanwhile)
+let formatGate = null;     // likewise, for every format but md: the first read answers, the Save's read waits
+let docFactsBy = null;     // X-Nib-Export by format, where a test gives each format its own facts (PLAN-pdf-maths D9)
+const docSignals = {};     // the AbortSignal each format's last request carried
 const formatOf = () => new URL('http://x' + calls.at(-1).url.replace(/^https?:\/\/[^/]+/, '')).searchParams.get('format');
 
 // Whether pdftocairo is found, as /api/status says (ADR-205); a test flips it and asks again through a recheck button.
@@ -56,7 +59,14 @@ const h = await boot({
     '/api/form-data': () => formAnswer || new Response('FORM-AS-' + formatOf(), { status: 200 }),
     '/api/assemble': () => new Response('PICTURES', { status: 200 }),
     '/api/extract-images': () => new Response('ZIPPED', { status: 200, headers: { 'X-Image-Count': '2' } }),
-    '/api/export/document': async () => { if (docGate) await docGate; return docAnswer || new Response('DOC-AS-' + formatOf(), { status: 200, headers: { 'X-Nib-Export': docFacts, ...(docRev == null ? {} : { 'X-Nib-Doc-Rev': docRev }) } }); },
+    '/api/export/document': async (opts) => {
+      const format = formatOf();
+      docSignals[format] = opts.signal;
+      if (docGate) await docGate;
+      if (formatGate && format !== 'md') await formatGate;
+      const facts = (docFactsBy && docFactsBy[format]) || docFacts;
+      return docAnswer || new Response('DOC-AS-' + format, { status: 200, headers: { 'X-Nib-Export': facts, ...(docRev == null ? {} : { 'X-Nib-Doc-Rev': docRev }) } });
+    },
     '/api/close': { name: '', path: '', canSave: false, signature: { state: '' }, canUndo: false, canRedo: false },
     '/api/write': async (opts) => {
       const f = opts.body;
@@ -888,4 +898,126 @@ test('SVG writes the server\'s drawing of this page, and without pdftocairo it s
   assert.equal($('saveAsGo').disabled, true, 'Save is on for a format that cannot be written');
   await cancel();
   svgTool = true;
+});
+
+// ── Formulas (PLAN-pdf-maths D6, D7, D9; ADR-231): each format's own facts, the missing tool, still working, abort ──
+const MD_FORMULAS = JSON.stringify({ v: 1, source: 'proposal', formulasNotAsked: 8 });
+const EPUB_PICTURES = JSON.stringify({ v: 1, source: 'proposal', formulasPicture: 6, formulasToolFailed: 2, formulasDegraded: 2 });
+
+test('Document as… words each format\'s formulas from that format\'s own read, never from md\'s', async () => {
+  await open('maths.pdf');
+  svgTool = true;
+  $('heifRecheck').click(); // the status as it stands now: an earlier test took pdftocairo away and gave it back
+  await settle();
+  docFactsBy = { md: MD_FORMULAS, epub: EPUB_PICTURES };
+  written.length = 0;
+  const toasts = [];
+  const seen = new h.window.MutationObserver(() => { const t = $('toast'); if (t && t.textContent) toasts.push(t.textContent); });
+  seen.observe(doc.body, { childList: true, subtree: true, characterData: true });
+  $('exportDocBtn').click();
+  await settle();
+  assert.equal($('saveAsModal').hidden, false, 'stimulus: no dialog');
+  assert.match($('saveAsNote').textContent, /8 formulas are written as text: this format has no pictures/, 'md does not say its own formulas');
+  const epub = optionLabels().indexOf('E-book (.epub)');
+  await choose(epub);
+  assert.doesNotMatch($('saveAsNote').textContent, /formula/, 'a picture format before its read repeats md\'s formula facts');
+  assert.equal($('saveAsHelper'), null, 'a Helper Programs link with pdftocairo found');
+  await save();
+  await settle();
+  seen.disconnect();
+  assert.equal(written.at(-1).bytes, 'DOC-AS-epub');
+  const said = toasts.join(' | ');
+  assert.match(said, /6 formulas are written as pictures/, 'the toast after Save does not carry the epub read\'s own facts');
+  assert.match(said, /2 formulas are written as text instead of pictures: 2 because pdftocairo could not draw them/);
+  assert.doesNotMatch(said, /this format has no pictures/, 'the toast carried md\'s facts');
+  docFactsBy = null;
+});
+
+test('Without pdftocairo a picture format says its formulas will be text and links Helper Programs (ADR-218)', async () => {
+  docFactsBy = { md: MD_FORMULAS };
+  svgTool = false;
+  $('heifRecheck').click();
+  await settle();
+  $('exportDocBtn').click();
+  await settle();
+  assert.equal($('saveAsHelper'), null, 'stimulus: md, which asks for no pictures, links a helper');
+  await choose(optionLabels().indexOf('Word (.docx)'));
+  assert.match($('saveAsNote').textContent, /8 formulas are written as text instead of pictures: 8 because Nib could not find pdftocairo/);
+  const link = $('saveAsHelper');
+  assert.ok(link, 'no Helper Programs link in the note');
+  assert.equal(link.getAttribute('href'), '#helper-pdftocairo');
+  link.click();
+  await settle();
+  assert.equal($('saveAsModal').hidden, true, 'the dialog stayed over the page the link opened');
+  assert.equal(doc.activeElement && doc.activeElement.id, 'helper-pdftocairo-name', 'the link did not land on pdftocairo\'s section');
+  svgTool = true;
+  $('heifRecheck').click();
+  await settle();
+  docFactsBy = null;
+});
+
+test('A long export says it is still working, and closing the dialog aborts its request', async () => {
+  await open('long.pdf'); // in front again: the last test's link left Settings showing
+  let release; formatGate = new Promise((r) => { release = r; });
+  $('exportDocBtn').click();
+  await settle();
+  await choose(optionLabels().indexOf('Web page (.html)'));
+  $('saveAsGo').click();
+  await settle();
+  assert.match($('saveAsStatus').textContent, /Preparing/, 'stimulus: the html read is not under way');
+  assert.doesNotMatch($('saveAsStatus').textContent, /Still working/, 'it said still working at once');
+  const sig = docSignals.html;
+  assert.ok(sig, 'the html request carried no AbortSignal');
+  await new Promise((r) => setTimeout(r, 3200));
+  assert.match($('saveAsStatus').textContent, /Still working/, 'no still-working line after the delay');
+  assert.equal(sig.aborted, false, 'aborted before the dialog closed');
+  $('saveAsCancel').click();
+  await settle();
+  assert.equal(sig.aborted, true, 'closing the dialog did not abort the export request');
+  release();
+  formatGate = null;
+  await settle();
+  assert.equal($('saveAsModal').hidden, true);
+});
+
+test('A finished export does not say it is still working while its dialog stays open (redproof B23)', async () => {
+  await open('one.pdf');
+  $('exportDocBtn').click();
+  await settle();
+  await choose(optionLabels().indexOf('Web page (.html)'));
+  existing = new Set([$('saveAsName').value]);
+  h.setConfirmAnswer(false); // the made file's name is taken and the user declines: the dialog stays open
+  const from = written.length;
+  await save();
+  await settle();
+  h.setConfirmAnswer(true);
+  existing = new Set();
+  assert.equal(written.length, from, 'stimulus: the declined write wrote');
+  assert.equal($('saveAsModal').hidden, false, 'stimulus: the dialog closed on a refused write');
+  await new Promise((r) => setTimeout(r, 3200));
+  assert.doesNotMatch($('saveAsStatus').textContent, /Still working/, 'an export that had finished was said to be still working');
+  await cancel();
+});
+
+test('A write refused after the make leaves the note saying what that format kept, and one formula is "it" (review W2, I5)', async () => {
+  await open('one.pdf');
+  docFactsBy = { md: MD_FORMULAS, epub: JSON.stringify({ v: 1, source: 'proposal', formulasPicture: 1, formulasToolFailed: 1, formulasDegraded: 1 }) };
+  $('exportDocBtn').click();
+  await settle();
+  await choose(optionLabels().indexOf('E-book (.epub)'));
+  assert.doesNotMatch($('saveAsNote').textContent, /formula/, 'stimulus: the note already names formulas before the epub read');
+  existing = new Set([$('saveAsName').value]);
+  h.setConfirmAnswer(false); // the name is taken and the user declines: the write is refused, the dialog stays
+  const from = written.length;
+  await save();
+  await settle();
+  h.setConfirmAnswer(true);
+  existing = new Set();
+  assert.equal(written.length, from, 'stimulus: the declined write wrote');
+  assert.equal($('saveAsModal').hidden, false, 'stimulus: the dialog closed on a refused write');
+  const note = $('saveAsNote').textContent;
+  assert.match(note, /1 formula is written as a picture, described by its text\./, 'the note was not redrawn from the epub read');
+  assert.match(note, /1 formula is written as text instead of a picture: 1 because pdftocairo could not draw it\./, 'one formula is not worded in the singular');
+  await cancel();
+  docFactsBy = null;
 });

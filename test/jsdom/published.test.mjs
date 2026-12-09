@@ -46,7 +46,7 @@ const read = (...p) => fs.readFileSync(path.join(REPO, ...p), 'utf8');
 
 // The packages that serialize to something outside their own process. Both are scanned
 // whole rather than file-by-file, so a shape added in a new file is in scope by default.
-const PACKAGES = ['internal/server', 'internal/instance'];
+const PACKAGES = ['internal/server', 'internal/instance', 'internal/exportdoc'];
 
 // ── The table ────────────────────────────────────────────────────────────────
 // One entry per published shape: where it is declared, and every file that must contain
@@ -90,9 +90,10 @@ const PUBLISHED = [
   // surface for a document that came back (P03.S02), parked below until it does.
   { type: 'revisionFacts', readers: ['web/app.js'] },
   { type: 'revisionRefusal', readers: ['web/app.js'] },
-  // P02.S04 (ADR-193): X-Nib-Export. `exportReport` words every field, and the page entries' `page` and `cause`'s page list.
-  { type: 'ExportFacts', readers: ['web/app.js'] },
-  { type: 'exportPage', readers: ['web/app.js'] },
+  // P02.S04 (ADR-193): X-Nib-Export, in `internal/exportdoc` since PLAN-pdf-maths P02.S03 (ADR-231). `exportReport`
+  // words every field, and the page entries' `page` and `cause`'s page list.
+  { type: 'Facts', readers: ['web/app.js'] },
+  { type: 'PageFlag', readers: ['web/app.js'] },
   // This machine's ceremony copy (P03.S03): `ceremonyCopyLines` words all three facts — ended, signed, extends — and
   // `CEREMONY_COPY_REFUSED` the 422's cause.
   { type: 'ceremonyCopyFacts', readers: ['web/app.js'] },

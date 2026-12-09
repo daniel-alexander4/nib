@@ -2198,7 +2198,7 @@ func describeProof(res *ots.VerifyResult) string {
 // single-output transforms, returning the input path or a non-zero exit code.
 func singleInput(fs *flag.FlagSet, out string) (string, int) {
 	if out == "" {
-		errf("missing -o/--out (the output PDF)")
+		errf("missing -o/--out (the output file)") // export writes no PDF (ADR-231)
 		return "", 1
 	}
 	if fs.NArg() != 1 {
@@ -2367,11 +2367,12 @@ func readInput(path string) ([]byte, error) {
 }
 
 // writeOutput writes data to out, or to stdout when out is "-". It refuses to
-// dump a PDF onto a terminal, where the raw bytes would be unreadable garbage.
+// dump a file onto a terminal, where the raw bytes would be unreadable garbage — a PDF,
+// or any format `nib export` writes, so the words name no format.
 func writeOutput(out string, data []byte) error {
 	if out == "-" {
 		if stdoutIsTerminal() {
-			return errors.New("refusing to write a PDF to the terminal; redirect with > or pass -o FILE")
+			return errors.New("refusing to write the output to the terminal; redirect with > or pass -o FILE")
 		}
 		_, err := os.Stdout.Write(data)
 		return err
@@ -2380,7 +2381,7 @@ func writeOutput(out string, data []byte) error {
 }
 
 // stdoutIsTerminal is the one test for "stdout is a terminal", which every command writing raw bytes to
-// stdout refuses (writeOutput's PDF, `nib images --out-dir -`'s stream).
+// stdout refuses (writeOutput's PDF or export, `nib images --out-dir -`'s stream).
 func stdoutIsTerminal() bool {
 	info, err := os.Stdout.Stat()
 	return err == nil && info.Mode()&os.ModeCharDevice != 0

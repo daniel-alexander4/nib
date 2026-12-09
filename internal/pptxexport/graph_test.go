@@ -30,7 +30,7 @@ func TestThePowerPointWriterReachesTheExportReaderAndNothingThatSignsOrServes(t 
 	}
 }
 
-// Nothing but the server route imports it, and no docwrite package does (they take the flowing model only, R8).
+// Nothing but the one export (`internal/exportdoc`, which the route and `nib export` share, ADR-231) imports it, and no docwrite package does (they take the flowing model only, R8).
 func TestOnlyTheExportRouteImportsThePowerPointWriter(t *testing.T) {
 	n := 0
 	raw, err := exec.Command("go", "list", "-f", "{{.ImportPath}}|{{join .Imports \" \"}}", "nib/...").Output()
@@ -41,12 +41,12 @@ func TestOnlyTheExportRouteImportsThePowerPointWriter(t *testing.T) {
 		pkg, imps, _ := strings.Cut(l, "|")
 		if slices.Contains(strings.Fields(imps), "nib/internal/pptxexport") {
 			n++
-			if pkg != "nib/internal/server" {
-				t.Errorf("%s imports pptxexport; only the server route may", pkg)
+			if pkg != "nib/internal/exportdoc" {
+				t.Errorf("%s imports pptxexport; only the one export (internal/exportdoc) may", pkg)
 			}
 		}
 	}
 	if n != 1 {
-		t.Errorf("importers = %d, want exactly 1 (the route): the census would pass an unrouted writer", n)
+		t.Errorf("importers = %d, want exactly 1 (internal/exportdoc): the census would pass an unrouted writer", n)
 	}
 }

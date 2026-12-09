@@ -35,12 +35,12 @@ func TestVersionJSONShapeIsLocked(t *testing.T) {
 	if got.Version != "9.8.7" || got.API != 1 {
 		t.Errorf("version %q api %d, want 9.8.7 and 1 (APIVersion is a number a program has pinned: raise it for an incompatible change only)", got.Version, got.API)
 	}
-	const want = "attachments author booklet contents decrypt discover encrypt export-xfdf fields fill flatten images import info merge normalize nup objects office optimize outline pagelabels pagenum pages pdfa register rendezvous rotate sanitize shrink sign split stamp tag text timestamp ua unregister verify version watch"
+	const want = "attachments author booklet contents decrypt discover encrypt export export-xfdf fields fill flatten images import info merge normalize nup objects office optimize outline pagelabels pagenum pages pdfa register rendezvous rotate sanitize shrink sign split stamp tag text timestamp ua unregister verify version watch"
 	if have := strings.Join(got.Commands, " "); have != want {
 		t.Errorf("commands = %q\n want     %q", have, want)
 	}
-	if have := strings.Join(got.Capabilities, " "); have != "images-stdout" {
-		t.Errorf("capabilities = %q, want %q (ADR-225: a capability is added, never renamed or removed without raising APIVersion)", have, "images-stdout")
+	if have := strings.Join(got.Capabilities, " "); have != "export-formula-pictures images-stdout" {
+		t.Errorf("capabilities = %q, want %q (ADR-225: a capability is added, never renamed or removed without raising APIVersion)", have, "export-formula-pictures images-stdout")
 	}
 	plain, _ := captureStdout(t, func() int { _, c := Run([]string{"version"}, "9.8.7"); return c })
 	if plain != "nib 9.8.7\n" {

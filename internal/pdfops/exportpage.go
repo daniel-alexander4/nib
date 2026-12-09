@@ -179,14 +179,15 @@ func ExportPages(pdf []byte, pages []int) ([]ExportPage, error) {
 }
 
 // ExportRead is ExportPages with the catalog's language: the document is validated once. ctx is observed between pages and
-// after each picture is decoded (/pending 941 #1), and its error is returned as it is.
+// after each picture is decoded (/pending 941 #1), and its error is returned as it is. A document pdfcpu will not open for
+// its encryption is `ErrEncrypted` (ADR-231).
 func ExportRead(ctx context.Context, pdf []byte, pages []int) (ExportDoc, error) {
 	if err := ctx.Err(); err != nil {
 		return ExportDoc{}, err
 	}
 	pc, err := pdfread.Validated(pdf, model.NewDefaultConfiguration())
 	if err != nil {
-		return ExportDoc{}, err
+		return ExportDoc{}, asEncrypted(err) // an encrypted document is said as one (D9's `encrypted`)
 	}
 	lang := ""
 	if cat, cerr := pc.Catalog(); cerr == nil && cat != nil {

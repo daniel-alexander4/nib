@@ -1034,7 +1034,7 @@ func Encrypt(pdf []byte, password string) ([]byte, error) {
 	conf.Cmd = model.ENCRYPT
 	out, err := protectRewrite(pdf, conf)
 	if err != nil {
-		if strings.Contains(err.Error(), "this file is encrypted") {
+		if alreadyProtected(err) { // encrypted.go
 			return nil, ErrAlreadyEncrypted
 		}
 		return nil, err

@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"nib/internal/docmodel"
+	"nib/internal/exportdoc"
 	"nib/internal/gate"
 	"os"
 	"os/exec"
@@ -61,7 +62,7 @@ func TestTheExportRouteWritesTheThreeFormatsAndReportsWhatItLeftOut(t *testing.T
 		if strings.Contains(string(body), "secret under the box") {
 			t.Errorf("%s carried text beneath an opaque box (D30):\n%s", format, body)
 		}
-		var f ExportFacts
+		var f exportdoc.Facts
 		if err := json.Unmarshal([]byte(h.Get("X-Nib-Export")), &f); err != nil {
 			t.Fatalf("%s: X-Nib-Export %q: %v", format, h.Get("X-Nib-Export"), err)
 		}
@@ -108,7 +109,7 @@ func TestTheExportRouteTitleIsTheNameGivenAndNothingElse(t *testing.T) {
 // TestExportFactsAreIntegersAndEnumsOnly holds W3 over the struct: a header value is a number, a bool, an enum word or
 // a page list — never a string a document could choose.
 func TestExportFactsAreIntegersAndEnumsOnly(t *testing.T) {
-	typ := reflect.TypeOf(ExportFacts{})
+	typ := reflect.TypeOf(exportdoc.Facts{})
 	for i := 0; i < typ.NumField(); i++ {
 		f := typ.Field(i)
 		switch f.Type.Kind() {
@@ -118,14 +119,14 @@ func TestExportFactsAreIntegersAndEnumsOnly(t *testing.T) {
 				t.Errorf("ExportFacts.%s is a free string: only Source is an enum", f.Name)
 			}
 		case reflect.Slice:
-			if f.Type.Elem().Kind() != reflect.Int && f.Type.Elem() != reflect.TypeOf(exportPage{}) {
+			if f.Type.Elem().Kind() != reflect.Int && f.Type.Elem() != reflect.TypeOf(exportdoc.PageFlag{}) {
 				t.Errorf("ExportFacts.%s is a list of %s", f.Name, f.Type.Elem())
 			}
 		default:
 			t.Errorf("ExportFacts.%s has kind %s", f.Name, f.Type.Kind())
 		}
 	}
-	if p := reflect.TypeOf(exportPage{}); p.Field(1).Type.Kind() != reflect.String {
+	if p := reflect.TypeOf(exportdoc.PageFlag{}); p.Field(1).Type.Kind() != reflect.String {
 		t.Fatal("exportPage.Cause moved; this test reads it")
 	}
 }
@@ -165,19 +166,19 @@ func TestTheExportRouteWritesWordAndOpenDocumentPackages(t *testing.T) {
 }
 
 func TestTheExportFactsCarryTheTablesWrittenAsText(t *testing.T) {
-	if f := factsOf(docmodel.Report{TablesAsText: 2}, false, 0); f.TablesAsText != 2 {
+	if f := exportdoc.FactsOf(docmodel.Report{TablesAsText: 2}, false, 0); f.TablesAsText != 2 {
 		t.Errorf("TablesAsText = %d, want 2", f.TablesAsText)
 	}
 }
 
 func TestTheExportFactsCarryTheTextDirectionControlsRemoved(t *testing.T) {
-	if f := factsOf(docmodel.Report{BidiControls: 3}, false, 0); f.BidiControls != 3 {
+	if f := exportdoc.FactsOf(docmodel.Report{BidiControls: 3}, false, 0); f.BidiControls != 3 {
 		t.Errorf("BidiControls = %d, want 3", f.BidiControls)
 	}
 }
 
 func TestTheExportFactsCarryTheArtifactTextLeftOut(t *testing.T) {
-	if f := factsOf(docmodel.Report{ArtifactText: 4}, false, 0); f.ArtifactText != 4 {
+	if f := exportdoc.FactsOf(docmodel.Report{ArtifactText: 4}, false, 0); f.ArtifactText != 4 {
 		t.Errorf("ArtifactText = %d, want 4", f.ArtifactText)
 	}
 }
@@ -248,7 +249,7 @@ func TestTheExportRouteWritesPowerPointAndHoldsTheCoveredTextRule(t *testing.T) 
 	if !strings.Contains(slide, "visible heading") || strings.Contains(slide, "secret under the box") {
 		t.Errorf("the covered text rule does not hold on the slide:\n%s", slide)
 	}
-	var f ExportFacts
+	var f exportdoc.Facts
 	if err := json.Unmarshal([]byte(h.Get("X-Nib-Export")), &f); err != nil {
 		t.Fatal(err)
 	}
@@ -369,5 +370,37 @@ func TestTheSVGRouteNamesAMissingTool(t *testing.T) {
 	_ = json.Unmarshal(body, &e)
 	if code != 503 || e["cause"] != "missing-tool" || !strings.Contains(e["error"], "pdftocairo") {
 		t.Errorf("no tool = %d %s, want 503 cause missing-tool naming pdftocairo", code, body)
+	}
+}
+
+// TestTheEmptyRefusalNamesUnreadGlyphs — D9: when nothing can be written because the document's characters cannot be read
+// as text, the route's refusal says so (`unread-glyphs`) rather than the bare `empty` a blank page gets.
+func TestTheEmptyRefusalNamesUnreadGlyphs(t *testing.T) {
+	ts, _ := startServerWith(t)
+	c, csrf := authedClient(t, ts)
+	pdf := exportFixture(t, "right-to-left")
+	key := []byte("/ToUnicode 8 0 R")
+	if !bytes.Contains(pdf, key) {
+		t.Fatal("setup: no /ToUnicode to blank")
+	}
+	readable := uploadPDF(t, ts.URL, c, csrf, "rtl.pdf", pdf)
+	if code, _, _ := exportDocument(t, ts.URL, c, csrf, readable.ID, "format=md"); code != 200 {
+		t.Fatalf("stimulus: the readable fixture = %d", code)
+	}
+	unread := uploadPDF(t, ts.URL, c, csrf, "unread.pdf", bytes.Replace(pdf, key, bytes.Repeat([]byte(" "), len(key)), 1))
+	blank := uploadPDF(t, ts.URL, c, csrf, "blank.pdf", mustBlankPDF(t))
+	// Every flowing writer writes nothing for a model with no blocks; html stands for the ones whose package has a frame.
+	for _, format := range []string{"md", "html", "docx", "pptx"} {
+		code, body, _ := exportDocument(t, ts.URL, c, csrf, unread.ID, "format="+format)
+		var e map[string]string
+		_ = json.Unmarshal(body, &e)
+		if code != 422 || e["cause"] != "unread-glyphs" {
+			t.Errorf("%s: unreadable glyphs = %d %s, want 422 cause unread-glyphs", format, code, body)
+		}
+		code, body, _ = exportDocument(t, ts.URL, c, csrf, blank.ID, "format="+format)
+		_ = json.Unmarshal(body, &e)
+		if code != 422 || e["cause"] != "empty" {
+			t.Errorf("%s: a blank page = %d %s, want 422 cause empty", format, code, body)
+		}
 	}
 }

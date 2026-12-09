@@ -9542,6 +9542,9 @@ async function browseDir(path, t = saveAsDirEls(), onFile = null, start = false)
 // `onSaved` is what a write of THIS document's own PDF does once it lands (/pending 940): Save As on a view
 // whose file was converted clears its "converted, PDF not saved" mark. Nothing else passes one — an export to
 // another format, or a copy of some other file, does not save the PDF.
+// saveAsAbort is the running maker's abort, or null (closeSaveAs aborts it).
+let saveAsAbort = null;
+
 function openSaveAs(blob, defaultName, title, formats, onSaved) {
   // One dialog, one set of bytes. `saveAsBlob` is a single module global, so a second
   // export finishing while this dialog is open used to replace both the bytes and the
@@ -9596,6 +9599,17 @@ function saveAsSelected() {
 function showFormatNote() {
   const f = saveAsSelected();
   els.saveAsNote.textContent = (f && f.note) || '';
+  // A note whose facts point at a helper program links its section of Settings → Helper Programs (ADR-218): the
+  // dialog is closed first, so the page is not left behind a modal.
+  if (f && f.note && f.helper) {
+    const key = f.helper;
+    const go = document.createElement('a');
+    go.id = 'saveAsHelper';
+    go.href = '#helper-' + key;
+    go.textContent = 'Open Helper Programs';
+    go.onclick = (e) => { e.preventDefault(); closeSaveAs(); goHelper(key); };
+    els.saveAsNote.append(' ', go);
+  }
   els.saveAsNote.hidden = !(f && f.note);
   if (f && f.note) els.saveAsFormat.setAttribute('aria-describedby', 'saveAsNote');
   else els.saveAsFormat.removeAttribute('aria-describedby');
@@ -9646,7 +9660,10 @@ async function saveAsBytes() {
   els.saveAsGo.disabled = true;
   els.saveAsFormat.disabled = true;
   els.saveAsStatus.textContent = 'Preparing…';
-  const press = { still: () => seq === saveAsSeq, page: (n, of) => { if (seq === saveAsSeq) saveAsPage(n, of); } };
+  // The press's own abort (D6's "closing cancels it"): closeSaveAs aborts it, so a maker that fetches passes `signal`
+  // and the request it is waiting on goes away with the dialog — not only its answer, which `still()` already drops.
+  saveAsAbort = new AbortController();
+  const press = { still: () => seq === saveAsSeq, page: (n, of) => { if (seq === saveAsSeq) saveAsPage(n, of); }, signal: saveAsAbort.signal };
   let made = null, failed = '';
   try {
     made = await f.make(press);
@@ -9656,6 +9673,7 @@ async function saveAsBytes() {
   // The dialog was cancelled (or cancelled and opened again for something else) while the maker
   // ran: these bytes belong to a save nobody is waiting for.
   if (seq !== saveAsSeq) return null;
+  saveAsAbort = null;
   saveAsBusy = false;
   els.saveAsGo.disabled = false;
   els.saveAsFormat.disabled = false;
@@ -9665,6 +9683,9 @@ async function saveAsBytes() {
   }
   els.saveAsStatus.textContent = '';
   f.blob = made; // kept, so a retry after a refused write does not render again
+  // A maker may have learned what its format kept (Document as…: that format's own facts, PLAN-pdf-maths D9): the note
+  // is redrawn from it, so a write that is then refused leaves the dialog saying the truth, not the forecast.
+  if (saveAsSelected() === f) showFormatNote();
   return made;
 }
 
@@ -9686,6 +9707,7 @@ function saveAsPage(n, of) {
 
 function closeSaveAs() {
   saveAsSeq++;
+  if (saveAsAbort) { saveAsAbort.abort(); saveAsAbort = null; }
   saveAsBusy = false;
   els.saveAsModal.hidden = true;
   saveAsBlob = null;
@@ -9724,6 +9746,7 @@ els.saveAsGo.onclick = async () => {
   const filled = await collectFilledValues(filledOwner); // before anything can reload the view (/pending 917)
   const bytes = await saveAsBytes();
   if (!bytes) return;
+  const said = (saveAsSelected() || {}).saved || ''; // what the written format's own read said of its formulas
   const form = new FormData();
   // Folder and name go over separately: the server joins them, because only it
   // knows the separator, and joining there is what keeps a typed "../" from
@@ -9749,7 +9772,7 @@ els.saveAsGo.onclick = async () => {
   const meta = await res.json();
   closeSaveAs();
   if (onSaved) onSaved();
-  toast('Saved to ' + meta.path);
+  toast('Saved to ' + meta.path + (said ? '. ' + said : ''), said ? 8000 : undefined);
   offerToKeepFilled(filled);
 };
 
@@ -10881,8 +10904,10 @@ const EXPORT_KEEPS = {
 };
 
 // exportReport is what the export did not carry, in words (D28): one function over `X-Nib-Export`'s counts. Every key
-// the server sends is read here (W11) and an absent or zero one says nothing.
-function exportReport(f) {
+// the server sends is read here (W11) and an absent or zero one says nothing — `TestTheWindowWordsEveryKey`
+// (internal/exportdoc) fails a key this function never names. `only === 'formulas'` keeps the formula sentences alone,
+// which is what the toast after a Save says from that format's own answer.
+function exportReport(f, only) {
   const n = (v) => (typeof v === 'number' ? v : 0);
   const s = [];
   // A version this window does not know is said, never read as 'nothing was left out' (Y3).
@@ -10899,6 +10924,30 @@ function exportReport(f) {
   if (n(f.unreadGlyphs)) s.push(plural(n(f.unreadGlyphs), 'character', 'characters') + ' could not be read as text.');
   if (n(f.tablesAsText)) s.push(plural(n(f.tablesAsText), 'table', 'tables') + ' too large to keep as a table ' + (n(f.tablesAsText) === 1 ? 'is' : 'are') + ' written as lines of text, one line per row.');
   if (n(f.bidiControls)) s.push(plural(n(f.bidiControls), 'text-direction control', 'text-direction controls') + ' ' + (n(f.bidiControls) === 1 ? 'was' : 'were') + ' removed from the text.');
+  // The formulas, by D6's outcome and cause (PLAN-pdf-maths D9, ADR-231): one sentence per outcome, and the causes a
+  // formula fell to its text for named in one sentence after `formulasDegraded`, the sum of them.
+  // Every word that counts follows its own count: one formula is "it" and "a picture", several "them" and "pictures".
+  const formulas = (k, rest) => plural(k, 'formula', 'formulas') + ' ' + (k === 1 ? 'is' : 'are') + ' ' + rest;
+  const one = (k, a, b) => (k === 1 ? a : b);
+  if (n(f.formulasMathml)) s.push(formulas(n(f.formulasMathml), 'written as MathML.'));
+  if (n(f.formulasPicture)) s.push(formulas(n(f.formulasPicture), one(n(f.formulasPicture), 'written as a picture, described by its text.', 'written as pictures, each described by its text.')));
+  if (n(f.formulasNotAsked)) s.push(formulas(n(f.formulasNotAsked), 'written as text: this format has no pictures.'));
+  const why = [
+    [n(f.formulasNoTool), (it) => 'Nib could not find pdftocairo (Poppler) to draw ' + it + ' — see Settings, Helper Programs'],
+    [n(f.formulasToolFailed), (it) => 'pdftocairo could not draw ' + it],
+    [n(f.formulasToolStopped), (it) => 'pdftocairo stopped before drawing ' + it],
+    [n(f.formulasOverMemory), (it) => 'drawing ' + it + ' needed more memory than Nib allows'],
+    [n(f.formulasOverBudget), (it) => 'drawing ' + it + ' took longer than Nib allows'],
+    [n(f.formulasTooLarge), (it) => (it === 'it' ? 'its picture was' : 'their pictures were') + ' too large'],
+    [n(f.formulasOverPixels), (it) => (it === 'it' ? 'its picture had' : 'their pictures had') + ' too many pixels'],
+    [n(f.formulasOverExportBudget), () => 'the export had already drawn as many pictures as it allows'],
+    [n(f.formulasNoRegion), (it) => 'Nib could not find where ' + it + (it === 'it' ? ' is' : ' are') + ' drawn on the page'],
+    [n(f.formulasUnconsumedGlyph) + n(f.formulasAmbiguous) + n(f.formulasUnsupportedConstruct) + n(f.formulasOverBound), (it) => 'Nib could not read how ' + it + (it === 'it' ? ' is' : ' are') + ' laid out'],
+    [n(f.formulasUnknown), () => 'of a reason this version of Nib does not know'],
+  ].filter(([k]) => k > 0).map(([k, w]) => k + ' because ' + w(one(k, 'it', 'them')));
+  const lost = n(f.formulasDegraded);
+  if (lost) s.push(formulas(lost, 'written as text instead of ' + one(lost, 'a picture', 'pictures') + (why.length ? ': ' + why.join('; ') : '') + '.'));
+  if (only === 'formulas') return s.filter((x) => /formula/.test(x)).join(' ');
   const scanned = Array.isArray(f.scannedPages) ? f.scannedPages : [];
   if (scanned.length) s.push('Page' + (scanned.length > 1 ? 's ' : ' ') + pages(scanned) + (scanned.length > 1 ? ' are' : ' is') + ' a scan, exported as a picture.');
   const flagged = (Array.isArray(f.flaggedPages) ? f.flaggedPages : []).map((p) => p.page);
@@ -10906,6 +10955,16 @@ function exportReport(f) {
   if (f.truncated) s.push('The lists above are cut short.');
   return s.join(' ');
 }
+
+// exportHelperFor names the Helper Programs section a format's facts point at (ADR-218), or '': pdftocairo when a formula
+// was written as text because it was not found (PLAN-pdf-maths D6's "the user is told").
+function exportHelperFor(f) {
+  return f && typeof f.formulasNoTool === 'number' && f.formulasNoTool > 0 ? 'pdftocairo' : '';
+}
+
+// EXPORT_STILL_MS is how long a document export runs before the dialog says it is still working (D6's "the user is
+// told"): long enough that a short export says nothing, short enough that a long one is not mistaken for a hang.
+const EXPORT_STILL_MS = 3000;
 
 // Document as… (D23, D28, ADR-193). One button; the format is the Save dialog's Format line. The document is read by
 // the server in ONE pass, at the press, for the default format — a document with nothing to export is refused in the
@@ -10930,35 +10989,68 @@ els.exportDocBtn.onclick = async () => {
   // The first read names no revision and answers with the one it was made on; the Save request for another format
   // names that one back (`baseRev`, ADR-146), so a document that moved between the press and Save is refused, not
   // exported as a different document from the facts the dialog shows (/pending 941 #5).
-  const fetchAs = (format, baseRev) => apiFetch('/api/export/document?' + ['format=' + format, 'title=' + encodeURIComponent(exportName),
-    'redactionsPending=' + marks].concat(baseRev == null ? [] : ['baseRev=' + baseRev]).join('&'), { method: 'POST', docId: opDoc && opDoc.id });
+  const fetchAs = (format, baseRev, signal) => apiFetch('/api/export/document?' + ['format=' + format, 'title=' + encodeURIComponent(exportName),
+    'redactionsPending=' + marks].concat(baseRev == null ? [] : ['baseRev=' + baseRev]).join('&'), { method: 'POST', docId: opDoc && opDoc.id, signal });
   const first = await fetchAs('md');
   if (!stillHere()) return;
   if (!first.ok) { toast(await errText(first, 'Could not export the document')); return; }
   const readAt = first.headers.get('X-Nib-Doc-Rev');
-  let facts = {};
-  try { facts = JSON.parse(first.headers.get('X-Nib-Export') || '{}'); } catch { facts = {}; }
-  const report = exportReport(facts);
+  const factsOf = (r) => { try { return JSON.parse(r.headers.get('X-Nib-Export') || '{}'); } catch { return {}; } };
+  const mdFacts = factsOf(first);
   const firstBlob = await first.blob();
   if (!stillHere()) return;
-  const one = (format, label, ext) => ({
-    label, name: exportName + ext, ext,
-    note: EXPORT_KEEPS[format] + ' Anything you have placed, typed or drawn and not saved is not in it.' + (report ? ' ' + report : ''),
-    make: async () => {
-      if (format === 'md') return firstBlob;
-      const r = await fetchAs(format, readAt);
-      if (!r.ok) throw new Error(await errText(r, 'Could not export the document'));
-      return r.blob();
-    },
-  });
+  // Each format says what ITS OWN read reports (PLAN-pdf-maths D7, D9): md and txt ask for no pictures, so md's facts
+  // are theirs; a format that carries pictures has not been read yet, so until it is its note says the rest of md's
+  // facts and, when this machine has no pdftocairo, that the formulas md found will be written as text — every
+  // formula is then `no-tool` (the crop door's answer with no tool), and the note links Helper Programs. Once made,
+  // the note is that format's own answer, and so is the toast after Save.
+  const foreseen = (pictures) => {
+    if (!pictures) return mdFacts;
+    const f = Object.fromEntries(Object.entries(mdFacts).filter(([k]) => !k.startsWith('formulas')));
+    const k = typeof mdFacts.formulasNotAsked === 'number' ? mdFacts.formulasNotAsked : 0;
+    if (k && !svgExportAvailable) { f.formulasNoTool = k; f.formulasDegraded = k; }
+    return f;
+  };
+  const noteOf = (format, f) => {
+    const report = exportReport(f);
+    return EXPORT_KEEPS[format] + ' Anything you have placed, typed or drawn and not saved is not in it.' + (report ? ' ' + report : '');
+  };
+  // `pictures` is the format table's (`exportdoc.Formats`' Pictures; `TestTheWindowKnowsWhichFormatsCarryPictures`).
+  const one = (format, label, ext, pictures) => {
+    const entry = {
+      label, name: exportName + ext, ext,
+      note: noteOf(format, foreseen(pictures)),
+      helper: exportHelperFor(foreseen(pictures)),
+      make: async (press) => {
+        if (format === 'md') return firstBlob;
+        // A long export says so once, after a moment, in the dialog's polite status line; closing the dialog aborts
+        // the request (`press.signal`), and the server stops reading when its request goes.
+        const still = setTimeout(() => {
+          if (press && press.still()) els.saveAsStatus.textContent = 'Still working — a long document takes a while. Closing this dialog stops the export.';
+        }, EXPORT_STILL_MS);
+        try {
+          const r = await fetchAs(format, readAt, press && press.signal);
+          if (!r.ok) throw new Error(await errText(r, 'Could not export the document'));
+          const own = factsOf(r);
+          entry.note = noteOf(format, own);
+          entry.helper = exportHelperFor(own);
+          entry.saved = exportReport(own, 'formulas');
+          return r.blob();
+        } finally {
+          clearTimeout(still);
+        }
+      },
+    };
+    return entry;
+  };
   openSaveAs(null, exportName + '.md', 'Export the document as…', [
-    one('md', 'Markdown (.md)', '.md'), // ADR-194 writes
-    one('html', 'Web page (.html)', '.html'),
-    one('txt', 'Plain text (.txt)', '.txt'), // ADR-194 writes
-    one('docx', 'Word (.docx)', '.docx'), // ADR-194 writes
-    one('odt', 'OpenDocument text (.odt)', '.odt'), // ADR-194 writes
-    one('epub', 'E-book (.epub)', '.epub'), // ADR-194 writes
-    one('pptx', 'PowerPoint (.pptx)', '.pptx'), // ADR-194 writes
+    one('md', 'Markdown (.md)', '.md', false), // ADR-194 writes
+    one('html', 'Web page (.html)', '.html', true),
+    one('txt', 'Plain text (.txt)', '.txt', false), // ADR-194 writes
+    one('docx', 'Word (.docx)', '.docx', true), // ADR-194 writes
+    one('odt', 'OpenDocument text (.odt)', '.odt', true), // ADR-194 writes
+    one('epub', 'E-book (.epub)', '.epub', true), // ADR-194 writes
+    one('pptx', 'PowerPoint (.pptx)', '.pptx', true), // ADR-194 writes
   ]);
 };
 

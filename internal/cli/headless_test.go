@@ -138,6 +138,10 @@ func TestNoVerbWritesThePdfcpuConfiguration(t *testing.T) {
 	if err := os.WriteFile(md, []byte("# Title\n\nSome text.\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	tex, err := filepath.Abs("../pdfops/testdata/tex/unicode.pdf")
+	if err != nil {
+		t.Fatal(err)
+	}
 	cases := map[string][]string{
 		"fill":        {"fill", in, "--data", data, "-o", filepath.Join(work, "f.pdf")},
 		"fields":      {"fields", in, "--json"},
@@ -149,10 +153,18 @@ func TestNoVerbWritesThePdfcpuConfiguration(t *testing.T) {
 		"stamp":       {"stamp", in, "--text", "X", "-o", filepath.Join(work, "st.pdf")},
 		"pagenum":     {"pagenum", in, "-o", filepath.Join(work, "pn.pdf")},
 		"office-md":   {"office", md, "-o", filepath.Join(work, "md.pdf")},
+		// ADR-231: export reads and writes another format, so it is stateless; the second case has formulas, and the
+		// crop door's scratch directory (when pdftocairo is on the child's PATH) must be gone when it ends.
+		"export":          {"export", in, "--format", "epub", "-o", filepath.Join(work, "x.epub")},
+		"export-formulas": {"export", tex, "--format", "epub", "-o", filepath.Join(work, "t.epub")},
 	}
 	for name, args := range cases {
 		t.Run(name, func(t *testing.T) {
-			dirs, code, _, stderr := childRun(t, nil, args...)
+			var env []string
+			if name == "export-formulas" {
+				env = []string{"PATH=" + os.Getenv("PATH")} // the crop door's tool, so its directory is made
+			}
+			dirs, code, _, stderr := childRun(t, env, args...)
 			if code != 0 {
 				t.Fatalf("%s exited %d: %s", name, code, stderr)
 			}

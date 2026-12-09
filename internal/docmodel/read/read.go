@@ -95,25 +95,7 @@ func Read(ctx context.Context, pdf []byte, opts Options) (docmodel.Document, err
 		if len(blocks) == 0 {
 			flag(docmodel.FlagEmpty)
 		}
-		v := ep.Visibility
-		rep.CoveredText += v.Covered
-		rep.MaybeCovered += v.MaybeCovered
-		rep.HiddenText += v.HiddenText
-		rep.HiddenLayer += v.HiddenLayer
-		rep.OffPage += v.OffPage
-		rep.CoverUntested += v.CoverUntested
-		rep.UnreadGlyphs += v.UnreadGlyphs
-		rep.ArtifactText += v.ArtifactText
-		rep.UnstyledLines += ep.UnstyledLines
-		if ep.NoText {
-			rep.NoTextPages++
-		}
-		for k, n := range ep.SkippedImages {
-			rep.SkippedImages[k] += n
-		}
-		for k, n := range ep.DroppedLinks {
-			rep.DroppedLinks[k] += n
-		}
+		CountPage(rep, ep)
 		blocks = boundTables(blocks, rep)
 		for i := range blocks {
 			blocks[i].Page = ep.Page
@@ -146,6 +128,39 @@ func Read(ctx context.Context, pdf []byte, opts Options) (docmodel.Document, err
 	doc.Meta.Dir = majorityDir(doc.Blocks)
 	rep.BidiControls = docmodel.BidiControlsIn(doc)
 	return doc, nil
+}
+
+// CountPage adds one page's own counts to the report: what the visibility rule left out, the lines left unstyled, a
+// page that draws no glyph, the pictures skipped, the links dropped, and the page itself. It is the ONE page → Report
+// helper (PLAN-pdf-maths D7's one-count pin): `Read` and the presentation's `exportdoc.Slides` both call it, and
+// `TestEveryReportFieldIsCountedOrNamed` fails a Report field neither of them writes nor names.
+func CountPage(rep *docmodel.Report, ep pdfops.ExportPage) {
+	if rep.SkippedImages == nil {
+		rep.SkippedImages = map[string]int{}
+	}
+	if rep.DroppedLinks == nil {
+		rep.DroppedLinks = map[string]int{}
+	}
+	v := ep.Visibility
+	rep.CoveredText += v.Covered
+	rep.MaybeCovered += v.MaybeCovered
+	rep.HiddenText += v.HiddenText
+	rep.HiddenLayer += v.HiddenLayer
+	rep.OffPage += v.OffPage
+	rep.CoverUntested += v.CoverUntested
+	rep.UnreadGlyphs += v.UnreadGlyphs
+	rep.ArtifactText += v.ArtifactText
+	rep.UnstyledLines += ep.UnstyledLines
+	if ep.NoText {
+		rep.NoTextPages++
+	}
+	for k, n := range ep.SkippedImages {
+		rep.SkippedImages[k] += n
+	}
+	for k, n := range ep.DroppedLinks { // the reader's own count, which includes links on no span
+		rep.DroppedLinks[k] += n
+	}
+	rep.Pages++
 }
 
 // proposalBlocks turns a page's proposed blocks into model blocks.

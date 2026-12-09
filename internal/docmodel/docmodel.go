@@ -143,6 +143,13 @@ func (f FormulaOutcomes) Total() int {
 		f.OverBound + f.Unknown + f.NoRegion
 }
 
+// Degraded is every formula written as its text for a cause other than not-asked: a format that carries pictures asked
+// for one and did not get it. md and txt ask for none, so their text is the format and not a loss (PLAN-pdf-maths D9's
+// `degraded`, ADR-231).
+func (f FormulaOutcomes) Degraded() int {
+	return f.Total() - f.MathML - f.Picture - f.NotAsked
+}
+
 // Cell is one table cell: its paragraphs, each a run of spans. ColSpan and RowSpan are at least 1.
 type Cell struct {
 	Paragraphs [][]Span
@@ -259,8 +266,10 @@ type Report struct {
 	TablesAsText int
 	// BidiControls counts the text-direction embedding, override and isolate controls Clean removes from the text (/pending 947).
 	BidiControls int
-	// Formulas counts the formulas written, by D6's outcome and cause (P02.S02b; the header carries them from P02.S03).
+	// Formulas counts the formulas written, by D6's outcome and cause (P02.S02b; the facts carry them from P02.S03).
 	Formulas FormulaOutcomes
+	// Pages counts the pages read (`read.CountPage`), so "every page draws no glyph" is a comparison with NoTextPages.
+	Pages int
 }
 
 // Document is the model.

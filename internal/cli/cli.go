@@ -10,8 +10,9 @@
 //   - timestamp writes a FILE.ots proof beside each input; verify prints a
 //     report — neither uses -o;
 //   - errors go to stderr; the exit status is 0 on success, 1 on a usage or I/O
-//     error, and 2 when a verification fails (`verify`, and `ua` for a clause that fails
-//     or could not be checked). Two commands differ, each on purpose: `discover`
+//     error, 2 when a verification fails (`verify`, and `ua` for a clause that fails
+//     or could not be checked), and 3 when `export` refuses the document (a cause token on
+//     stderr: encrypted, no-text, unread-glyphs, empty; degraded with --strict). Two commands differ, each on purpose: `discover`
 //     and `rendezvous` exit 2 for a usage error, because 1 is their verdict about
 //     the machine; and `timestamp --verify` exits 2 for a proof that is only
 //     pending.
@@ -104,7 +105,8 @@ const APIVersion = 1
 // `nib version --json`. One is listed only where this binary has it; each is named in
 // docs/cli-machine-readable.md (`TestEveryCapabilityIsDocumented`). A new one is an addition: APIVersion stays.
 var capabilities = []string{
-	"images-stdout", // `nib images IN --out-dir -` writes the pictures to stdout as one framed stream
+	"images-stdout",           // `nib images IN --out-dir -` writes the pictures to stdout as one framed stream
+	"export-formula-pictures", // `nib export` writes a formula as a picture in docx, odt, pptx, html and epub (PLAN-pdf-maths P02, ADR-231)
 }
 
 // printVersion answers `nib version`: "nib 2.18.0", or with --json {"version","api","commands","capabilities"}.
@@ -158,6 +160,9 @@ func headless() bool { return os.Getenv("NIB_HEADLESS") == "1" }
 var statelessVerbs = map[string]bool{
 	"fields": true, "text": true, "info": true, "export-xfdf": true, "merge": true, "split": true,
 	"flatten": true, "images": true,
+	// export draws no text with a pdfcpu font: it reads the document and writes another format. Only a document with
+	// formulas, in a format that carries pictures, makes a scratch directory (the crop door's, `internal/tempdir`).
+	"export": true,
 	// fill and author draw only what Helvetica draws unless their data has non-ASCII text, and upgrade themselves
 	// to a private configuration then (needsWideFont); ASCII data touches no disk at all.
 	"fill": true, "author": true,
@@ -288,6 +293,7 @@ var commands = map[string]func([]string) int{
 	"attachments": cmdAttachments,
 	"outline":     cmdOutline,
 	"images":      cmdImages,
+	"export":      cmdExport,
 	"objects":     cmdObjects,
 	"register":    cmdRegister,
 	"unregister":  cmdUnregister,
@@ -342,6 +348,8 @@ These subcommands run headlessly, without a browser:
   nib text IN [--json]            list the text each page prints, with its place (a whole document, read once)
   nib attachments IN [--json]     list embedded files (--extract ID|NAME / --add FILE)
   nib images IN --out-dir DIR     write the document's embedded pictures to DIR (--json: list them)
+  nib export --format F IN -o OUT write the document as md, html, txt, docx, odt, epub or pptx
+                                  (--json: what it did not carry; exit 3 on a refusal, --strict: also on degraded)
   nib objects IN --page N [--json]  list the pictures a page draws, each with the number and digest an edit names
   nib objects remove IN --page N --picture K --digest D -o OUT   remove one picture from the page (or -w IN)
   nib objects move IN --page N --picture K --digest D --box L,T,R,B -o OUT   move or resize one picture (or -w IN)
@@ -359,7 +367,7 @@ is then "unknown command" (exit 1) and the desktop app is never started.
 Commands that produce a PDF require -o/--out FILE. For optimize, shrink, contents, merge, sanitize,
 sign, rotate, pages, encrypt, decrypt, booklet, nup, normalize, pagenum, stamp, pagelabels, fill (JSON/XFDF), and export-xfdf, "-" reads a PDF from stdin or (as
 -o -) writes it to stdout, so they compose in a pipeline. Exit status is non-zero
-on failure (verify: 2 when a signature is invalid or absent).
+on failure (verify: 2 when a signature is invalid or absent; export: 3 when it refuses the document).
 
 sign reads the .p12 passphrase from --password-file FILE, the NIB_P12_PASSWORD
 environment variable, or a no-echo terminal prompt — never from the command
