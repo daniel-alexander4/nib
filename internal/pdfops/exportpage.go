@@ -393,7 +393,7 @@ func exportParagraph(sp displaySpace, links PageLinkSet, lines []textLine, runni
 		cut := lineSpans(sp, links, ln)
 		if cut == nil {
 			*unstyled++
-			cut = []ExportSpan{{Text: ln.text}}
+			cut = unstyledLine(sp, ln)
 		}
 		for _, s := range cut {
 			add(s)
@@ -418,6 +418,31 @@ func exportParagraph(sp displaySpace, links PageLinkSet, lines []textLine, runni
 	return p
 }
 
+// unstyledLine is a line whose runs' starts do not reproduce its text: one plain span — unless it holds a formula, which
+// is then cut run by run, its text joined by single spaces, so the formula the read counted keeps its span and is
+// written (P05 phase-close review: the plain span dropped it, counted and never sent to the crop door).
+func unstyledLine(sp displaySpace, ln textLine) []ExportSpan {
+	maths := false
+	for _, r := range ln.runs {
+		maths = maths || r.math > 0
+	}
+	if !maths {
+		return []ExportSpan{{Text: ln.text}}
+	}
+	var out []ExportSpan
+	for i, r := range ln.runs {
+		if i > 0 {
+			out = append(out, ExportSpan{Text: " "})
+		}
+		s := ExportSpan{Text: r.text}
+		if r.math > 0 {
+			s.Math = r.exportMath(sp)
+		}
+		out = append(out, s)
+	}
+	return out
+}
+
 // lineSpans cuts ln at its runs' recorded starts, or nil when they do not reproduce its text.
 func lineSpans(sp displaySpace, links PageLinkSet, ln textLine) []ExportSpan {
 	if len(ln.starts) != len(ln.runs) || len(ln.runs) == 0 {
@@ -436,12 +461,7 @@ func lineSpans(sp displaySpace, links PageLinkSet, ln textLine) []ExportSpan {
 		if r.math > 0 {
 			// The space the line joined after the formula is in its cut (`joinRuns` writes it before the next run's start);
 			// it is the text's, not the formula's.
-			s.Math = &ExportMath{Rect: sp.rect(r.mathBox), Display: r.display, Tree: r.mathTree, Parse: r.mathParse,
-				ParseTime: r.mathParseTime, ParseGlyphs: r.mathParseGlyphs, Vector: r.vector}
-			s.Math.Baseline = s.Math.Rect[3]
-			if sp.rot == 0 {
-				_, s.Math.Baseline = sp.point(r.mathBox[0], r.y)
-			}
+			s.Math = r.exportMath(sp)
 			if t := strings.TrimRight(s.Text, " "); t != s.Text {
 				out = append(out, ExportSpan{Text: t, Math: s.Math}, ExportSpan{Text: s.Text[len(t):]})
 				continue

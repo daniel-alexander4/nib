@@ -2,6 +2,7 @@ package pdfops
 
 import (
 	"context"
+	"math"
 	"strconv"
 	"strings"
 	"testing"
@@ -101,6 +102,14 @@ func TestMathsDrawnAsShapesInALineIsOnePicture(t *testing.T) {
 	if got, n := vectorSpans(t, edge); len(got) != 1 || n != 1 {
 		t.Errorf("the control, fills on the page by the same line: spans %q, VectorMaths %d; want one", got, n)
 	}
+	// Fills a clip leaves out of sight are not read (P05 phase-close review); the same fills under a clip that shows them
+	// are (the control).
+	if got, n := vectorSpans(t, prose+" q 0 0 50 50 re W n"+three(62, 700, 7, "f")+" Q"); len(got) != 0 || n != 0 {
+		t.Errorf("fills clipped away: spans %q, VectorMaths %d; want none", got, n)
+	}
+	if got, n := vectorSpans(t, prose+" q 0 600 612 192 re W n"+three(62, 700, 7, "f")+" Q"); len(got) != 1 || n != 1 {
+		t.Errorf("the control, fills inside their clip: spans %q, VectorMaths %d; want one", got, n)
+	}
 	// A graph's point beside its tick label: the axis drawn through it makes it the figure's, and the same point with
 	// the axis beside it instead is read (the control).
 	dot := three(62, 700, 5, "f")
@@ -138,16 +147,16 @@ func TestMathsDrawnAsShapesInALineIsOnePicture(t *testing.T) {
 // index, `pageShape.path`), or that stands inside a formula's box, is never read again as maths drawn as shapes.
 func TestTheStageReadsNoPathAFormulaTook(t *testing.T) {
 	prose := []textRun{{text: "We have", x: 20, y: 700, width: 37, size: 10, decoded: true, mcid: -1}}
-	path := drawnPath{box: [4]float64{60, 701, 66, 707}, filled: true, curved: true, ops: 9, span: opSpan{0, 1}, mcid: -1}
+	path := drawnPath{box: [4]float64{60, 701, 66, 707}, filled: true, curved: true, ops: 9, span: opSpan{0, 1}, mcid: -1, clipBox: noClip}
 	page := [4]float64{0, 0, 612, 792}
-	if got := vectorMathsRuns([]drawnPath{path}, nil, nil, prose, page); len(got) != 1 {
+	if got, _ := vectorMathsRuns([]drawnPath{path}, nil, nil, prose, page); len(got) != 1 {
 		t.Fatalf("stimulus: a fill beside prose is a formula, got %d", len(got))
 	}
-	if got := vectorMathsRuns([]drawnPath{path}, map[int]bool{0: true}, nil, prose, page); len(got) != 0 {
+	if got, _ := vectorMathsRuns([]drawnPath{path}, map[int]bool{0: true}, nil, prose, page); len(got) != 0 {
 		t.Errorf("a path a formula's rule was cut from: %d formulas, want none", len(got))
 	}
 	carved := []carvedFormula{{box: [4]float64{58, 699, 70, 709}}}
-	if got := vectorMathsRuns([]drawnPath{path}, nil, carved, prose, page); len(got) != 0 {
+	if got, _ := vectorMathsRuns([]drawnPath{path}, nil, carved, prose, page); len(got) != 0 {
 		t.Errorf("a path inside a formula's box: %d formulas, want none", len(got))
 	}
 }
@@ -198,7 +207,7 @@ func TestAPieceNamesThePathItWasCutFrom(t *testing.T) {
 	if len(mc.consumedPaths) < 5 {
 		t.Errorf("the carve-out names %d consumed paths, want the fixture's 5 rules' (or more)", len(mc.consumedPaths))
 	}
-	if v := vectorMathsRuns(tr.paths, mc.consumedPaths, mc.formulas, runs, visibleBoxOf(tp)); len(v) != 0 {
+	if v, _ := vectorMathsRuns(tr.paths, mc.consumedPaths, mc.formulas, runs, visibleBoxOf(tp)); len(v) != 0 {
 		t.Errorf("a TeX page drew %d formulas as shapes, want none", len(v))
 	}
 }
@@ -218,3 +227,91 @@ func TestTheTagsDoNotDrawAFormulasEdges(t *testing.T) {
 		t.Errorf("glyphs touching a tall shape tagged apart: spans %q, VectorMaths %d; want none (one group, too tall)", got, n)
 	}
 }
+
+// TestAFormulaOnALineThatFallsBackToTextKeepsItsSpan — the P05 phase-close review: a line whose runs' starts do not
+// reproduce its text is written unstyled, and a formula on it is still a span with its region, so a formula the read
+// counted is sent to the crop door and written. A line with no formula keeps the one plain span it always had.
+func TestAFormulaOnALineThatFallsBackToTextKeepsItsSpan(t *testing.T) {
+	sp := displaySpace{box: [4]float64{0, 0, 200, 200}, w: 200, h: 200}
+	formula := textRun{text: FormulaUnreadable, x: 60, y: 100, size: 10, math: 1, vector: true, mathBox: [4]float64{60, 98, 80, 108}}
+	ln := textLine{text: "We have something else", runs: []textRun{{text: "We have", x: 20, y: 100, size: 10}, formula}, starts: []int{0, 99}}
+	if lineSpans(sp, PageLinkSet{}, ln) != nil {
+		t.Fatal("stimulus: the line's starts reproduce its text, so it never falls back")
+	}
+	unstyled := 0
+	got := exportParagraph(sp, PageLinkSet{}, []textLine{ln}, false, &unstyled).Spans
+	if unstyled != 1 {
+		t.Fatalf("stimulus: the line is not written unstyled (%d)", unstyled)
+	}
+	var maths []ExportSpan
+	for _, s := range got {
+		if s.Math != nil {
+			maths = append(maths, s)
+		}
+	}
+	if len(maths) != 1 || maths[0].Text != FormulaUnreadable || !maths[0].Math.Vector || maths[0].Math.Rect[0] != 0.3 {
+		t.Errorf("a formula on an unstyled line: spans %+v, want its one span with its region", got)
+	}
+	plain := textLine{text: "We have none", runs: []textRun{{text: "We have", size: 10}, {text: "none", size: 10}}, starts: []int{0, 99}}
+	if got := unstyledLine(sp, plain); len(got) != 1 || got[0].Text != "We have none" || got[0].Math != nil {
+		t.Errorf("a line with no formula: %+v, want its text as one plain span", got)
+	}
+}
+
+// TestTheShapeStageStopsAtItsBudgetAndSaysSo — the P05 phase-close review: the stage held every group against every
+// prose run and every growth against every group, unbounded (10,000 paths beside 10,000 runs took 11 s). Past
+// `vectorBudget` it reads nothing and answers true, which the export counts on the page.
+func TestTheShapeStageStopsAtItsBudgetAndSaysSo(t *testing.T) {
+	prose := []textRun{{text: "We have", x: 20, y: 700, width: 37, size: 10, decoded: true, mcid: -1}}
+	path := drawnPath{box: [4]float64{60, 701, 66, 707}, filled: true, curved: true, ops: 9, span: opSpan{0, 1}, mcid: -1, clipBox: noClip}
+	page := [4]float64{0, 0, 612, 792}
+	got, spent := vectorMathsRuns([]drawnPath{path}, nil, nil, prose, page)
+	if len(got) != 1 || spent {
+		t.Fatalf("stimulus: within its budget the stage finds the formula: %d, spent %v", len(got), spent)
+	}
+	defer func(b int) { vectorBudget = b }(vectorBudget)
+	vectorBudget = 1
+	if got, spent := vectorMathsRuns([]drawnPath{path}, nil, nil, prose, page); len(got) != 0 || !spent {
+		t.Errorf("past its budget: %d formulas, spent %v; want none and true", len(got), spent)
+	}
+	// The export counts it on the page, and finds no formula there.
+	fonts := map[string]string{"F1": "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>"}
+	d, err := ExportReadWith(context.Background(), pageWith(" BT /F1 10 Tf 1 0 0 1 20 700 Tm (We have) Tj ET"+glyphPath(62, 700, 7, "f"), "", "", "", fonts), nil, ExportOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if f := d.Pages[0].Formulas; f.VectorBudget != 1 || f.VectorMaths != 0 {
+		t.Errorf("the export past the budget: VectorBudget %d, VectorMaths %d; want 1 and 0", f.VectorBudget, f.VectorMaths)
+	}
+}
+
+// TestAPageTheCarveOutCappedIsNotReadForShapes — the P05 phase-close review: past `mathRegionCap` a formula is text
+// again and its rules are no formula's, so the shape stage would read its drawn parts as a second formula. A capped page
+// is not read for shapes, and it is counted as unchecked.
+func TestAPageTheCarveOutCappedIsNotReadForShapes(t *testing.T) {
+	fonts := map[string]string{
+		"F1": "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>",
+		"F2": "<< /Type /Font /Subtype /Type1 /BaseFont /CMMI10 /Encoding /WinAnsiEncoding /FirstChar 97 /LastChar 120 /Widths [529 429 433 520 466 496 477 576 345 412 521 298 878 600 485 503 446 451 469 361 572 485 716 572] >>",
+	}
+	content := " BT /F1 10 Tf 1 0 0 1 20 700 Tm (We have) Tj ET" + glyphPath(62, 700, 7, "f") + glyphPath(70, 700, 7, "f") + glyphPath(78, 700, 7, "f") +
+		" BT /F1 10 Tf 1 0 0 1 20 500 Tm (We have) Tj /F2 10 Tf 1 0 0 1 60 500 Tm (x) Tj 1 0 0 1 70 500 Tm (y) Tj" +
+		" /F1 10 Tf 1 0 0 1 90 500 Tm (for every one of them.) Tj ET"
+	read := func() ExportFormulas {
+		d, err := ExportReadWith(context.Background(), pageWith(content, "", "", "", fonts), nil, ExportOptions{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return d.Pages[0].Formulas
+	}
+	if f := read(); f.Inline != 1 || f.OverCap != 0 || f.VectorMaths != 1 || f.VectorBudget != 0 {
+		t.Fatalf("stimulus: uncapped, the page has its glyph formula and its shape formula: %+v", f)
+	}
+	defer func(c int) { mathRegionCap = c }(mathRegionCap)
+	mathRegionCap = 0
+	if f := read(); f.OverCap == 0 || f.VectorMaths != 0 || f.VectorBudget != 1 {
+		t.Errorf("a capped page: %+v, want OverCap, no shape formula and VectorBudget 1", f)
+	}
+}
+
+// noClip is the clip a walk starts with (`runGState.clip`): a hand-built path carries it, as every walked one does.
+var noClip = [4]float64{math.Inf(-1), math.Inf(-1), math.Inf(1), math.Inf(1)}

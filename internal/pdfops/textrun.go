@@ -143,8 +143,9 @@ type textRun struct {
 	// was and to restore what it leaves behind (P06.S04).
 	state runTextState
 	// math is set only on the synthetic run the export reader makes of a formula — the maths carve-out's (mathregion.go,
-	// PLAN-pdf-maths P02.S01) or the shape-drawn maths stage's after them (grouping.go, P05.S01): its 1-based index
-	// among the page's formulas, 0 for every other run. display says the
+	// PLAN-pdf-maths P02.S01) or the shape-drawn maths stage's after them (grouping.go, P05.S01): 1-based and unique
+	// on the page, the carve-out's first (its index among `pageLayout.formulas`, which holds only those), then the stage's
+	// numbered on past them, so a shape-drawn formula's index is not one into `formulas`; 0 for every other run. display says the
 	// formula stands alone on its band, and mathBox is the region's box in user space (kept for the crop, P02.S02b).
 	math    int
 	display bool
@@ -277,7 +278,8 @@ type pageRuns struct {
 	noText bool
 	// marks are the page's non-text marks, boxed — kept only by reflow's reader (`PLAN-text-reflow.md` P07.S01).
 	marks []pageMark
-	// shapes are the pieces of every painted path, kept only by the page map's reader (ADR-088).
+	// shapes are the pieces of every painted path, kept by the page map's reader (ADR-088) and the readers that set
+	// `keepShapes` beside it (the table and export layouts).
 	shapes []pageShape
 	// images are the images the page draws, kept with the shapes (ADR-122).
 	images []drawnImage
@@ -339,7 +341,7 @@ func readPageShapes(ctx *model.Context, pg pdfread.Page, shared ...*formWalkBudg
 // construction operator through the operator that paints it, and what is open around it (`pageRuns.paths`) — with
 // the images the page draws (`pageRuns.images`) and its `/Artifact` sequences (`pageRuns.artifacts`): the reader
 // of what a region of a page holds (ADR-125). It keeps no glyphs, no marks and none of the page map's pieces
-// (`keepShapes` is the map reader's alone, ADR-088).
+// (`keepShapes`, ADR-088).
 func readPageDrawings(ctx *model.Context, pg pdfread.Page, shared ...*formWalkBudget) (pageRuns, error) {
 	return readPageRunsAs(ctx, pg, false, false, true, pageBudget(shared))
 }
@@ -705,7 +707,8 @@ type runWalker struct {
 	formsUnread int
 	// keepDrawings asks the walk to record every painted path WHOLE (`drawnPath`), every image, and every
 	// `/Artifact` sequence with how many pieces it holds (`artifactSeq`) — what a region of the page can be
-	// tagged from (ADR-125). The region reader's alone (`readPageDrawings`).
+	// tagged from (ADR-125). Set by the region reader (`readPageDrawings`) and the export's (`readPageExportShapes`,
+	// ADR-234), whose shape-drawn maths stage reads the paths.
 	keepDrawings bool
 	paths        []drawnPath
 	arts         []artifactSeq

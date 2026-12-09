@@ -283,6 +283,9 @@ type Report struct {
 	// VectorMaths`, PLAN-pdf-maths D11): no text to read, so a picture where the format takes one. A fact about the read,
 	// like the two above, and not one of D6's outcomes (each is also counted there, by the outcome its writer gave it).
 	VectorFormulas int
+	// ShapePagesUnchecked counts pages whose maths drawn as shapes was not looked for, the page holding more than the
+	// read looks through (`pdfops.ExportFormulas.VectorBudget`): formulas there may be missing from their sentences.
+	ShapePagesUnchecked int
 	// Pages counts the pages read (`read.CountPage`), so "every page draws no glyph" is a comparison with NoTextPages.
 	Pages int
 }

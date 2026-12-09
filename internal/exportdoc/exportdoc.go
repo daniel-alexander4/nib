@@ -235,6 +235,9 @@ type Facts struct {
 	// FormulasVectorMaths is the read's own too (docmodel.Report.VectorFormulas): formulas drawn as shapes, with no text
 	// to read (PLAN-pdf-maths D11). Each is also in D6's counts, by the outcome its format gave it.
 	FormulasVectorMaths int `json:"formulasVectorMaths"`
+	// FormulaShapePagesUnchecked is the read's own (docmodel.Report.ShapePagesUnchecked): pages where maths drawn as
+	// shapes was not looked for, the page holding more than the read looks through.
+	FormulaShapePagesUnchecked int `json:"formulaShapePagesUnchecked"`
 }
 
 func sum(m map[string]int) (n int) {
@@ -257,6 +260,7 @@ func FactsOf(rep docmodel.Report, signed bool, unapplied int) Facts {
 		FormulasUnconsumedGlyph: m.UnconsumedGlyph, FormulasAmbiguous: m.Ambiguous, FormulasUnsupportedConstruct: m.UnsupportedConstruct,
 		FormulasOverBound: m.OverBound, FormulasNoRegion: m.NoRegion, FormulasUnknown: m.Unknown, FormulasDegraded: m.Degraded(),
 		FormulasOverCap: rep.OverCapFormulas, FormulaRulesUnmatched: rep.UnmatchedRules, FormulasVectorMaths: rep.VectorFormulas,
+		FormulaShapePagesUnchecked: rep.ShapePagesUnchecked,
 	}
 	for _, p := range rep.FlaggedPages {
 		f.FlaggedPages = append(f.FlaggedPages, PageFlag{Page: p.Page, Cause: p.Cause})

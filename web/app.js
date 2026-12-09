@@ -10959,8 +10959,12 @@ function exportReport(f, only) {
   // The read's own two (not D6's outcomes): a page with more formulas than Nib reads, and one with more lines than it checks.
   if (n(f.formulasOverCap)) fs.push(formulas(n(f.formulasOverCap), 'left as ordinary text because ' + one(n(f.formulasOverCap), 'its page holds', 'their pages hold') + ' more formulas than Nib reads on one page.'));
   if (n(f.formulaRulesUnmatched)) fs.push('On pages with many drawn lines, ' + plural(n(f.formulaRulesUnmatched), 'line was', 'lines were') + ' not checked for being part of a formula, so a fraction there may read as two lines.');
-  // A third of the read's own: maths the PDF draws as shapes, which has no text to read (D11).
-  if (n(f.formulasVectorMaths)) fs.push(formulas(n(f.formulasVectorMaths), 'drawn as shapes in the PDF, with no text to read: kept as ' + one(n(f.formulasVectorMaths), 'a picture', 'pictures') + ' where this format holds pictures.'));
+  // A third of the read's own: maths the PDF draws as shapes, which has no text to read (D11). These formulas are
+  // already in the sentences above by what the format did with them, so this says only why their description is bare —
+  // never "kept as pictures", which a format without pictures, or a machine without pdftocairo, did not do.
+  const vec = n(f.formulasVectorMaths);
+  if (n(f.formulaShapePagesUnchecked)) fs.push('On ' + plural(n(f.formulaShapePagesUnchecked), 'page', 'pages') + ', Nib did not look for maths drawn as shapes because the page holds more than it reads, so formulas there may be missing from their sentences.');
+  if (vec) fs.push('Of these, ' + formulas(vec, 'drawn as shapes in the PDF, with no text to read, so ' + one(vec, 'it is described only as a formula.', 'they are described only as formulas.')));
   // The toast's: the formula sentences, and the version caveat before them when there are any (it qualifies them).
   if (only === 'formulas') return fs.length ? (f.v !== 1 ? [s[0]] : []).concat(fs).join(' ') : '';
   s.push(...fs);

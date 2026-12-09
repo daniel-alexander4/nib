@@ -167,9 +167,18 @@ func readPageExportLayout(ctx *model.Context, pg pdfread.Page, opts ExportOption
 	vis.UnreadGlyphs -= mc.unread
 	// Maths drawn as shapes inside a line of text (D11): a picture in its sentence, from the paths the carve-out's rules
 	// did not take.
-	vector := vectorMathsRuns(pr.paths, mc.consumedPaths, mc.formulas, runs, visibleBoxOf(pg))
+	// Not on a page the carve-out capped: the regions past the cap are text again and their rules unconsumed, so the
+	// stage would read a capped formula's drawn parts as a second formula (P05 phase-close review). Counted as unchecked.
+	var vector []textRun
+	spent := mc.counts.OverCap > 0
+	if !spent {
+		vector, spent = vectorMathsRuns(pr.paths, mc.consumedPaths, mc.formulas, runs, visibleBoxOf(pg))
+	}
 	runs = append(runs, vector...)
 	mc.counts.VectorMaths += len(vector)
+	if spent {
+		mc.counts.VectorBudget++
+	}
 	l := groupRunsAndTables(runs, shapes)
 	l.formulas, l.formulaCounts = mc.formulas, mc.counts
 	// `groupRuns` says noText when no LINE survives, which is also so for a page whose only text is an artifact, white
@@ -1569,6 +1578,13 @@ const (
 	vectorMinOps = 8
 )
 
+// vectorBudget bounds the comparisons one page's shape stage makes (`clusterBudget`'s shape): every prose run a group
+// is held against and every group a formula's growth looks at. Past it the page's shape-drawn maths is not looked for
+// and the page is counted (`ExportFormulas.VectorBudget`) — never a formula half-grown. 20,000,000 is about a second
+// (the P05 phase-close review measured 10,000 paths beside 10,000 runs at 11 s unbounded). A variable so a test can
+// lower it.
+var vectorBudget = 20_000_000
+
 // vectorMathsRuns is the shape-drawn maths stage (PLAN-pdf-maths P05.S01, D11): maths a book draws as path fills
 // (Prince/MathJax) has no glyph to read, so it is kept as a picture in its sentence. The filled, visible, non-artifact
 // paths no formula region took (by its rules, `consumed`, or by standing in its box) are grouped through the ONE path
@@ -1578,8 +1594,8 @@ const (
 // (an axis through a graph's point, `vectorStrokeThin`), is no part of one. Formulas on a line are parted wherever prose stands between
 // them. Each is one synthetic run: `FormulaUnreadable` as its text, `vector` set, the line's baseline and size, so the
 // lines, the spans and the crop door (ADR-230) carry it as they carry a formula the carve-out found. A display drawn as
-// shapes has no prose line, so it is not found here (declared).
-func vectorMathsRuns(paths []drawnPath, consumed map[int]bool, carved []carvedFormula, runs []textRun, vis [4]float64) []textRun {
+// shapes has no prose line, so it is not found here (declared). Bounded by `vectorBudget`: past it, nothing and true.
+func vectorMathsRuns(paths []drawnPath, consumed map[int]bool, carved []carvedFormula, runs []textRun, vis [4]float64) ([]textRun, bool) {
 	var cand []drawnPath
 	for i, p := range paths {
 		if !p.filled || p.whiteFill || p.layerOff || p.artifact || p.patterned || consumed[i] {
@@ -1588,6 +1604,9 @@ func vectorMathsRuns(paths []drawnPath, consumed map[int]bool, carved []carvedFo
 		cx, cy := (p.box[0]+p.box[2])/2, (p.box[1]+p.box[3])/2
 		if cx < vis[0] || cx > vis[2] || cy < vis[1] || cy > vis[3] {
 			continue // off what the page shows (exportvis.go: the crop box)
+		}
+		if c := p.clipBox; cx < c[0] || cx > c[2] || cy < c[1] || cy > c[3] {
+			continue // clipped away (the clip in force; none is an unbounded box)
 		}
 		// Grouped as an untagged page's would be: the grouping door parts paths of different marked content, and a
 		// tagged book's tags must not draw its formulas' edges for it (the instrument's labels are those tags).
@@ -1604,7 +1623,7 @@ func vectorMathsRuns(paths []drawnPath, consumed map[int]bool, carved []carvedFo
 		}
 	}
 	if len(cand) == 0 {
-		return nil
+		return nil, false
 	}
 	var strokes [][4]float64
 	for _, p := range paths {
@@ -1614,7 +1633,7 @@ func vectorMathsRuns(paths []drawnPath, consumed map[int]bool, carved []carvedFo
 	}
 	groups, over := groupDrawnPaths(cand)
 	if over {
-		return nil // a grouping that stopped at its budget is part of the page's drawings: nothing is read from it
+		return nil, false // a grouping that stopped at its budget is part of the page's drawings: nothing is read from it
 	}
 	var prose []textRun
 	for _, r := range runs {
@@ -1625,8 +1644,10 @@ func vectorMathsRuns(paths []drawnPath, consumed map[int]bool, carved []carvedFo
 		}
 	}
 	if len(prose) == 0 {
-		return nil
+		return nil, false
 	}
+	spent := 0
+	afford := func(n int) bool { spent += n; return spent <= vectorBudget }
 	holdsProse := func(b [4]float64) bool {
 		for _, r := range prose {
 			cx, cy := r.x+r.width/2, r.y+0.25*r.size
@@ -1653,6 +1674,9 @@ func vectorMathsRuns(paths []drawnPath, consumed map[int]bool, carved []carvedFo
 	outside := make([]bool, len(groups))
 	for gi, g := range groups {
 		line[gi] = -1
+		if !afford(2*len(prose) + len(strokes)) {
+			return nil, true
+		}
 		if outside[gi] = holdsProse(g.box) || crossed(g.box); outside[gi] {
 			continue
 		}
@@ -1710,6 +1734,9 @@ func vectorMathsRuns(paths []drawnPath, consumed map[int]bool, carved []carvedFo
 		taken[gi] = true
 		for grew := true; grew; {
 			grew = false
+			if !afford(len(order)) {
+				return nil, true
+			}
 			for _, gj := range order {
 				if taken[gj] {
 					continue
@@ -1721,6 +1748,9 @@ func vectorMathsRuns(paths []drawnPath, consumed map[int]bool, carved []carvedFo
 				cy := (b[1] + b[3]) / 2
 				onLine := line[gj] >= 0 && math.Abs(prose[line[gj]].y-f.y) < vectorBelowEm*f.size
 				near := cy >= f.y-vectorSinkEm*f.size && cy <= f.y+vectorRiseEm*f.size && line[gj] < 0
+				if !afford(len(prose)) {
+					return nil, true
+				}
 				if (onLine || near) && !proseBetween(f.box, b, f.y, f.size) {
 					f.box = unionBox(f.box, b)
 					take(gj)
@@ -1742,5 +1772,5 @@ func vectorMathsRuns(paths []drawnPath, consumed map[int]bool, carved []carvedFo
 		sr.math, sr.display, sr.mathBox, sr.vector = len(carved)+k+1, false, f.box, true
 		vr = append(vr, sr)
 	}
-	return vr
+	return vr, false
 }

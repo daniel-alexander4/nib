@@ -549,18 +549,24 @@ func TestAPageDrawingMathsAsShapesWritesItsFormulasInTheirSentence(t *testing.T)
 	}
 	content := "/P <</MCID 0>> BDC\nBT /F1 12 Tf 72 700 Td (We have ) Tj ET\nEMC\n" +
 		"/Figure <</MCID 1>> BDC\n" + glyph(130) + glyph(138) + glyph(146) + "f\nEMC\n" +
-		"/P <</MCID 2>> BDC\nBT /F1 12 Tf 156 700 Td ( for every one.) Tj ET\nEMC\n"
+		"/P <</MCID 2>> BDC\nBT /F1 12 Tf 156 700 Td ( for every one.) Tj ET\nEMC\n" +
+		// A real picture with the author's description: the proposal keeps it (ADR-235 §6).
+		// The tree boxes an element by its text alone, so the chart carries a label of its own.
+		"/Figure <</MCID 3>> BDC\nq 100 0 0 80 300 400 cm /Im1 Do Q\nEMC\n" +
+		"/Figure <</MCID 4>> BDC\nBT /F1 10 Tf 320 440 Td (Sales) Tj ET\nEMC\n"
 	stream := fmt.Sprintf("<< /Length %d >>\nstream\n%s\nendstream", len(content), content)
 	pdf := testpdf.Assemble(map[int]string{
 		1:  "<< /Type /Catalog /Pages 2 0 R /MarkInfo << /Marked true >> /StructTreeRoot 7 0 R >>",
 		2:  "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
-		3:  "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /StructParents 0 /Resources << /Font << /F1 5 0 R >> >> /Contents 4 0 R >>",
+		3:  "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /StructParents 0 /Resources << /Font << /F1 5 0 R >> /XObject << /Im1 6 0 R >> >> /Contents 4 0 R >>",
 		4:  stream,
 		5:  "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
-		7:  "<< /Type /StructTreeRoot /K [10 0 R] /ParentTree 9 0 R /ParentTreeNextKey 1 >>",
-		9:  "<< /Nums [0 [10 0 R 11 0 R 10 0 R]] >>",
+		6:  "<< /Type /XObject /Subtype /Image /Width 2 /Height 2 /ColorSpace /DeviceGray /BitsPerComponent 8 /Filter /ASCIIHexDecode /Length 9 >>\nstream\n80408040>\nendstream",
+		7:  "<< /Type /StructTreeRoot /K [10 0 R 12 0 R] /ParentTree 9 0 R /ParentTreeNextKey 1 >>",
+		9:  "<< /Nums [0 [10 0 R 11 0 R 10 0 R 12 0 R 12 0 R]] >>",
 		10: "<< /Type /StructElem /S /P /P 7 0 R /Pg 3 0 R /K [0 11 0 R 2] >>",
 		11: "<< /Type /StructElem /S /Figure /P 10 0 R /Pg 3 0 R /K 1 /Alt (x plus y) >>",
+		12: "<< /Type /StructElem /S /Figure /P 7 0 R /Pg 3 0 R /K [3 4] /Alt (a chart of sales) >>",
 	})
 	ed, err := pdfops.ExportRead(context.Background(), pdf, nil)
 	if err != nil || len(ed.Pages) != 1 || ed.Pages[0].Formulas.VectorMaths != 1 {
@@ -574,18 +580,65 @@ func TestAPageDrawingMathsAsShapesWritesItsFormulasInTheirSentence(t *testing.T)
 		t.Errorf("Report.VectorFormulas = %d, want 1", d.Report.VectorFormulas)
 	}
 	var maths, placeholders int
+	var alts []string
 	for _, b := range d.Blocks {
+		if b.Kind == docmodel.Figure && b.Image != nil && b.Image.Placeholder == "" {
+			alts = append(alts, b.Image.Alt)
+		}
+		text := ""
+		for _, sp := range b.Spans {
+			text += sp.Text
+		}
 		for _, sp := range b.Spans {
 			if sp.Math != nil {
 				maths++
+				if !strings.Contains(text, "We have") || !strings.Contains(text, "for every one") {
+					t.Errorf("the formula stands in a block reading %q, want its sentence", text)
+				}
 			}
 		}
 		if b.Image != nil && b.Image.Placeholder != "" {
 			placeholders++
 		}
 	}
+	if len(alts) != 1 || alts[0] != "a chart of sales" {
+		t.Errorf("the page's real picture has descriptions %q, want the author's \"a chart of sales\" (ADR-235 §6)", alts)
+	}
 	if maths != 1 || placeholders != 0 {
 		t.Errorf("the page wrote %d formulas and %d placeholder pictures (source %s), want the formula in its sentence and no placeholder",
 			maths, placeholders, d.Report.Source)
+	}
+}
+
+// TestAPageReadFromTheProposalKeepsTheTreesPictureDescriptions — the P05 phase-close review: a tagged page that draws
+// maths as shapes is read from the proposal, whose pictures carry no description, so the author's /Alt was lost. Each
+// proposal picture takes the alt of the tree Figure over it, once; a Figure with no box (Prince's formulas) lends none.
+func TestAPageReadFromTheProposalKeepsTheTreesPictureDescriptions(t *testing.T) {
+	ep := pdfops.ExportPage{
+		Figures: []pdfops.ExportFigure{{Rect: pdfops.MapRect{0.1, 0.1, 0.5, 0.4}}, {Rect: pdfops.MapRect{0.1, 0.6, 0.5, 0.9}}},
+		Blocks:  []pdfops.ExportBlock{{Role: "Figure", Figure: 0}, {Role: "P"}, {Role: "Figure", Figure: 1}},
+	}
+	blocks := []docmodel.Block{{Kind: docmodel.Figure, Image: &docmodel.Image{}}, {Kind: docmodel.Paragraph}, {Kind: docmodel.Figure, Image: &docmodel.Image{}}}
+	chart, formula, other := &docmodel.Image{Alt: "a bar chart"}, &docmodel.Image{Alt: "x plus y"}, &docmodel.Image{Alt: "a photo"}
+	tree := []docmodel.Block{{Kind: docmodel.Figure, Image: formula}, {Kind: docmodel.Figure, Image: chart}, {Kind: docmodel.Figure, Image: other}}
+	boxes := map[*docmodel.Image][4]float64{chart: {0.12, 0.12, 0.48, 0.38}, other: {0.15, 0.15, 0.3, 0.3}}
+	withTreeAlts(blocks, ep, tree, boxes)
+	if blocks[0].Image.Alt != "a bar chart" {
+		t.Errorf("the picture under the chart's Figure: alt %q, want the chart's (it overlaps most)", blocks[0].Image.Alt)
+	}
+	if blocks[2].Image.Alt != "" {
+		t.Errorf("a picture no Figure is over: alt %q, want none (a boxless formula Figure lends nothing)", blocks[2].Image.Alt)
+	}
+	// A Figure lends once: a second picture under the chart's Figure keeps none of it.
+	twice := []docmodel.Block{{Kind: docmodel.Figure, Image: &docmodel.Image{}}, {Kind: docmodel.Figure, Image: &docmodel.Image{}}}
+	under := pdfops.ExportPage{Figures: []pdfops.ExportFigure{ep.Figures[0], ep.Figures[0]}, Blocks: []pdfops.ExportBlock{{Role: "Figure", Figure: 0}, {Role: "Figure", Figure: 1}}}
+	withTreeAlts(twice, under, []docmodel.Block{{Kind: docmodel.Figure, Image: chart}}, boxes)
+	if twice[0].Image.Alt != "a bar chart" || twice[1].Image.Alt != "" {
+		t.Errorf("two pictures under one Figure: alts %q and %q, want the chart's once", twice[0].Image.Alt, twice[1].Image.Alt)
+	}
+	kept := []docmodel.Block{{Kind: docmodel.Figure, Image: &docmodel.Image{Alt: "its own"}}}
+	withTreeAlts(kept, pdfops.ExportPage{Figures: ep.Figures[:1], Blocks: ep.Blocks[:1]}, tree, boxes)
+	if kept[0].Image.Alt != "its own" {
+		t.Errorf("a picture with a description of its own: alt %q, want it kept", kept[0].Image.Alt)
 	}
 }

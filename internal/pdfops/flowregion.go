@@ -121,7 +121,7 @@ func (w *runWalker) markImage(kind markKind, gs runGState, src []byte, span opSp
 }
 
 // drawnPath is one painted path, whole: what a region of a page takes when a person tags a drawing (ADR-125) —
-// kept by the region reader alone (`readPageDrawings`). A path that only clips (`W n`) paints nothing and is
+// kept by the readers that set `keepDrawings` (`readPageDrawings`, and the export's `readPageExportShapes`, ADR-234). A path that only clips (`W n`) paints nothing and is
 // never one.
 type drawnPath struct {
 	// box bounds everything the path paints, in user space: its points — a curve's control points, whose hull
@@ -142,7 +142,8 @@ type drawnPath struct {
 	// OFF optional content, as a piece's is (PLAN-pdf-maths P05.S01: shape-drawn maths is a fill a reader sees).
 	filled, layerOff bool
 	// whiteFill says its inside is painted white in a device space (`isWhitePaint`): a ground or a knockout, which a
-	// reader sees as the page.
+	// reader sees as the page. Read only where the walk also keeps glyphs, marks or shapes (the export's reader): the
+	// walk reads no colour otherwise, so under `readPageDrawings` it is always false.
 	whiteFill bool
 	// ctm and qDepth are the graphics state it is painted in (the matrix, the nesting); stm the stream that draws it (0 the page's, else the form's object number); clips that a `W` made
 	// it a clip as well as a painted path. A drawing's edit reads them (PLAN-image-edit P03.S03).

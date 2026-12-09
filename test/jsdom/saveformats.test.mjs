@@ -1053,7 +1053,7 @@ test('Markdown\'s Save toast says its formulas, as plain text\'s does, and an un
   const toasts = [];
   const seen = new h.window.MutationObserver(() => { const t = $('toast'); if (t && t.textContent) toasts.push(t.textContent); });
   seen.observe(doc.body, { childList: true, subtree: true, characterData: true });
-  docFacts = JSON.stringify({ source: 'proposal', v: 2, formulasNotAsked: 8, formulasOverCap: 3 });
+  docFacts = JSON.stringify({ source: 'proposal', v: 2, formulasNotAsked: 8, formulasOverCap: 3, formulasVectorMaths: 2, formulaShapePagesUnchecked: 1 });
   $('exportDocBtn').click();
   await settle();
   assert.equal($('saveAsModal').hidden, false, 'stimulus: no dialog');
@@ -1064,6 +1064,10 @@ test('Markdown\'s Save toast says its formulas, as plain text\'s does, and an un
   const said = toasts.join(' | ');
   assert.match(said, /8 formulas are written as text: this format has no pictures/, 'md\'s toast leaves out its formulas');
   assert.match(said, /3 formulas are left as ordinary text because their pages hold more formulas than Nib reads/, 'the over-cap count is not said');
+  // ADR-234: formulas drawn as shapes are said among the formulas above, never as pictures kept (md holds none).
+  assert.match(said, /Of these, 2 formulas are drawn as shapes in the PDF, with no text to read, so they are described only as formulas\./, 'the shape-drawn count is not said');
+  assert.doesNotMatch(said, /kept as pictures/, 'a format with no pictures is said to keep some');
+  assert.match(said, /On 1 page, Nib did not look for maths drawn as shapes because the page holds more than it reads/, 'a page whose shapes were not looked at is not said');
   assert.match(said, /different version of Nib/, 'formula counts from another report version are toasted without the caveat');
   docFacts = '{"source":"proposal"}';
 });

@@ -193,8 +193,9 @@ type ExportFormulas struct {
 	OverCap, RuleBudget, Unsplittable, Unreadable int
 	// VectorMaths counts formulas drawn as shapes inside a line of text, kept as pictures (PLAN-pdf-maths D11): apart
 	// from Inline, which counts the glyph formulas the carve-out found, and never Unreadable (a picture is not a glyph
-	// nobody can read).
-	VectorMaths int
+	// nobody can read). VectorBudget counts pages whose maths drawn as shapes was not looked for: the shape stage
+	// stopped at `vectorBudget`, or the carve-out capped the page (P05 phase-close review).
+	VectorMaths, VectorBudget int
 }
 
 // Add sums o into f.
@@ -205,6 +206,7 @@ func (f *ExportFormulas) Add(o ExportFormulas) {
 	f.RuleBudget += o.RuleBudget
 	f.Unsplittable += o.Unsplittable
 	f.VectorMaths += o.VectorMaths
+	f.VectorBudget += o.VectorBudget
 	f.Unreadable += o.Unreadable
 }
 
@@ -2163,4 +2165,17 @@ func accentOver(b, a mathAtom) bool {
 	em := math.Max(a.size, b.size)
 	cx := (b.x0 + b.x1) / 2
 	return cx >= a.x0-0.1*em && cx <= a.x1+0.1*em && b.y >= a.y-mathScriptMinEm*em && b.y <= a.y+em
+}
+
+// exportMath is a formula run's region and reading as a span carries it: the ONE conversion, for exportpage.go's styled
+// cut and its unstyled one. It lives here, beside the run it reads, because the grouping census keeps textRun out of
+// exportpage.go.
+func (r textRun) exportMath(sp displaySpace) *ExportMath {
+	m := &ExportMath{Rect: sp.rect(r.mathBox), Display: r.display, Tree: r.mathTree, Parse: r.mathParse,
+		ParseTime: r.mathParseTime, ParseGlyphs: r.mathParseGlyphs, Vector: r.vector}
+	m.Baseline = m.Rect[3]
+	if sp.rot == 0 {
+		_, m.Baseline = sp.point(r.mathBox[0], r.y)
+	}
+	return m
 }

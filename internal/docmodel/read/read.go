@@ -87,6 +87,7 @@ func Read(ctx context.Context, pdf []byte, opts Options) (docmodel.Document, err
 			} else if hasText(prop) || len(tb) > 0 {
 				flag(docmodel.FlagTreeIncomplete)
 				usedProposal = true
+				withTreeAlts(blocks, ep, tb, boxes)
 			}
 		} else {
 			usedProposal = true
@@ -161,6 +162,7 @@ func CountPage(rep *docmodel.Report, ep pdfops.ExportPage) {
 	rep.OverCapFormulas += ep.Formulas.OverCap
 	rep.UnmatchedRules += ep.Formulas.RuleBudget
 	rep.VectorFormulas += ep.Formulas.VectorMaths
+	rep.ShapePagesUnchecked += ep.Formulas.VectorBudget
 	if ep.NoText {
 		rep.NoTextPages++
 	}
@@ -667,6 +669,48 @@ func withFormulasAt(blocks []docmodel.Block, ep pdfops.ExportPage, places map[*d
 		kept = append(kept, b)
 	}
 	return kept, unread
+}
+
+// withTreeAlts gives each picture of a page read from the proposal the /Alt of the tree's Figure that overlaps it most,
+// where the picture has none: a tagged page that falls back to the proposal (tree-incomplete, or drawing maths as shapes,
+// ADR-234) keeps the author's descriptions of its pictures (P05 phase-close review). A tree Figure lends its alt once.
+func withTreeAlts(blocks []docmodel.Block, ep pdfops.ExportPage, tree []docmodel.Block, boxes map[*docmodel.Image][4]float64) {
+	var figs []int // ep.Figures' index of each proposal picture, in the order proposalBlocksAt wrote them
+	for _, b := range ep.Blocks {
+		if b.Role == "Figure" && b.Figure >= 0 && b.Figure < len(ep.Figures) {
+			figs = append(figs, b.Figure)
+		}
+	}
+	lent := map[*docmodel.Image]bool{}
+	k := 0
+	for i := range blocks {
+		b := &blocks[i]
+		if b.Kind != docmodel.Figure || b.Image == nil {
+			continue
+		}
+		if k >= len(figs) {
+			return
+		}
+		rect := [4]float64(ep.Figures[figs[k]].Rect)
+		k++
+		if b.Image.Alt != "" {
+			continue
+		}
+		var best *docmodel.Image
+		most := 0.0
+		for _, t := range tree {
+			if t.Kind != docmodel.Figure || t.Image == nil || t.Image.Alt == "" || lent[t.Image] {
+				continue
+			}
+			if o := overlap(boxes[t.Image], rect); o > most {
+				best, most = t.Image, o
+			}
+		}
+		if best != nil {
+			lent[best] = true
+			b.Image.Alt = best.Alt
+		}
+	}
 }
 
 // withFigures joins the tree's pictures to the page's pictures by the largest overlap of their boxes (a tree picture

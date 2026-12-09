@@ -15,7 +15,7 @@ func TestThePageHelperSumsAcrossPages(t *testing.T) {
 	marked := pdfops.ExportPage{
 		Visibility:   pdfops.ExportVisibility{UnreadGlyphs: 2},
 		DroppedLinks: map[string]int{"no-span": 3},
-		Formulas:     pdfops.ExportFormulas{OverCap: 5, RuleBudget: 7},
+		Formulas:     pdfops.ExportFormulas{OverCap: 5, RuleBudget: 7, VectorMaths: 3, VectorBudget: 1},
 	}
 	var rep docmodel.Report
 	for _, ep := range []pdfops.ExportPage{marked, {Page: 2}, marked} {
@@ -33,6 +33,10 @@ func TestThePageHelperSumsAcrossPages(t *testing.T) {
 	// The carve-out's own two counts reach the report (code-review v2.65.0 K1: they reached nothing before).
 	if rep.OverCapFormulas != 10 || rep.UnmatchedRules != 14 {
 		t.Errorf("formulas over the cap = %d, rules unmatched = %d, want 10 and 14", rep.OverCapFormulas, rep.UnmatchedRules)
+	}
+	// And the shape stage's two (ADR-234, ADR-235).
+	if rep.VectorFormulas != 6 || rep.ShapePagesUnchecked != 2 {
+		t.Errorf("formulas drawn as shapes = %d, pages not looked at for them = %d, want 6 and 2", rep.VectorFormulas, rep.ShapePagesUnchecked)
 	}
 }
 

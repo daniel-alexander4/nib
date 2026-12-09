@@ -164,8 +164,12 @@ func TestTheFactsAddTheirPairs(t *testing.T) {
 		t.Errorf("hiddenText = %d, want 12 (4 hidden + 8 on an off layer)", f.HiddenText)
 	}
 	// The read's own two formula counts are carried as they are, and are not D6's degraded (code-review v2.65.0 K1).
-	g := FactsOf(docmodel.Report{OverCapFormulas: 3, UnmatchedRules: 5}, false, 0)
+	g := FactsOf(docmodel.Report{OverCapFormulas: 3, UnmatchedRules: 5, VectorFormulas: 4, ShapePagesUnchecked: 2}, false, 0)
 	if g.FormulasOverCap != 3 || g.FormulaRulesUnmatched != 5 || g.FormulasDegraded != 0 {
 		t.Errorf("formulasOverCap %d, formulaRulesUnmatched %d, formulasDegraded %d; want 3, 5, 0", g.FormulasOverCap, g.FormulaRulesUnmatched, g.FormulasDegraded)
+	}
+	// And the shape stage's two (ADR-234, ADR-235).
+	if g.FormulasVectorMaths != 4 || g.FormulaShapePagesUnchecked != 2 {
+		t.Errorf("formulasVectorMaths %d, formulaShapePagesUnchecked %d; want 4 and 2", g.FormulasVectorMaths, g.FormulaShapePagesUnchecked)
 	}
 }

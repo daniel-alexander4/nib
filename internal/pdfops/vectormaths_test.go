@@ -19,6 +19,7 @@ import (
 	"context"
 	"fmt"
 	"math"
+	"math/rand/v2"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -42,7 +43,8 @@ const (
 	vectorLineReachEm  = 4.0 // a prose run beside a formula, within this many of its ems, shares its line
 	vectorBodyEm       = 0.5 // a prose line's body: from its baseline up this many of its ems (the x-height, rounded up)
 	vectorBodyShare    = 0.5 // how much of that body a label must cover to share the line
-	vectorSampleLabels = 40  // the seeded sample a second reader checks against the drawn page
+	vectorSampleLabels = 40  // the seeded sample a second reader checks against the drawn page (sample.tsv)
+	vectorSampleSeed   = 234 // its seed: the same list gives the same sample
 )
 
 // pictureAlt is a Figure alt that describes a picture rather than speaking a formula: OpenStax writes "A graph of …",
@@ -184,24 +186,39 @@ type vectorRegion struct {
 }
 
 // vectorMathsRegions is what the export kept as shape-drawn maths: every span the stage marked `Vector`.
-func vectorMathsRegions(pdf []byte) ([]vectorRegion, time.Duration, error) {
+func vectorMathsRegions(pdf []byte) ([]vectorRegion, int, time.Duration, error) {
 	start := time.Now()
 	d, err := ExportReadWith(context.Background(), pdf, nil, ExportOptions{})
 	took := time.Since(start)
 	if err != nil {
-		return nil, took, err
+		return nil, 0, took, err
 	}
 	var out []vectorRegion
+	unchecked := 0 // pages whose shapes were not looked at (the stage's budget, or the carve-out's cap)
 	for _, pg := range d.Pages {
-		for _, para := range pg.Paragraphs {
+		unchecked += pg.Formulas.VectorBudget
+		add := func(para ExportParagraph) {
 			for _, s := range para.Spans {
 				if s.Math != nil && s.Math.Vector {
 					out = append(out, vectorRegion{pg.Page, s.Math.Rect})
 				}
 			}
 		}
+		for _, para := range pg.Paragraphs {
+			add(para)
+		}
+		// A formula in a table's cell is the stage's too: the runs go through the table grouping (P05 phase-close review).
+		for _, tb := range pg.Tables {
+			for _, row := range tb.Rows {
+				for _, c := range row {
+					for _, para := range c.Paragraphs {
+						add(para)
+					}
+				}
+			}
+		}
 	}
-	return out, took, nil
+	return out, unchecked, took, nil
 }
 
 func rectArea(r MapRect) float64 {
@@ -220,7 +237,8 @@ type vectorScore struct {
 
 // scoreVectorMaths judges regions against labels. A label is found when regions cover vectorCoverShare of its area; a
 // region is a false positive when formula labels (inline or display) cover less than that share of it. A region on a
-// picture's label is counted apart: neither found maths nor, by the labels, a formula.
+// picture's label is counted apart (onPicture, a graph's point), and the verdict counts it false too: it is a picture
+// cut that holds no formula. A region on a display label is true: the picture holds a formula.
 func scoreVectorMaths(labels []vectorLabel, regions []vectorRegion) vectorScore {
 	var s vectorScore
 	for _, l := range labels {
@@ -279,7 +297,7 @@ func (s vectorScore) verdict() (string, string) {
 	recall := float64(s.inlineFound) / float64(s.inline)
 	fp := 0.0
 	if s.regions > 0 {
-		fp = float64(s.falsePositives) / float64(s.regions)
+		fp = float64(s.falsePositives+s.onPicture) / float64(s.regions)
 	}
 	if recall >= vectorRecallFloor && fp <= vectorFPCeiling {
 		return "go", fmt.Sprintf("recall %.3f >= %.2f, false positives %.3f <= %.2f", recall, vectorRecallFloor, fp, vectorFPCeiling)
@@ -319,34 +337,39 @@ func TestVectorMathsCorpus(t *testing.T) {
 	var labelsTSV strings.Builder
 	labelsTSV.WriteString("doc\tpage\tx0\ty0\tx1\ty1\tkind\talt\n")
 	var times []time.Duration
-	pages := 0
+	var inlineRows []string // every inline label's labels.tsv line, for the seeded sample
+	pages, failed := 0, 0
 	for _, p := range parseVectorMathsList(string(raw)) {
 		pdf, err := os.ReadFile(p)
 		if err != nil {
 			t.Errorf("NOT RUN: %s: %v", p, err)
+			failed++
 			continue
 		}
 		labels, err := vectorMathsLabels(pdf)
 		if err != nil {
 			t.Errorf("%s: the labels could not be read: %v", filepath.Base(p), err)
+			failed++
 			continue
 		}
-		regions, took, err := vectorMathsRegions(pdf)
+		regions, unchecked, took, err := vectorMathsRegions(pdf)
 		if err != nil {
 			t.Errorf("%s: the export failed: %v", filepath.Base(p), err)
+			failed++
 			continue
 		}
 		ictx, err := inspectionRead(pdf)
 		if err != nil {
 			t.Errorf("%s: %v", filepath.Base(p), err)
+			failed++
 			continue
 		}
 		n := len(pdfread.Pages(ictx))
 		pages += n
 		times = append(times, took/time.Duration(max(n, 1)))
 		s := scoreVectorMaths(labels, regions)
-		fmt.Printf("VECTORMATHS doc=%s pages=%d inline=%d/%d display=%d/%d pictures=%d regions=%d false-positives=%d on-pictures=%d export=%s\n",
-			filepath.Base(p), n, s.inlineFound, s.inline, s.displayFound, s.display, s.pictures, s.regions, s.falsePositives, s.onPicture, took.Round(time.Millisecond))
+		fmt.Printf("VECTORMATHS doc=%s pages=%d inline=%d/%d display=%d/%d pictures=%d regions=%d false-positives=%d on-pictures=%d unchecked-pages=%d export=%s\n",
+			filepath.Base(p), n, s.inlineFound, s.inline, s.displayFound, s.display, s.pictures, s.regions, s.falsePositives, s.onPicture, unchecked, took.Round(time.Millisecond))
 		all.inline += s.inline
 		all.inlineFound += s.inlineFound
 		all.display += s.display
@@ -363,13 +386,24 @@ func TestVectorMathsCorpus(t *testing.T) {
 			case l.inline:
 				kind = "inline"
 			}
-			fmt.Fprintf(&labelsTSV, "%s\t%d\t%.5f\t%.5f\t%.5f\t%.5f\t%s\t%s\n", filepath.Base(p), l.page, l.rect[0], l.rect[1], l.rect[2], l.rect[3], kind,
+			row := fmt.Sprintf("%s\t%d\t%.5f\t%.5f\t%.5f\t%.5f\t%s\t%s\n", filepath.Base(p), l.page, l.rect[0], l.rect[1], l.rect[2], l.rect[3], kind,
 				strings.ReplaceAll(l.alt, "\t", " "))
+			labelsTSV.WriteString(row)
+			if kind == "inline" {
+				inlineRows = append(inlineRows, row)
+			}
 		}
 	}
 	if out != "" {
 		if err := os.WriteFile(filepath.Join(out, "labels.tsv"), []byte(labelsTSV.String()), 0o644); err != nil {
 			t.Errorf("the labels could not be written: %v", err)
+		}
+		// The seeded sample a second reader checks against the drawn page: the same list gives the same 40.
+		rng := rand.New(rand.NewPCG(vectorSampleSeed, 0))
+		rng.Shuffle(len(inlineRows), func(i, j int) { inlineRows[i], inlineRows[j] = inlineRows[j], inlineRows[i] })
+		sample := "doc\tpage\tx0\ty0\tx1\ty1\tkind\talt\n" + strings.Join(inlineRows[:min(vectorSampleLabels, len(inlineRows))], "")
+		if err := os.WriteFile(filepath.Join(out, "sample.tsv"), []byte(sample), 0o644); err != nil {
+			t.Errorf("the sample could not be written: %v", err)
 		}
 	}
 	sort.Slice(times, func(i, j int) bool { return times[i] < times[j] })
@@ -378,6 +412,10 @@ func TestVectorMathsCorpus(t *testing.T) {
 		med = times[len(times)/2]
 	}
 	v, why := all.verdict()
+	if failed > 0 {
+		// A document that was not measured is a run that did not measure the list: no verdict over the rest.
+		v, why = "error", fmt.Sprintf("%d listed document(s) not measured", failed)
+	}
 	fmt.Printf("VECTORMATHS total pages=%d inline=%d/%d display=%d/%d pictures=%d regions=%d false-positives=%d on-pictures=%d export-per-page(median doc)=%s\n",
 		pages, all.inlineFound, all.inline, all.displayFound, all.display, all.pictures, all.regions, all.falsePositives, all.onPicture, med.Round(time.Millisecond))
 	fmt.Printf("VECTORMATHS verdict=%s %s\n", v, why)
@@ -403,9 +441,10 @@ func TestTheVectorMathsScoreCountsWhatItSays(t *testing.T) {
 		{1, MapRect{0.95, 0.95, 0.99, 0.99}}, // on nothing
 		{2, MapRect{0.1, 0.1, 0.2, 0.2}},     // the first label's place on another page: on nothing
 		{1, MapRect{0.39, 0.1, 0.49, 0.2}},   // a tenth on the second label, the rest on nothing: false
+		{1, MapRect{0.1, 0.4, 0.2, 0.5}},     // on the display label: a true region (it holds a formula)
 	}
 	s := scoreVectorMaths(labels, regions)
-	want := vectorScore{inline: 2, display: 1, pictures: 1, inlineFound: 1, regions: 6, falsePositives: 3, onPicture: 1}
+	want := vectorScore{inline: 2, display: 1, displayFound: 1, pictures: 1, inlineFound: 1, regions: 7, falsePositives: 3, onPicture: 1}
 	if s != want {
 		t.Errorf("score %+v, want %+v", s, want)
 	}
@@ -420,5 +459,8 @@ func TestTheVectorMathsScoreCountsWhatItSays(t *testing.T) {
 	}
 	if v, _ := (vectorScore{inline: 100, inlineFound: 100, regions: 100, falsePositives: 6}).verdict(); v != "no-go" {
 		t.Errorf("false positives 0.06: verdict %s, want no-go", v)
+	}
+	if v, _ := (vectorScore{inline: 100, inlineFound: 100, regions: 100, falsePositives: 3, onPicture: 3}).verdict(); v != "no-go" {
+		t.Errorf("three false and three on pictures: verdict %s, want no-go (a region on a picture is no formula)", v)
 	}
 }
