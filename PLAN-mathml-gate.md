@@ -27,7 +27,7 @@
   - After creating its environment, the reader also calls the runtime's API to disable telemetry events.
   - Run here 2026-12-09: a `CGO_ENABLED=0` purego program's C `getenv` sees both a variable from its starting environment and one set by `os.Setenv`, on Linux. Windows is unverified.
   - The no-network test watches system calls (`strace -f -e trace=socket,connect`, Linux) and goes red on any `AF_INET`/`AF_INET6` socket. It no longer relies only on a refused connect, which leaves no trace. P01.S02 shows the socket half red too, by running the reader with the variable unset under the watch. Until then only the file half has been seen red. Every other target's run is an `external-validation.md` line that blocks that target's release (P03).
-  - Whether the libraries ship with the uploader compiled out everywhere is Dan's question 1 (closing batch).
+  - ~~Whether the libraries ship with the uploader compiled out everywhere is Dan's question 1 (closing batch).~~ **Dan, 2026-12-09: B.** The shipped libraries are Microsoft's official builds with telemetry switched off by the start environment, the API call and the socket-watch test above. The uploader is compiled out only where Nib builds the runtime itself (darwin/amd64, G6). The premise memo's "must use a build with the uploader compiled out" is superseded by this answer.
 
 ## Decisions
 
@@ -73,6 +73,7 @@ ONNX Runtime needs a native library, and nib is pure Go (L4). The reader is a se
   - the model's MIT notice with its revision;
   - a notices census over the archive's own file list.
   The licence review of the model's unstated training data is out of this arc (`/licensereview`), and is recorded as residue.
+  **(licence check, 2026-12-09)** Every component's licence is compatible with Nib's AGPLv3: ONNX Runtime MIT; its notices list permissive licences, Eigen under MPL-2.0 (not marked "Incompatible With Secondary Licenses"), and Mbed TLS taken under Apache-2.0; pure-onnx MIT; purego Apache-2.0; the model MIT on its card. MPL-2.0 adds one duty when its code ships as a binary: the archive's notices say where Eigen's source is available (ONNX Runtime's published source tree). Two things are unknown rather than in conflict: the weights have no LICENSE file of their own, and the training data is unnamed.
 **(plan-review pin: where the reader lives, 2026-12-09)** *(supersedes D3's "beside its own executable, then in the per-user data directory, then on PATH" as the lookup order)* The .deb puts nib in `/usr/bin` (`build/nfpm.yaml:40`), where a person cannot unpack an archive. And PATH and the directory beside nib are both places another program can plant a file. So the reader is looked for in exactly one place: the per-user data directory, `<data dir>/nib/mathreader/` (`~/.local/share`, `%LOCALAPPDATA%`, `~/Library/Application Support`). It is never looked for on PATH.
 - On Unix, a candidate whose file or directory is writable by group or others is refused.
 - The library and the model are taken only from the found binary's directory.
