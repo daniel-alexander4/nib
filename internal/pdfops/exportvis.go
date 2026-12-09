@@ -35,6 +35,9 @@ type ExportVisibility struct {
 	// UnreadGlyphs counts glyphs of the runs kept that have no text the document lets nib read (`PageMap.Unread`): the
 	// page prints more than the export holds.
 	UnreadGlyphs int
+	// ReadGlyphs counts the glyphs of the kept runs, artifacts aside, that were read as text and are not spaces: what the
+	// page holds that the export can write, set against UnreadGlyphs (/pending 1017).
+	ReadGlyphs int
 	// ArtifactText counts runs of text the page draws inside an `/Artifact` sequence (a page number, a running header, a
 	// watermark): the document says it is not content, so no line takes it (`joinsALine`). It was dropped with no count,
 	// and 87 corpus pages lost text the report never named (/pending 949). Counted after every other drop, so a run is
@@ -51,6 +54,7 @@ func (v *ExportVisibility) Add(o ExportVisibility) {
 	v.HiddenText += o.HiddenText
 	v.CoverUntested += o.CoverUntested
 	v.UnreadGlyphs += o.UnreadGlyphs
+	v.ReadGlyphs += o.ReadGlyphs
 	v.ArtifactText += o.ArtifactText
 }
 
@@ -223,6 +227,9 @@ func visibleRuns(pr *pageRuns, vis [4]float64) ExportVisibility {
 		if r.artifact && strings.TrimFunc(r.text, unicode.IsSpace) != "" {
 			v.ArtifactText++
 		}
+		if !r.artifact {
+			v.ReadGlyphs += readGlyphsOf(r)
+		}
 		if !r.decoded {
 			for _, g := range r.glyphs {
 				if !g.decoded {
@@ -297,4 +304,22 @@ func unionArea(boxes [][4]float64) float64 {
 		total += covered * (x1 - x0)
 	}
 	return total
+}
+
+// readGlyphsOf counts a run's glyphs that were read as text and are not spaces. A run with no glyph record counts the
+// runes of its text when it decoded whole.
+func readGlyphsOf(r textRun) int {
+	if len(r.glyphs) == 0 {
+		if !r.decoded {
+			return 0
+		}
+		return len([]rune(strings.Join(strings.Fields(r.text), "")))
+	}
+	n := 0
+	for _, g := range r.glyphs {
+		if g.decoded && strings.TrimFunc(g.text, unicode.IsSpace) != "" {
+			n++
+		}
+	}
+	return n
 }

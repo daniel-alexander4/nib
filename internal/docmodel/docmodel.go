@@ -212,10 +212,20 @@ func (b Block) Text() string {
 }
 
 // Meta is what the document says of itself. Title is never taken from a source path; Lang is the catalog's, else "und".
+// Author is the name the caller gave (`nib export --author`), "" for none; like Title it is never read from the PDF.
+// Cover is a picture the caller gave for the book's cover (`nib export --cover`); only the EPUB writer has a place for it.
 type Meta struct {
-	Title string
-	Lang  string
-	Dir   string
+	Title  string
+	Author string
+	Lang   string
+	Dir    string
+	Cover  *Cover
+}
+
+// Cover is a cover picture the caller supplied, checked by `exportdoc.CoverOf`: its bytes as given and "jpg" or "png".
+type Cover struct {
+	Data []byte
+	Ext  string
 }
 
 // FlaggedPage is a page the export read with a stated limit.
@@ -257,6 +267,9 @@ type Report struct {
 	OffPage       int
 	CoverUntested int
 	UnreadGlyphs  int
+	// ReadGlyphs counts the glyphs of the kept runs that were read as text (spaces aside): the measure UnreadGlyphs is
+	// judged against when an export is refused because most of the document could not be read (`exportdoc.Refused`).
+	ReadGlyphs int
 	// ArtifactText counts runs of text the document marks as an artifact (page numbers, running headers, watermarks), left
 	// out of every export (/pending 949).
 	ArtifactText int

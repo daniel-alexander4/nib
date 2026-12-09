@@ -102,7 +102,7 @@ func Write(ctx context.Context, doc docmodel.Document) ([]byte, error) {
 	docRels += `</Relationships>`
 
 	core := hdr + `<cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" ` +
-		`xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:title>` + xmlw.Esc(xmlw.Title(doc.Meta)) + `</dc:title><dc:language>` +
+		`xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:title>` + xmlw.Esc(xmlw.Title(doc.Meta)) + `</dc:title>` + xmlw.Creator(doc.Meta.Author) + `<dc:language>` +
 		xmlw.Esc(xmlw.LangTag(doc.Meta.Lang)) + `</dc:language></cp:coreProperties>`
 	app := hdr + `<Properties xmlns="http://schemas.openxmlformats.org/officeDocument/2006/extended-properties"><Application>Nib</Application></Properties>`
 

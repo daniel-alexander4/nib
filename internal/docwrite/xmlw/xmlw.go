@@ -86,6 +86,15 @@ func Title(m docmodel.Meta) string {
 	return "Document"
 }
 
+// Creator is a Dublin Core creator element for author, "" when there is none: the EPUB, Word and PowerPoint packages
+// all name a document's author this way.
+func Creator(author string) string {
+	if a := docmodel.OneLine(author); a != "" {
+		return `<dc:creator>` + Esc(a) + `</dc:creator>`
+	}
+	return ""
+}
+
 // MaxPx is the longest side a written picture may have, in 96-dpi pixels: 22 inches, Word's own extent limit.
 const MaxPx = 22 * 96
 

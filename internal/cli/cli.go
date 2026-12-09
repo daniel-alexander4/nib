@@ -107,6 +107,8 @@ const APIVersion = 1
 var capabilities = []string{
 	"images-stdout",           // `nib images IN --out-dir -` writes the pictures to stdout as one framed stream
 	"export-formula-pictures", // `nib export` writes a formula as a picture in docx, odt, pptx, html and epub (PLAN-pdf-maths P02, ADR-231)
+	"export-title-author",     // `nib export --title T --author A` (/pending 1015)
+	"export-cover",            // `nib export --format epub --cover IMAGE` marks the book's cover (/pending 1016)
 }
 
 // printVersion answers `nib version`: "nib 2.18.0", or with --json {"version","api","commands","capabilities"}.

@@ -79,6 +79,14 @@ func Write(ctx context.Context, doc docmodel.Document) ([]byte, error) {
 	var man strings.Builder
 	man.WriteString(`<item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/><item id="content" href="content.xhtml" media-type="application/xhtml+xml"/>`)
 	var entries []ziputil.Entry
+	coverMeta := ""
+	if c := doc.Meta.Cover; c != nil {
+		// EPUB 3's cover-image property, and the EPUB 2 meta older readers still look for (EPUBCheck accepts both).
+		name := "cover." + c.Ext
+		man.WriteString(`<item id="cover-image" href="` + name + `" media-type="` + xmlw.MIME(c.Ext) + `" properties="cover-image"/>`)
+		entries = append(entries, ziputil.Entry{Name: "OEBPS/" + name, Data: c.Data})
+		coverMeta = `<meta name="cover" content="cover-image"/>`
+	}
 	for i, p := range pics {
 		id := "img-" + strconv.Itoa(i+1)
 		man.WriteString(`<item id="` + id + `" href="` + xmlw.Esc(p.Name) + `" media-type="` + xmlw.Esc(p.MIME) + `"/>`)
@@ -89,8 +97,8 @@ func Write(ctx context.Context, doc docmodel.Document) ([]byte, error) {
 		progression = ` page-progression-direction="rtl"`
 	}
 	opf := hdr + `<package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="uid" xml:lang="` + xmlw.Esc(lang) + `"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/">` +
-		`<dc:identifier id="uid">` + identifier(title, body) + `</dc:identifier><dc:title>` + xmlw.Esc(title) + `</dc:title><dc:language>` + xmlw.Esc(lang) + `</dc:language>` +
-		`<meta property="dcterms:modified">` + modified + `</meta></metadata><manifest>` + man.String() + `</manifest><spine` + progression + `><itemref idref="content"/></spine></package>` + "\n"
+		`<dc:identifier id="uid">` + identifier(title, body) + `</dc:identifier><dc:title>` + xmlw.Esc(title) + `</dc:title>` + xmlw.Creator(doc.Meta.Author) + `<dc:language>` + xmlw.Esc(lang) + `</dc:language>` +
+		`<meta property="dcterms:modified">` + modified + `</meta>` + coverMeta + `</metadata><manifest>` + man.String() + `</manifest><spine` + progression + `><itemref idref="content"/></spine></package>` + "\n"
 	container := hdr + `<container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles>` +
 		`<rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/></rootfiles></container>` + "\n"
 

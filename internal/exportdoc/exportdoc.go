@@ -8,8 +8,12 @@
 package exportdoc
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"image"
+	"image/jpeg"
+	"image/png"
 	"sort"
 
 	"nib/internal/docmodel"
@@ -75,6 +79,63 @@ func Title(s string) string {
 	return t
 }
 
+// Author is the author's name the caller gave, folded to one line and capped as Title is; "" stays "" (no author is
+// written). Like the title it is never the PDF's own /Author.
+func Author(s string) string {
+	t := docmodel.OneLine(s)
+	if r := []rune(t); len(r) > 200 {
+		t = string(r[:200])
+	}
+	return t
+}
+
+// Options are what a caller says about the export beyond its format: the title the user confirmed (Title), the author's
+// name (Author) and a cover picture (Cover, EPUB only). The zero value is the window's old call with no title.
+type Options struct {
+	Title  string
+	Author string
+	Cover  []byte
+}
+
+// MaxCoverBytes and MaxCoverPixels bound a cover picture: a cover is one picture of a page, and the bounds are well past
+// any e-reader's screen (a 4K screen is 8.3 MP).
+const (
+	MaxCoverBytes  = 16 << 20
+	MaxCoverPixels = 40_000_000
+)
+
+// ErrCover is a cover the export will not carry: not a JPEG or PNG, unreadable, or past MaxCoverBytes/MaxCoverPixels.
+// ErrCoverFormat is a cover asked of a format with no place for one (every format but epub).
+var (
+	ErrCover       = errors.New("the cover must be a JPEG or PNG picture of at most 16 MiB and 40 megapixels")
+	ErrCoverFormat = errors.New("only an EPUB has a cover")
+)
+
+// CoverOf checks a cover picture and names its type. Its header alone is decoded (the dimensions), never its pixels:
+// the bytes are carried as given.
+func CoverOf(b []byte) (*docmodel.Cover, error) {
+	if len(b) == 0 || len(b) > MaxCoverBytes {
+		return nil, ErrCover
+	}
+	var cfg image.Config
+	var err error
+	ext := ""
+	switch {
+	case bytes.HasPrefix(b, []byte{0xFF, 0xD8, 0xFF}):
+		cfg, err = jpeg.DecodeConfig(bytes.NewReader(b))
+		ext = "jpg"
+	case bytes.HasPrefix(b, []byte("\x89PNG\r\n\x1a\n")):
+		cfg, err = png.DecodeConfig(bytes.NewReader(b))
+		ext = "png"
+	default:
+		return nil, ErrCover
+	}
+	if err != nil || cfg.Width <= 0 || cfg.Height <= 0 || int64(cfg.Width)*int64(cfg.Height) > MaxCoverPixels {
+		return nil, ErrCover
+	}
+	return &docmodel.Cover{Data: b, Ext: ext}, nil
+}
+
 // ErrUnknownFormat is a format word not in Formats.
 var ErrUnknownFormat = errors.New("format must be md, html, txt, docx, odt, epub or pptx")
 
@@ -104,14 +165,24 @@ type Result struct {
 // it. A cancelled ctx returns the context's error; `pdfops.ErrShuttingDown` is Nib closing; `pdfops.ErrEncrypted` an
 // encrypted document; `ErrUnwritten` a writer that failed; `ErrTooManySlides`/`ErrTooLarge` the
 // presentation's caps; any other error a document the reader could not read.
-func Export(ctx context.Context, pdf []byte, format, title string) (Result, error) {
+func Export(ctx context.Context, pdf []byte, format string, o Options) (Result, error) {
 	f, ok := Formats[format]
 	if !ok {
 		return Result{}, ErrUnknownFormat
 	}
-	title = Title(title)
+	var cover *docmodel.Cover
+	if o.Cover != nil {
+		if format != "epub" {
+			return Result{}, ErrCoverFormat
+		}
+		var err error
+		if cover, err = CoverOf(o.Cover); err != nil {
+			return Result{}, err
+		}
+	}
+	title, author := Title(o.Title), Author(o.Author)
 	if f.Slides {
-		body, rep, empty, wrote, err := Slides(ctx, pdf, title)
+		body, rep, empty, wrote, err := Slides(ctx, pdf, title, author)
 		if err != nil {
 			return Result{Report: rep}, err
 		}
@@ -120,10 +191,11 @@ func Export(ctx context.Context, pdf []byte, format, title string) (Result, erro
 		}
 		return Result{Body: body, Report: rep, Empty: empty || len(body) == 0, WroteText: wrote}, nil
 	}
-	model, err := read.Read(ctx, pdf, read.Options{Title: title, Pictures: f.Pictures})
+	model, err := read.Read(ctx, pdf, read.Options{Title: title, Author: author, Pictures: f.Pictures})
 	if err != nil {
 		return Result{}, err
 	}
+	model.Meta.Cover = cover
 	res := Result{Report: model.Report, WroteText: wroteText(model.Blocks)}
 	if len(model.Blocks) == 0 {
 		res.Empty = true
@@ -154,7 +226,7 @@ func wroteText(blocks []docmodel.Block) bool {
 const (
 	CauseEncrypted    = "encrypted"      // pdfops.ErrEncrypted: the document is encrypted and opens with no password
 	CauseNoText       = "no-text"        // every page is a scan (no glyph, its picture carried) and nothing was written as text
-	CauseUnreadGlyphs = "unread-glyphs"  // nothing to write, and characters the document does not let Nib read as text
+	CauseUnreadGlyphs = "unread-glyphs"  // more of the document's characters could not be read as text than could (or nothing to write and some could not)
 	CauseEmpty        = "empty"          // nothing to write for any other reason (text covered, hidden, off the page)
 	CauseTooManyPages = "too-many-pages" // ErrTooManySlides: more pages than a presentation holds (pptx only)
 	CauseTooLarge     = "too-large"      // ErrTooLarge: more picture bytes than a presentation holds (pptx only)
@@ -168,6 +240,11 @@ const (
 func Refused(r Result) string {
 	switch {
 	case r.Empty && r.Report.UnreadGlyphs > 0:
+		return CauseUnreadGlyphs
+	case r.Report.UnreadGlyphs > r.Report.ReadGlyphs:
+		// Most of what the pages draw could not be read (a music font, a symbol font with no text behind it): what would
+		// be written is the rest — a title, bar numbers — and not the document (/pending 1017). The window still writes
+		// it and says how many characters it could not read; the route asks Refused only of an empty result.
 		return CauseUnreadGlyphs
 	case r.Report.Pages > 0 && len(r.Report.ScannedPages) == r.Report.Pages && !r.WroteText:
 		return CauseNoText
@@ -280,7 +357,7 @@ func FactsOf(rep docmodel.Report, signed bool, unapplied int) Facts {
 // writes a slide per page. The report's per-page counts come from the ONE page helper the flowing read uses
 // (`read.CountPage`, D7's one-count pin), so the facts say the same things (Y3); empty says the pages held neither text
 // nor a picture, wrote that some text was placed.
-func Slides(ctx context.Context, data []byte, title string) (body []byte, rep docmodel.Report, empty, wrote bool, err error) {
+func Slides(ctx context.Context, data []byte, title, author string) (body []byte, rep docmodel.Report, empty, wrote bool, err error) {
 	// The count is asked before the read: the read lays out and decodes every page, and the cap is on the writer's output.
 	if n, perr := pdfops.PageCount(data); perr == nil && n > pptxexport.MaxSlides {
 		return nil, rep, false, false, pptxexport.ErrTooManySlides
@@ -334,7 +411,7 @@ func Slides(ctx context.Context, data []byte, title string) (body []byte, rep do
 	for i, m := range at {
 		pics[m] = crops[i]
 	}
-	body, counts, err := pptxexport.Write(ctx, ed, title, pics)
+	body, counts, err := pptxexport.Write(ctx, ed, title, author, pics)
 	if err != nil {
 		if errors.Is(err, pptxexport.ErrTooManySlides) || errors.Is(err, pptxexport.ErrTooLarge) || ctx.Err() != nil {
 			return nil, rep, false, false, err

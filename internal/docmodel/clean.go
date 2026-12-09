@@ -74,11 +74,11 @@ func BidiControls(s string) (n int) {
 }
 
 // BidiControlsIn counts the controls Clean will drop from the model's text — the four fields a writer reads: a span's
-// Text, a block's Marker, an image's Alt and the Meta Title (TestEveryModelStringIsCountedOrNamed holds that a string
+// Text, a block's Marker, an image's Alt and the Meta Title and Author (TestEveryModelStringIsCountedOrNamed holds that a string
 // field added to the model is counted or named an exemption). The reader puts the sum in Report.BidiControls, so the
 // export can say text-direction controls were removed instead of removing them silently.
 func BidiControlsIn(d Document) (n int) {
-	n = BidiControls(d.Meta.Title)
+	n = BidiControls(d.Meta.Title) + BidiControls(d.Meta.Author)
 	spans := func(ss []Span) {
 		for _, sp := range ss {
 			n += BidiControls(sp.Text)

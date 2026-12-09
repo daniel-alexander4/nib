@@ -23,7 +23,7 @@ const exitRefused = 3
 var refusalWords = map[string]string{
 	exportdoc.CauseEncrypted:    "the document is encrypted; remove its password first (nib decrypt)",
 	exportdoc.CauseNoText:       "every page is a picture with no text (a scan); run OCR in Nib first",
-	exportdoc.CauseUnreadGlyphs: "the document's characters cannot be read as text, so there is nothing to export",
+	exportdoc.CauseUnreadGlyphs: "more of the document's characters cannot be read as text than can (a music or symbol font, or text with no character map), so the export would not hold the document",
 	exportdoc.CauseEmpty:        "the document has no text or pictures to export",
 	exportdoc.CauseTooManyPages: "the document has more pages than a presentation Nib writes",
 	exportdoc.CauseTooLarge:     "the document's pictures are more than a presentation Nib writes",
@@ -37,14 +37,17 @@ const causeDegraded = "degraded"
 // the same facts (`exportdoc.FactsOf`). Nothing is written on a refusal; `--json` prints the facts to stdout either way.
 func cmdExport(args []string) int {
 	fs := flag.NewFlagSet("nib export", flag.ContinueOnError)
-	var format, out string
+	var format, out, title, author, coverPath string
 	var asJSON, strict bool
 	fs.StringVar(&format, "format", "", "the format to write: "+strings.Join(exportdoc.Names(), ", ")+" (required)")
 	fs.StringVar(&out, "o", "", "the file to write, or - for stdout (required)")
 	fs.StringVar(&out, "out", "", "the same as -o")
 	fs.BoolVar(&asJSON, "json", false, "print what the export did not carry, as JSON, to stdout (not with -o -)")
+	fs.StringVar(&title, "title", "", "the document's title in the export (default \"Document\"; never read from the PDF)")
+	fs.StringVar(&author, "author", "", "the author's name in the export's metadata (md and txt have no place for it)")
+	fs.StringVar(&coverPath, "cover", "", "a JPEG or PNG file to mark as the book's cover (epub only)")
 	fs.BoolVar(&strict, "strict", false, "refuse (exit 3) when a formula fell to its text in a format that carries pictures")
-	fs.Usage = usageFunc(fs, "nib export --format "+strings.Join(exportdoc.Names(), "|")+" IN -o OUT [--json] [--strict]",
+	fs.Usage = usageFunc(fs, "nib export --format "+strings.Join(exportdoc.Names(), "|")+" IN -o OUT [--title T] [--author A] [--cover IMAGE] [--json] [--strict]",
 		"Write a PDF as another format, read as the window's Document as… reads it (docs/cli-machine-readable.md). IN may be - (stdin). "+
 			"A document refusal (encrypted, no-text, unread-glyphs, empty; degraded with --strict) exits 3 with its cause on stderr and writes nothing.")
 	if code, ok := parse(fs, args); !ok {
@@ -70,6 +73,25 @@ func cmdExport(args []string) int {
 		errf("-o names the input: the export is not a PDF and would replace the document")
 		return 1
 	}
+	var cover []byte
+	if coverPath != "" {
+		if format != "epub" {
+			errf("--cover: %v", exportdoc.ErrCoverFormat)
+			return 1
+		}
+		b, err := os.ReadFile(coverPath)
+		if err == nil && len(b) > exportdoc.MaxCoverBytes {
+			err = exportdoc.ErrCover
+		}
+		if err == nil {
+			_, err = exportdoc.CoverOf(b)
+		}
+		if err != nil {
+			errf("--cover: %v", err)
+			return 1
+		}
+		cover = b
+	}
 	pdf, err := readInput(in)
 	if err != nil {
 		errf("%v", err)
@@ -77,7 +99,7 @@ func cmdExport(args []string) int {
 	}
 	ctx, stop := interruptContext()
 	defer stop()
-	res, err := exportdoc.Export(ctx, pdf, format, "")
+	res, err := exportdoc.Export(ctx, pdf, format, exportdoc.Options{Title: title, Author: author, Cover: cover})
 	facts := exportdoc.FactsOf(res.Report, sign.HasSignatureBlob(pdf), 0)
 	cause := ""
 	switch {

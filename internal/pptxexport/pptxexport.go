@@ -113,10 +113,10 @@ func Formulas(pg pdfops.ExportPage) []*pdfops.ExportMath {
 	return out
 }
 
-// Write builds the presentation. title is the name the caller confirmed. pics is the crop door's answer for each formula
+// Write builds the presentation. title is the name the caller confirmed, author the author's name or "". pics is the crop door's answer for each formula
 // (`Formulas`): a formula with a picture is drawn at its own place on the slide and its text is not written again in its
 // text box; any other is its text, as it always was.
-func Write(ctx context.Context, doc pdfops.ExportDoc, title string, pics map[*pdfops.ExportMath]pdfops.FormulaCrop) ([]byte, Counts, error) {
+func Write(ctx context.Context, doc pdfops.ExportDoc, title, author string, pics map[*pdfops.ExportMath]pdfops.FormulaCrop) ([]byte, Counts, error) {
 	pictured := func(m *pdfops.ExportMath) (pdfops.FormulaCrop, bool) {
 		if m == nil {
 			return pdfops.FormulaCrop{}, false
@@ -355,7 +355,7 @@ func Write(ctx context.Context, doc pdfops.ExportDoc, title string, pics map[*pd
 	rootRels := hdr + `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="` + rel + `/officeDocument" Target="ppt/presentation.xml"/>` +
 		`<Relationship Id="rId2" Type="http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties" Target="docProps/core.xml"/></Relationships>`
 	core := hdr + `<cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:title>` +
-		xmlw.Esc(docmodel.OneLine(title)) + `</dc:title></cp:coreProperties>`
+		xmlw.Esc(docmodel.OneLine(title)) + `</dc:title>` + xmlw.Creator(author) + `</cp:coreProperties>`
 
 	master := hdr + `<p:sldMaster ` + nsA + ` ` + nsR + ` ` + nsP + `><p:cSld><p:bg><p:bgRef idx="1001"><a:schemeClr val="bg1"/></p:bgRef></p:bg><p:spTree><p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr>` +
 		`<p:grpSpPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="0" cy="0"/><a:chOff x="0" y="0"/><a:chExt cx="0" cy="0"/></a:xfrm></p:grpSpPr></p:spTree></p:cSld>` +

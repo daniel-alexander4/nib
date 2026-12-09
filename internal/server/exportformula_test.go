@@ -239,7 +239,7 @@ func TestTheTeXFixturesFormulasReachEveryFormat(t *testing.T) {
 	var epubOut []byte
 	for format, f := range exportdoc.Formats {
 		if f.Slides {
-			body, rep, _, _, err := exportdoc.Slides(ctx, pdf, "fixture")
+			body, rep, _, _, err := exportdoc.Slides(ctx, pdf, "fixture", "")
 			if err != nil {
 				t.Fatalf("%s: %v", format, err)
 			}
@@ -453,7 +453,7 @@ func TestAFormulaPictureIsSizedAndLoweredInEveryWriter(t *testing.T) {
 		Rect: pdfops.MapRect{0.1, 0.2, 0.9, 0.6}, Size: 10,
 		Spans: []pdfops.ExportSpan{{Text: "alpha "}, {Text: "x^2", Math: m}, {Text: " omega"}}}}}
 	for _, pics := range []map[*pdfops.ExportMath]pdfops.FormulaCrop{nil, {m: {Outcome: docmodel.MathOutcomePicture, Data: buf.Bytes()}}} {
-		out, c, err := pptxexport.Write(ctx, pdfops.ExportDoc{Pages: []pdfops.ExportPage{pg}}, "t", pics)
+		out, c, err := pptxexport.Write(ctx, pdfops.ExportDoc{Pages: []pdfops.ExportPage{pg}}, "t", "", pics)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -560,7 +560,7 @@ func TestAPptxFormulaWithNoRoomKeepsItsText(t *testing.T) {
 	pg := pdfops.ExportPage{Page: 1, Width: 100, Height: 100, Paragraphs: []pdfops.ExportParagraph{{
 		Rect: pdfops.MapRect{0.1, 0.2, 0.9, 0.6}, Size: 10,
 		Spans: []pdfops.ExportSpan{{Text: "alpha "}, {Text: "x^2", Math: m}, {Text: " omega"}}}}}
-	out, c, err := pptxexport.Write(context.Background(), pdfops.ExportDoc{Pages: []pdfops.ExportPage{pg}}, "t",
+	out, c, err := pptxexport.Write(context.Background(), pdfops.ExportDoc{Pages: []pdfops.ExportPage{pg}}, "t", "",
 		map[*pdfops.ExportMath]pdfops.FormulaCrop{m: {Outcome: docmodel.MathOutcomePicture, Data: buf.Bytes()}})
 	if err != nil {
 		t.Fatal(err)

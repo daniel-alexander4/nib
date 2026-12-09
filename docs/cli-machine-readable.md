@@ -42,12 +42,20 @@ and a new one is an addition. The ones there are:
 - `images-stdout` — `nib images IN --out-dir -` writes the pictures to stdout as the stream below. A nib without the key has neither.
 - `export-formula-pictures` — `nib export` writes each formula of a TeX-made PDF as a picture in `docx`, `odt`, `pptx`, `html` and
   `epub` (when pdftocairo is found), and counts every formula in its `--json` facts. A nib without the key has no `export` formula keys.
+- `export-title-author` — `nib export` takes `--title` and `--author`. A nib without the key titles every export "Document" and names no author.
+- `export-cover` — `nib export --format epub` takes `--cover IMAGE` and marks that picture as the book's cover.
 
-## `nib export --format FORMAT IN -o OUT [--json] [--strict]`
+## `nib export --format FORMAT IN -o OUT [--title T] [--author A] [--cover IMAGE] [--json] [--strict]`
 
 Writes `IN` (`-` for stdin) as `FORMAT` — `md`, `html`, `txt`, `docx`, `odt`, `epub` or `pptx` — through the same read and writers as the
 window's *Document as…* (ADR-231). `-o -` writes the file to stdout (refused onto a terminal, and refused with `--json`: stdout is the
 file); `-o` naming `IN` itself is refused (the export is not a PDF). Nothing is written on a refusal.
+
+`--title` is the document's title in the export (one line, at most 200 characters; without it the title is `Document`, and it is never
+read from the PDF or its file name). `--author` is the author's name in the package's metadata: `dc:creator` in `epub`, `docx` and `pptx`,
+`meta:initial-creator` in `odt`, `<meta name="author">` in `html`; `md` and `txt` have no place for it. `--cover` names a JPEG or PNG
+(at most 16 MiB and 40 megapixels; only its header is decoded and its bytes are carried as given) that becomes the EPUB's `cover-image`;
+with any other format, or a file that is not such a picture, it is a usage error (exit `1`).
 
 `--json` prints one line of JSON to stdout — the same facts the window reads from `X-Nib-Export` — on a refusal, and on success once the
 file is written (a write that fails prints none).
@@ -69,7 +77,9 @@ A **refusal** exits `3`, writes nothing, and puts `export refused: TOKEN: words`
 
 - `encrypted` — the document is password-protected (`nib decrypt` first);
 - `no-text` — every page is a scan (a picture and no text): the window still exports its pages as pictures, a program gets a refusal;
-- `unread-glyphs` — there is nothing to write and the document's characters cannot be read as text;
+- `unread-glyphs` — more of the document's characters cannot be read as text than can (sheet music, a symbol font with no text behind
+  it), or there is nothing to write and some cannot: what would be written is not the document. The window still writes such a
+  document and says how many characters it could not read;
 - `empty` — there is nothing to write for another reason (blank pages, a drawing with no text, text covered, hidden or off the page);
 - `too-many-pages`, `too-large` — `pptx` only: more pages, or more picture bytes, than a presentation Nib writes holds;
 - `degraded` — only with `--strict`: some formula was written as its text in a format that carries pictures (`formulasDegraded` > 0, or

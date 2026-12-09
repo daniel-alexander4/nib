@@ -13,7 +13,7 @@ import (
 // set leaves one page's worth.
 func TestThePageHelperSumsAcrossPages(t *testing.T) {
 	marked := pdfops.ExportPage{
-		Visibility:   pdfops.ExportVisibility{UnreadGlyphs: 2},
+		Visibility:   pdfops.ExportVisibility{UnreadGlyphs: 2, ReadGlyphs: 5},
 		DroppedLinks: map[string]int{"no-span": 3},
 		Formulas:     pdfops.ExportFormulas{OverCap: 5, RuleBudget: 7, VectorMaths: 3, VectorBudget: 1},
 	}
@@ -26,6 +26,9 @@ func TestThePageHelperSumsAcrossPages(t *testing.T) {
 	}
 	if rep.UnreadGlyphs != 4 {
 		t.Errorf("unread glyphs = %d, want 4 (2 on page 1 and 2 on page 3)", rep.UnreadGlyphs)
+	}
+	if rep.ReadGlyphs != 10 {
+		t.Errorf("read glyphs = %d, want 10 (5 on page 1 and 5 on page 3)", rep.ReadGlyphs)
 	}
 	if got := rep.DroppedLinks["no-span"]; got != 6 {
 		t.Errorf("dropped links = %d, want 6 (3 on page 1 and 3 on page 3)", got)

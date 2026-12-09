@@ -48,10 +48,10 @@ func TestBidiControlsInReadsEveryTextFieldAWriterReads(t *testing.T) {
 // TestEveryModelStringIsCountedOrNamed is the census: a string field added to the model is either one BidiControlsIn
 // counts or a row here with its reason, so a new text field cannot be dropped by a writer's Clean uncounted.
 func TestEveryModelStringIsCountedOrNamed(t *testing.T) {
-	counted := map[string]bool{"Meta.Title": true, "Block.Marker": true, "Span.Text": true, "Image.Alt": true}
+	counted := map[string]bool{"Meta.Title": true, "Meta.Author": true, "Block.Marker": true, "Span.Text": true, "Image.Alt": true}
 	exempt := map[string]string{
 		"Meta.Lang": "a language tag the reader sets", "Meta.Dir": "ltr or rtl", "Block.Kind": "an enum", "Block.Dir": "ltr or rtl",
-		"Span.Link": "a destination, judged by xmlw.SafeLink and not by Clean", "Image.Ext": "jpg or png", "Image.Placeholder": "an enum word",
+		"Span.Link": "a destination, judged by xmlw.SafeLink and not by Clean", "Image.Ext": "jpg or png", "Cover.Ext": "jpg or png", "Image.Placeholder": "an enum word",
 		"Math.Outcome": "an enum word from D6's table", "Math.Cause": "an enum word from D6's table",
 		"Math.Parse": "an enum word: the parser's causes (D6's four and parser-panic)",
 	}

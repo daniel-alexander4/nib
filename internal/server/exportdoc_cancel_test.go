@@ -202,16 +202,16 @@ func TestASlidesExportStopsOnACancel(t *testing.T) {
 			pdf = f.PDF
 		}
 	}
-	if body, _, _, _, err := exportdoc.Slides(context.Background(), pdf, "t"); err != nil || len(body) == 0 {
+	if body, _, _, _, err := exportdoc.Slides(context.Background(), pdf, "t", ""); err != nil || len(body) == 0 {
 		t.Fatalf("a live context: %d bytes, %v", len(body), err)
 	}
 	probe := &tripCtx{Context: context.Background()}
-	if _, _, _, _, err := exportdoc.Slides(probe, pdf, "t"); err != nil {
+	if _, _, _, _, err := exportdoc.Slides(probe, pdf, "t", ""); err != nil {
 		t.Fatal(err)
 	}
 	total := probe.calls.Load()
 	for n := int64(1); n <= total; n++ {
-		body, _, _, _, err := exportdoc.Slides(&tripCtx{Context: context.Background(), n: n}, pdf, "t")
+		body, _, _, _, err := exportdoc.Slides(&tripCtx{Context: context.Background(), n: n}, pdf, "t", "")
 		if !errors.Is(err, context.Canceled) || body != nil {
 			t.Fatalf("a cancel at observation %d of %d: %d bytes, err %v", n, total, len(body), err)
 		}
@@ -230,7 +230,7 @@ func TestASlidesExportPastTheCapIsRefusedBeforeTheRead(t *testing.T) {
 		t.Fatal(err)
 	}
 	probe := &tripCtx{Context: context.Background()}
-	if _, _, _, _, err := exportdoc.Slides(probe, pdf, "t"); !errors.Is(err, pptxexport.ErrTooManySlides) {
+	if _, _, _, _, err := exportdoc.Slides(probe, pdf, "t", ""); !errors.Is(err, pptxexport.ErrTooManySlides) {
 		t.Fatalf("%v, want ErrTooManySlides", err)
 	}
 	if n := probe.calls.Load(); n != 0 {
@@ -247,7 +247,7 @@ func TestASlidesExportNamesTheArtifactTextItLeftOut(t *testing.T) {
 			pdf = f.PDF
 		}
 	}
-	if _, rep, _, _, err := exportdoc.Slides(context.Background(), pdf, "t"); err != nil || rep.ArtifactText != 1 {
+	if _, rep, _, _, err := exportdoc.Slides(context.Background(), pdf, "t", ""); err != nil || rep.ArtifactText != 1 {
 		t.Fatalf("slides: ArtifactText = %d, err %v, want 1", rep.ArtifactText, err)
 	}
 }

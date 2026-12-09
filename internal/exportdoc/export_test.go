@@ -1,10 +1,17 @@
 package exportdoc
 
 import (
+	"archive/zip"
 	"bytes"
 	"context"
+	"encoding/binary"
 	"errors"
+	"hash/crc32"
+	"image"
+	"image/png"
+	"io"
 	"os"
+	"strings"
 	"testing"
 
 	"nib/internal/docmodel"
@@ -55,13 +62,13 @@ func TestTheRefusalsAreNamed(t *testing.T) {
 	for _, format := range []string{"md", "pptx"} {
 		t.Run(format, func(t *testing.T) {
 			// Stimulus: the plain document is no refusal at all.
-			if r, err := Export(ctx, fixture(t, "covered"), format, ""); err != nil || Refused(r) != "" || r.Empty || !r.WroteText {
+			if r, err := Export(ctx, fixture(t, "covered"), format, Options{}); err != nil || Refused(r) != "" || r.Empty || !r.WroteText {
 				t.Fatalf("stimulus: the covered fixture = %v, %q, empty %v, text %v; want a plain export", err, Refused(r), r.Empty, r.WroteText)
 			}
-			if _, err := Export(ctx, enc, format, ""); !errors.Is(err, pdfops.ErrEncrypted) {
+			if _, err := Export(ctx, enc, format, Options{}); !errors.Is(err, pdfops.ErrEncrypted) {
 				t.Errorf("encrypted = %v, want pdfops.ErrEncrypted", err)
 			}
-			scan, err := Export(ctx, fixture(t, "scanned"), format, "")
+			scan, err := Export(ctx, fixture(t, "scanned"), format, Options{})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -73,7 +80,7 @@ func TestTheRefusalsAreNamed(t *testing.T) {
 			}
 			// A page that draws a filled box and no glyph and no picture is no scan: nothing to write, `empty` (as at the
 			// route), never `no-text` (review W1).
-			vec, err := Export(ctx, vectorOnly(), format, "")
+			vec, err := Export(ctx, vectorOnly(), format, Options{})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -83,12 +90,15 @@ func TestTheRefusalsAreNamed(t *testing.T) {
 			if got := Refused(vec); got != CauseEmpty {
 				t.Errorf("a page that only draws a box = %q, want empty (it is no scan)", got)
 			}
-			un, err := Export(ctx, unreadable(t), format, "")
+			un, err := Export(ctx, unreadable(t), format, Options{})
 			if err != nil {
 				t.Fatal(err)
 			}
 			if un.Report.UnreadGlyphs == 0 {
 				t.Fatal("stimulus: the blanked fixture reads no unread glyph")
+			}
+			if un.Report.ReadGlyphs != 0 {
+				t.Errorf("the blanked fixture counts %d glyphs read, want 0", un.Report.ReadGlyphs)
 			}
 			if got := Refused(un); got != CauseUnreadGlyphs || !un.Empty || un.Body != nil {
 				t.Errorf("unreadable = %q (empty %v, %d bytes), want unread-glyphs and nothing written", got, un.Empty, len(un.Body))
@@ -99,10 +109,10 @@ func TestTheRefusalsAreNamed(t *testing.T) {
 
 // TestAFormatWordNotInTheTableIsRefused: the table is the only list.
 func TestAFormatWordNotInTheTableIsRefused(t *testing.T) {
-	if _, err := Export(context.Background(), fixture(t, "covered"), "md", ""); err != nil {
+	if _, err := Export(context.Background(), fixture(t, "covered"), "md", Options{}); err != nil {
 		t.Fatalf("stimulus: md = %v", err)
 	}
-	if _, err := Export(context.Background(), fixture(t, "covered"), "rtf", ""); !errors.Is(err, ErrUnknownFormat) {
+	if _, err := Export(context.Background(), fixture(t, "covered"), "rtf", Options{}); !errors.Is(err, ErrUnknownFormat) {
 		t.Errorf("rtf = %v, want ErrUnknownFormat", err)
 	}
 	if len(Names()) != len(Formats) || Names()[0] != "docx" {
@@ -171,5 +181,159 @@ func TestTheFactsAddTheirPairs(t *testing.T) {
 	// And the shape stage's two (ADR-234, ADR-235).
 	if g.FormulasVectorMaths != 4 || g.FormulaShapePagesUnchecked != 2 {
 		t.Errorf("formulasVectorMaths %d, formulaShapePagesUnchecked %d; want 4 and 2", g.FormulasVectorMaths, g.FormulaShapePagesUnchecked)
+	}
+}
+
+// TestMostlyUnreadTextIsRefused (/pending 1017): a result that has something to write is still refused when more glyphs
+// could not be read than could — sheet music writes its title and bar numbers and none of its music. The boundary is
+// strict: as many read as unread is an export. A plain document counts the glyphs it read.
+func TestMostlyUnreadTextIsRefused(t *testing.T) {
+	more := Result{WroteText: true, Report: docmodel.Report{Pages: 2, UnreadGlyphs: 10, ReadGlyphs: 9}}
+	if got := Refused(more); got != CauseUnreadGlyphs {
+		t.Errorf("10 unread beside 9 read = %q, want %q", got, CauseUnreadGlyphs)
+	}
+	even := Result{WroteText: true, Report: docmodel.Report{Pages: 2, UnreadGlyphs: 10, ReadGlyphs: 10}}
+	if got := Refused(even); got != "" {
+		t.Errorf("10 unread beside 10 read = %q, want an export", got)
+	}
+	plain, err := Export(context.Background(), fixture(t, "covered"), "md", Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if plain.Report.ReadGlyphs < 10 || Refused(plain) != "" {
+		t.Errorf("a plain document reads %d glyphs and is refused %q; want its text counted and an export", plain.Report.ReadGlyphs, Refused(plain))
+	}
+}
+
+// zipMember is one member of a written package, "" when there is none.
+func zipMember(t *testing.T, pkg []byte, name string) string {
+	t.Helper()
+	zr, err := zip.NewReader(bytes.NewReader(pkg), int64(len(pkg)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range zr.File {
+		if f.Name == name {
+			rc, err := f.Open()
+			if err != nil {
+				t.Fatal(err)
+			}
+			b, err := io.ReadAll(rc)
+			rc.Close()
+			if err != nil {
+				t.Fatal(err)
+			}
+			return string(b)
+		}
+	}
+	return ""
+}
+
+// TestTheTitleAndAuthorReachEveryFormatThatHasAPlace (/pending 1015): the caller's title and author are in each
+// package's own metadata, escaped; with no author none is written, and md and txt have no place for one.
+func TestTheTitleAndAuthorReachEveryFormatThatHasAPlace(t *testing.T) {
+	where := map[string]struct{ member, title, author string }{
+		"epub": {"OEBPS/content.opf", "<dc:title>A &amp; B</dc:title>", "<dc:creator>Ann &lt;Lee&gt;</dc:creator>"},
+		"docx": {"docProps/core.xml", "<dc:title>A &amp; B</dc:title>", "<dc:creator>Ann &lt;Lee&gt;</dc:creator>"},
+		"pptx": {"docProps/core.xml", "<dc:title>A &amp; B</dc:title>", "<dc:creator>Ann &lt;Lee&gt;</dc:creator>"},
+		"odt":  {"meta.xml", "<dc:title>A &amp; B</dc:title>", "<meta:initial-creator>Ann &lt;Lee&gt;</meta:initial-creator>"},
+		"html": {"", "<title>A &amp; B</title>", `<meta name="author" content="Ann &lt;Lee&gt;">`},
+	}
+	ctx := context.Background()
+	for _, format := range Names() {
+		t.Run(format, func(t *testing.T) {
+			res, err := Export(ctx, fixture(t, "covered"), format, Options{Title: "A & B", Author: "Ann <Lee>"})
+			if err != nil || res.Empty {
+				t.Fatalf("stimulus: %v (empty %v)", err, res.Empty)
+			}
+			bare, err := Export(ctx, fixture(t, "covered"), format, Options{Title: "A & B"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			w, ok := where[format]
+			if !ok {
+				if strings.Contains(string(res.Body), "Ann") {
+					t.Errorf("%s has no place for an author and wrote one", format)
+				}
+				return
+			}
+			got, gotBare := string(res.Body), string(bare.Body)
+			if w.member != "" {
+				got, gotBare = zipMember(t, res.Body, w.member), zipMember(t, bare.Body, w.member)
+			}
+			if !strings.Contains(got, w.title) {
+				t.Errorf("the title is not %s in\n%s", w.title, got)
+			}
+			if !strings.Contains(got, w.author) {
+				t.Errorf("the author is not %s in\n%s", w.author, got)
+			}
+			if strings.Contains(gotBare, "creator") || strings.Contains(gotBare, `name="author"`) {
+				t.Errorf("with no author one was written:\n%s", gotBare)
+			}
+		})
+	}
+}
+
+// pngOf is a w×h PNG, its header rewritten to claim claimW×claimH (0 keeps the real size).
+func pngOf(t *testing.T, w, h, claimW, claimH int) []byte {
+	t.Helper()
+	var b bytes.Buffer
+	if err := png.Encode(&b, image.NewGray(image.Rect(0, 0, w, h))); err != nil {
+		t.Fatal(err)
+	}
+	out := b.Bytes()
+	if claimW > 0 {
+		binary.BigEndian.PutUint32(out[16:], uint32(claimW))
+		binary.BigEndian.PutUint32(out[20:], uint32(claimH))
+		binary.BigEndian.PutUint32(out[29:], crc32.ChecksumIEEE(out[12:29])) // IHDR's CRC over its type and data
+	}
+	return out
+}
+
+// TestACoverIsCarriedIntoTheEPUBAndOnlyThere (/pending 1016): the picture is the book's cover-image item, byte for byte;
+// a cover for any other format, a picture that is not JPEG or PNG, and one past the pixel bound are refused.
+func TestACoverIsCarriedIntoTheEPUBAndOnlyThere(t *testing.T) {
+	ctx := context.Background()
+	cover := pngOf(t, 12, 16, 0, 0)
+	res, err := Export(ctx, fixture(t, "covered"), "epub", Options{Cover: cover})
+	if err != nil {
+		t.Fatal(err)
+	}
+	opf := zipMember(t, res.Body, "OEBPS/content.opf")
+	if !strings.Contains(opf, `<item id="cover-image" href="cover.png" media-type="image/png" properties="cover-image"/>`) ||
+		!strings.Contains(opf, `<meta name="cover" content="cover-image"/>`) {
+		t.Errorf("the package names no cover:\n%s", opf)
+	}
+	if got := zipMember(t, res.Body, "OEBPS/cover.png"); got != string(cover) {
+		t.Errorf("the cover's bytes are %d, want the %d given", len(got), len(cover))
+	}
+	none, err := Export(ctx, fixture(t, "covered"), "epub", Options{})
+	if err != nil || strings.Contains(zipMember(t, none.Body, "OEBPS/content.opf"), "cover") {
+		t.Errorf("with no cover the package names one (%v)", err)
+	}
+	if _, err := Export(ctx, fixture(t, "covered"), "docx", Options{Cover: cover}); !errors.Is(err, ErrCoverFormat) {
+		t.Errorf("a docx cover = %v, want ErrCoverFormat", err)
+	}
+	for name, b := range map[string][]byte{
+		"gif":          []byte("GIF89a\x01\x00\x01\x00\x00\x00\x00;"),
+		"truncated":    cover[:20],
+		"over-pixels":  pngOf(t, 4, 4, 7000, 7000),
+		"empty":        {},
+		"jpeg-garbage": {0xFF, 0xD8, 0xFF, 0x00, 0x01},
+	} {
+		if _, err := Export(ctx, fixture(t, "covered"), "epub", Options{Cover: b}); !errors.Is(err, ErrCover) {
+			t.Errorf("%s: %v, want ErrCover", name, err)
+		}
+	}
+	// A valid picture padded past the byte bound: only that bound refuses it (the header decodes, the pixels are few).
+	big := append(pngOf(t, 4, 4, 0, 0), make([]byte, MaxCoverBytes)...)
+	if _, err := CoverOf(big); !errors.Is(err, ErrCover) {
+		t.Errorf("a cover of %d bytes = %v, want ErrCover", len(big), err)
+	}
+	if _, err := CoverOf(big[:MaxCoverBytes]); err != nil {
+		t.Errorf("a cover of exactly %d bytes = %v, want it carried", MaxCoverBytes, err)
+	}
+	if c, err := CoverOf(pngOf(t, 4, 4, 5000, 8000)); err != nil || c.Ext != "png" {
+		t.Errorf("a cover at exactly the pixel bound = %v, %v; want it carried", c, err)
 	}
 }

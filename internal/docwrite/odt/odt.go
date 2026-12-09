@@ -65,7 +65,7 @@ func Write(ctx context.Context, doc docmodel.Document) ([]byte, error) {
 		man += p
 	}
 	man += `</manifest:manifest>`
-	meta := hdr + `<office:document-meta ` + nsAll + ` office:version="1.3"><office:meta><dc:title>` + xmlw.Esc(xmlw.Title(doc.Meta)) + `</dc:title><dc:language>` +
+	meta := hdr + `<office:document-meta ` + nsAll + ` office:version="1.3"><office:meta><dc:title>` + xmlw.Esc(xmlw.Title(doc.Meta)) + `</dc:title>` + initialCreator(doc.Meta.Author) + `<dc:language>` +
 		xmlw.Esc(xmlw.LangTag(doc.Meta.Lang)) + `</dc:language><meta:generator>Nib</meta:generator></office:meta></office:document-meta>`
 	styles := hdr + `<office:document-styles ` + nsAll + ` office:version="1.3"><office:styles>` + namedStyles + `</office:styles></office:document-styles>`
 	entries := []ziputil.Entry{
@@ -432,3 +432,12 @@ var namedStyles = func() string {
 	}
 	return b.String()
 }()
+
+// initialCreator is ODF's author of the document (meta:initial-creator; dc:creator there means who last changed it), ""
+// when the caller named none.
+func initialCreator(author string) string {
+	if a := docmodel.OneLine(author); a != "" {
+		return `<meta:initial-creator>` + xmlw.Esc(a) + `</meta:initial-creator>`
+	}
+	return ""
+}

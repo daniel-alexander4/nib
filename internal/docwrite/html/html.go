@@ -79,6 +79,9 @@ func Write(ctx context.Context, doc docmodel.Document) ([]byte, error) {
 	b.WriteString("<meta charset=\"utf-8\">\n")
 	b.WriteString("<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; img-src data:; style-src 'unsafe-inline'\">\n")
 	b.WriteString("<meta name=\"generator\" content=\"Nib\">\n")
+	if a := docmodel.OneLine(doc.Meta.Author); a != "" {
+		b.WriteString("<meta name=\"author\" content=\"" + esc(a) + "\">\n")
+	}
 	b.WriteString("<title>" + esc(title) + "</title>\n<style>" + style + "</style>\n</head>\n<body>\n")
 	r := &render{}
 	if err := r.blocks(ctx, doc.Blocks); err != nil {

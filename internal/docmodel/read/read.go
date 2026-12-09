@@ -20,6 +20,8 @@ import (
 // Options are what a caller supplies. Title is never read from a path.
 type Options struct {
 	Title string
+	// Author is the caller's name for the document's author, "" for none (`exportdoc.Author`); never read from the PDF.
+	Author string
 	// Pictures says whether the caller's format carries a formula as a picture (D7's "pictures only when wanted"): true for
 	// html, epub, docx and odt, false for md and txt, which write the text — there every formula is alt-only, cause
 	// not-asked, and no process is started.
@@ -40,7 +42,7 @@ func Read(ctx context.Context, pdf []byte, opts Options) (docmodel.Document, err
 		return docmodel.Document{}, err
 	}
 	tree, at, terr := pdfops.ReadStructureJoined(pdf)
-	doc := docmodel.Document{Meta: docmodel.Meta{Title: opts.Title, Lang: ed.Lang}}
+	doc := docmodel.Document{Meta: docmodel.Meta{Title: opts.Title, Author: opts.Author, Lang: ed.Lang}}
 	if doc.Meta.Lang == "" {
 		doc.Meta.Lang = "und"
 	}
@@ -157,6 +159,7 @@ func CountPage(rep *docmodel.Report, ep pdfops.ExportPage) {
 	rep.OffPage += v.OffPage
 	rep.CoverUntested += v.CoverUntested
 	rep.UnreadGlyphs += v.UnreadGlyphs
+	rep.ReadGlyphs += v.ReadGlyphs
 	rep.ArtifactText += v.ArtifactText
 	rep.UnstyledLines += ep.UnstyledLines
 	rep.OverCapFormulas += ep.Formulas.OverCap

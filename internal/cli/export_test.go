@@ -1,7 +1,12 @@
 package cli
 
 import (
+	"archive/zip"
+	"bytes"
 	"encoding/json"
+	"image"
+	"image/png"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -219,6 +224,66 @@ func TestTheMachineReadableDocNamesEveryExportKey(t *testing.T) {
 	for _, tok := range []string{"encrypted", "no-text", "unread-glyphs", "empty", "degraded"} {
 		if !strings.Contains(string(doc), "- `"+tok+"` — ") {
 			t.Errorf("the doc lists no refusal token `%s`", tok)
+		}
+	}
+}
+
+// TestNibExportTakesATitleAnAuthorAndACover (/pending 1015, 1016): the three flags reach the EPUB's package; --cover on
+// any other format, and a cover that is no picture, are usage errors (exit 1) that write nothing.
+func TestNibExportTakesATitleAnAuthorAndACover(t *testing.T) {
+	dir := t.TempDir()
+	in := filepath.Join(dir, "plain.pdf")
+	if err := os.WriteFile(in, exportFixtureCLI(t, "covered"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var b bytes.Buffer
+	if err := png.Encode(&b, image.NewGray(image.Rect(0, 0, 3, 4))); err != nil {
+		t.Fatal(err)
+	}
+	cover := filepath.Join(dir, "cover.png")
+	notPic := filepath.Join(dir, "cover.txt")
+	if os.WriteFile(cover, b.Bytes(), 0o600) != nil || os.WriteFile(notPic, []byte("not a picture"), 0o600) != nil {
+		t.Fatal("setup")
+	}
+	out := filepath.Join(dir, "book.epub")
+	if _, code, _, stderr := childRun(t, nil, "export", in, "--format", "epub", "-o", out, "--title", "Book One", "--author", "Ann Lee", "--cover", cover); code != 0 {
+		t.Fatalf("exit %d: %s", code, stderr)
+	}
+	pkg, err := os.ReadFile(out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	zr, err := zip.NewReader(bytes.NewReader(pkg), int64(len(pkg)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var opf string
+	for _, f := range zr.File {
+		if f.Name == "OEBPS/content.opf" {
+			rc, _ := f.Open()
+			raw, _ := io.ReadAll(rc)
+			rc.Close()
+			opf = string(raw)
+		}
+	}
+	for _, want := range []string{"<dc:title>Book One</dc:title>", "<dc:creator>Ann Lee</dc:creator>", `properties="cover-image"`} {
+		if !strings.Contains(opf, want) {
+			t.Errorf("%s missing from the package:\n%s", want, opf)
+		}
+	}
+	for name, args := range map[string][]string{
+		"cover-not-epub":  {"export", in, "--format", "docx", "-o", filepath.Join(dir, "x.docx"), "--cover", cover},
+		"cover-not-image": {"export", in, "--format", "epub", "-o", filepath.Join(dir, "y.epub"), "--cover", notPic},
+		"cover-missing":   {"export", in, "--format", "epub", "-o", filepath.Join(dir, "z.epub"), "--cover", filepath.Join(dir, "none.png")},
+	} {
+		_, code, _, stderr := childRun(t, nil, args...)
+		if code != 1 || !strings.Contains(stderr, "--cover") {
+			t.Errorf("%s: exit %d %q, want 1 naming --cover", name, code, stderr)
+		}
+	}
+	for _, f := range []string{"x.docx", "y.epub", "z.epub"} {
+		if _, err := os.Stat(filepath.Join(dir, f)); !os.IsNotExist(err) {
+			t.Errorf("a refused cover wrote %s", f)
 		}
 	}
 }

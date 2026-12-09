@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"context"
 	"encoding/xml"
+	"image"
+	"image/png"
 	"io"
 	"strings"
 	"testing"
@@ -429,4 +431,30 @@ func TestAnEPUBDisplayFormulaIsCentred(t *testing.T) {
 	if n == 0 {
 		t.Error("no content document holds the display formula as a p.formula")
 	}
+}
+
+// TestABookWithAnAuthorAndACoverPassesEpubcheck (/pending 1015, 1016): the creator and the cover-image item are valid
+// EPUB 3 — the package names the cover once, carries its bytes, and EPUBCheck passes it.
+func TestABookWithAnAuthorAndACoverPassesEpubcheck(t *testing.T) {
+	var b bytes.Buffer
+	if err := png.Encode(&b, image.NewGray(image.Rect(0, 0, 60, 80))); err != nil {
+		t.Fatal(err)
+	}
+	d := wtest.Hostile()
+	d.Meta.Author = "Ann & <Lee>"
+	d.Meta.Cover = &docmodel.Cover{Data: b.Bytes(), Ext: "png"}
+	out, err := Write(context.Background(), d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pkg := write(t, d)
+	pkg.WellFormed(t)
+	opf := string(pkg.Files["OEBPS/content.opf"])
+	if strings.Count(opf, `properties="cover-image"`) != 1 || !strings.Contains(opf, "<dc:creator>Ann &amp; &lt;Lee&gt;</dc:creator>") {
+		t.Errorf("the package does not name its cover once and its author:\n%s", opf)
+	}
+	if !bytes.Equal(pkg.Files["OEBPS/cover.png"], b.Bytes()) {
+		t.Error("the cover's bytes are not the ones given")
+	}
+	wtest.EpubCheck(t, out)
 }

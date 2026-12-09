@@ -39,8 +39,8 @@ func TestVersionJSONShapeIsLocked(t *testing.T) {
 	if have := strings.Join(got.Commands, " "); have != want {
 		t.Errorf("commands = %q\n want     %q", have, want)
 	}
-	if have := strings.Join(got.Capabilities, " "); have != "export-formula-pictures images-stdout" {
-		t.Errorf("capabilities = %q, want %q (ADR-225: a capability is added, never renamed or removed without raising APIVersion)", have, "export-formula-pictures images-stdout")
+	if have := strings.Join(got.Capabilities, " "); have != "export-cover export-formula-pictures export-title-author images-stdout" {
+		t.Errorf("capabilities = %q, want %q (ADR-225: a capability is added, never renamed or removed without raising APIVersion)", have, "export-cover export-formula-pictures export-title-author images-stdout")
 	}
 	plain, _ := captureStdout(t, func() int { _, c := Run([]string{"version"}, "9.8.7"); return c })
 	if plain != "nib 9.8.7\n" {
