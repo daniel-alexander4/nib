@@ -25,8 +25,8 @@
 # one result row per document, keyed by source hash, nib and tool versions, so a rerun resumes. Every tool call has a
 # timeout and a build gets its own empty TEXMFVAR, so a font one build generates is never read by the next.
 #
-# The nib in the key is VERSION, HEAD, and a digest of the tree's change against HEAD under internal/, go.mod, go.sum and
-# third_party/ (tracked diff, then each untracked file's name and content); a git that fails is NOT RUN, never an empty
+# The nib in the key is VERSION, HEAD, and a digest of the tree's change against HEAD in the package directories the two
+# scoring tests build from (`go list -deps -test`), go.mod, go.sum and third_party/ (tracked diff, then each untracked file's name and content); a git that fails is NOT RUN, never an empty
 # change. A row is written only for a result the source's bytes decide: a source that was not there (a failed fetch),
 # not the pinned bytes, or whose tools answered an error is looked at again next run. Declared: a build or pandoc run
 # killed by its timeout is not told apart from one that failed, so it is resumed as build-failed/pandoc-failed; delete
@@ -39,6 +39,12 @@
 # more than 5% of the scanned formulas in excluded documents; more than 10% of the listed DOCUMENTS excluded (a document
 # refused before its scan weighs no formula — the list is curated to sources that align here, so below ten sources this
 # means none); more than 10% of the scored documents' formulas unlocated; more than 10% of the regions unjudged.
+#
+# The parser's measurement (D10, ADR-233) prints its own line, `MATHCORPUS parser verdict=go|no-go|insufficient`, and
+# decides the exit status with the carve-out's: anything but go on either is 1. Two inputs select what it reads.
+# NIB_MATHCORPUS_LABELS names the labels file (default $NIB_MATHCORPUS_DIR/labels.jsonl). NIB_MATHCORPUS_REGIONS names
+# hand-written regions for a validation run of the alignment; such a run carries no parse, prints `MATHCORPUS parser
+# NOT RUN`, and exits 3 rather than letting the carve-out's verdict stand for a measurement nobody took.
 #
 # What this harness CANNOT discharge
 #   - A formula with no maths-face glyph (G6), a seedless one, is a miss here like any other; the instrument does not
@@ -232,6 +238,8 @@ NIB_MATHCORPUS_LIST="$LIST" NIB_MATHCORPUS_DIR="$DIR" NIB_PANDOC="$PANDOC" NIB_M
 	go test ./internal/pdfops/ -run '^TestMathCorpus$' -count=1 -timeout 6h -v 2>&1 | tee "$work/score.log" | grep -E "$keep"
 status=${PIPESTATUS[0]}
 grep -q '^MATHCORPUS verdict=NOT-RUN' "$work/score.log" && status=3
+# A run that scored the carve-out but not the parser measured half of what this instrument is for.
+grep -q '^MATHCORPUS parser NOT RUN' "$work/score.log" && [ "$status" -eq 0 ] && status=3
 # A source the list names and this run could not fetch, or refused, is a run that did not measure the list.
 [ $((refused + failed)) -gt 0 ] && [ "$status" -eq 0 ] && status=1
 # The corpus EPUBs, from the inputs TestMathCorpus wrote (each scored source's build).

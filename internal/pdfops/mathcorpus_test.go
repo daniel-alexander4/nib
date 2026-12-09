@@ -76,8 +76,8 @@ func TestMathCorpus(t *testing.T) {
 	for _, b := range bad {
 		t.Errorf("list line not understood: %s", b)
 	}
-	// The script keys a row by the nib that scored it (VERSION, HEAD and the tree's change under internal/, go.mod, go.sum
-	// and third_party/). Run without that key, nothing is resumed and nothing is written: a VERSION alone names no tree.
+	// The script keys a row by the nib that scored it (VERSION, HEAD and the tree's change in the scoring tests' package
+	// directories, go.mod, go.sum and third_party/). Run without that key, nothing is resumed and nothing is written: a VERSION alone names no tree.
 	nibKey, keyed := os.Getenv("NIB_MATHCORPUS_NIB"), true
 	if nibKey == "" {
 		v, _ := os.ReadFile("../../VERSION")
@@ -164,7 +164,7 @@ func TestMathCorpus(t *testing.T) {
 // (P02.S01 T03): every Math span of every paragraph and table cell, its region's rect scaled by the displayed page. Before
 // T03 it returned none, and the run scored a recall of 0 — the instrument's red proof.
 func mathCorpusRegions(pdf []byte) ([]corpusRect, error) {
-	d, err := ExportReadWith(context.Background(), pdf, nil, ExportOptions{Formulas: true}) // the one call an export makes
+	d, err := ExportReadWith(context.Background(), pdf, nil, ExportOptions{Formulas: true}) // the call an export will make once P04 turns the parse on
 	if err != nil {
 		return nil, err
 	}

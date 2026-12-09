@@ -258,7 +258,13 @@ Tasks (from the slice's grill, `memory/grills/2026-12-08-p02s03-counted-said-hea
 - [x] T07 — ADR-231, docs, inventory; probes logged to `scratchpad/p02s03-probes.jsonl`. *(2026-12-08: ADR-231 + index + CLAUDE.md bullet; README (window notice, `nib export` row), docs/cli-machine-readable.md; inventory section in `instruments/pdf-maths-epub.md`; 47 probes, 44 red, survivors: an equivalent mutant (writers already write nothing for an empty model) and `export`'s stateless row (a choice the census cannot force); live check on the built binary)*
 - [x] T08 — /redproof blind pass (25 mutants by an adversary that never read the tests) and the re-run of every voided probe. *(2026-12-08: six real gaps found and tested, each shown red — one unreadable character names `unread-glyphs`, `no-text` needs every page a scan and at least one page, a cut page list says `truncated`, `CountPage` sums unread glyphs and dropped links across pages, `coveredText`/`hiddenText` add both their counts, a finished export is never told "still working"; declared: `Encrypt`'s already-protected wording on an encryption-setup error Nib's fixed AES-256 config never raises, two equivalent mutants (the post-write `--json` branch, `Slides`' body on error))*
 
-### P03 — The parser, measured *(go/no-go)*
+### P03 — The parser, measured *(go/no-go)* *(done 2026-12-09, v2.66.1)*
+*Acceptance ledger (phase close, 2026-12-09, measured at v2.66.0):*
+- [x] the go/no-go numbers recorded in this plan: P03.S01's go/no-go pin (17 sources, 7,101 paired, the bounds) and the per-construct line.
+- [x] recorded in the completed file: `completed.md` "P03.S01 done, D10 NO-GO" carries the corpus size and the bounds.
+- [x] with the corpus size and the bounds: 17 arXiv sources, 7,098 aligned, exclusions 0.053; wrong-upper and correct-lower, and the labelled 40's lower bound ≥ ~9.9%.
+- [x] on no-go, P04 is not built: P04 keeps its block marker, and `ExportOptions.Formulas` is set by no product caller (grep, 2026-12-09).
+Required-run gates: tiers 4 and 6 do not fire (no session, ceremony, delivery, discovery, `p2p` or `rendezvous` code in the phase). The full suite runs over this tree at the close commit. Review `code-reviews/v2.66.0-p03-phase-close-2026-12-09.md`: 0 open.
 **Path:** a region's glyphs and rules → `internal/mathgeom` builds a baseline tree → MathML or a refusal cause → scored against the corpus.
 Goal: know whether geometry reaches D10's thresholds before any MathML ships.
 Exit criteria: the go/no-go numbers recorded (in this plan and the completed file) with the corpus size and the bounds; on no-go, P04 is not built.

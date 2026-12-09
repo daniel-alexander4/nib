@@ -94,6 +94,8 @@ every corpus EPUB with EPUBCheck (`NIB_EPUBCHECK_JAR` names the jar, else `epubc
 `./build/accuracy.sh` and `./build/exportfidelity.sh` it is an instrument and in no tier
 (`TestTheMathsCorpusInstrumentIsInNoTier`); a missing tool, tree or validator is NOT RUN by name and exits non-zero,
 never a pass.
+It also measures the formula parser against D10 (ADR-233): each formula's tree from `internal/mathgeom`, judged
+against pandoc's MathML through `mathml.Canonical`, with its own verdict line; either verdict short of go exits 1.
 
 There is also `./build/dhtlive.sh`, the **one harness that is not hermetic**. It runs
 the self-address probe against the real BitTorrent DHT, because P04.S02's acceptance

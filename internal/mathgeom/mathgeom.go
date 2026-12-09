@@ -60,7 +60,8 @@ type Input struct {
 	WordGapEm float64
 }
 
-// Cause is why a region has no tree; "" when it has one. The words are D6's table's (docmodel's MathCause*).
+// Cause is why a region has no tree; "" when it has one. Four words are D6's table's (docmodel's MathCause*);
+// CausePanic is the caller's, set where a panic was recovered, and has no MathCause* yet (P04 maps Parse to Cause).
 type Cause string
 
 const (
