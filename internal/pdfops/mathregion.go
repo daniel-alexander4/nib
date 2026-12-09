@@ -95,6 +95,10 @@ var mathFaceRows = []struct {
 	{"pxsy", mathSymbols, "pxfonts math symbols"},
 	{"pxex", mathExtension, "pxfonts math extension"},
 	{"esint", mathExtension, "esint's integrals"},
+	{"pazomathblackboardbold", mathSymbols, "mathpazo's \\mathbb (PazoMathBlackboardBold; measured: 2605.18304's ℂ, /pending 1012)"},
+	{"pazomathitalic", mathLetters, "mathpazo's italic Greek (PazoMath-Italic; measured: 2605.18304's δ, π, /pending 1012)"},
+	{"pazomath", mathLetters, "mathpazo's upright Greek and symbols (PazoMath; measured: 2605.18304's Λ, /pending 1012)"},
+	{"stmary", mathSymbols, "St Mary Road symbols (stmaryrd; measured: 2605.18304, /pending 1012)"},
 }
 
 // mathFaceOf is the face table's answer for a run's /BaseFont. TeX Gyre's maths faces (TeXGyreTermesMath,
@@ -110,6 +114,41 @@ func mathFaceOf(baseFont string) mathFace {
 		return mathUnicode
 	}
 	return notMathFace
+}
+
+// mathGreekInProse says a glyph is a Greek letter set in Computer Modern's or Latin Modern's upright prose face, which
+// only a formula sets there: OT1 and T1, the encodings those faces carry text in, have no Greek, and TeX takes `\Theta`,
+// `\Lambda`, `\Psi` and the other upright capitals from the roman face's OT1 slots (/pending 1012: 2603.18367's and
+// 2611.35739's lone `$\Theta$`, `$\Lambda$`, `$\Psi$` were never seeded). Any other face's Greek is a Greek word's.
+func mathGreekInProse(baseFont, text string) bool {
+	c, n := utf8.DecodeRuneInString(text)
+	if n == 0 || n != len(text) || !(c >= 'Α' && c <= 'Ω' || c >= 'α' && c <= 'ω') {
+		return false
+	}
+	key := fontKey(baseFont)
+	return strings.HasPrefix(key, "cmr") || strings.HasPrefix(key, "cmbx") || strings.HasPrefix(key, "lmroman")
+}
+
+// mathTextItalicRows pair a maths family whose letters TeX takes from the prose's own italic face with that face:
+// mathpazo sets a formula's Latin letters in Palatino's text italic (URW Palladio), mathptmx in Times' (Nimbus Roman),
+// so no face table can seed them (/pending 1012: 2605.18304, 1,202 formulas missed, 558 of them one letter).
+var mathTextItalicRows = []struct{ family, italic string }{
+	{"pazomath", "urwpalladiolital"},
+	{"standardsymlslant", "nimbusromno9lreguital"},
+}
+
+// mathTextItalicOf is the italic face whose lone letters are a formula's on this page: the pair's italic, where the page
+// sets a glyph in its maths family — "" on any other page.
+func mathTextItalicOf(runs []textRun) string {
+	for _, r := range runs {
+		key := fontKey(r.baseFont) // every family in the rows is a maths face's, so a text face never matches
+		for _, row := range mathTextItalicRows {
+			if strings.HasPrefix(key, row.family) {
+				return row.italic
+			}
+		}
+	}
+	return ""
 }
 
 // fontKey is a base font's name as the face and variant tables read it: the subset tag off, lower case, letters and
@@ -465,7 +504,7 @@ func carveMathsWith(runs []textRun, shapes []pageShape, parse bool) ([]textRun, 
 	}
 	found := false
 	for _, r := range runs {
-		if eligibleForMaths(r, faceOf(r)) && faceOf(r) != notMathFace {
+		if eligibleForMaths(r, faceOf(r)) && (faceOf(r) != notMathFace || strings.IndexFunc(r.text, func(c rune) bool { return mathGreekInProse(r.baseFont, string(c)) }) >= 0) {
 			found = true
 			break
 		}
@@ -484,9 +523,11 @@ func carveMathsWith(runs []textRun, shapes []pageShape, parse bool) ([]textRun, 
 	if len(p.atoms) == 0 {
 		return runs, shapes, mc
 	}
+	italic := mathTextItalicOf(runs)
 	for i := range p.atoms {
 		a := &p.atoms[i]
-		if a.face != notMathFace && (strings.TrimSpace(a.text) != "" || !a.decoded) {
+		if a.face != notMathFace && (strings.TrimSpace(a.text) != "" || !a.decoded) || mathGreekInProse(p.runs[a.run].baseFont, a.text) ||
+			italic != "" && p.loneLetter(i) && strings.HasPrefix(fontKey(p.runs[a.run].baseFont), italic) {
 			a.seed = true
 			p.join(i, p.newRegion())
 			p.queue = append(p.queue, i)
@@ -763,11 +804,16 @@ func (p *mathPage) grow() {
 			continue
 		}
 		reach := mathReachEm * p.maxSize
+		overhang := p.overhangOf(a)
 		seen := map[int]bool{ai: true}
-		for _, bi := range p.near(a.lo-p.maxSize, a.hi+p.maxSize, a.x0-reach, a.x1+reach, seen) {
+		for _, bi := range p.near(a.lo-p.maxSize, a.hi+p.maxSize, a.x0-reach, a.x1+reach+overhang*p.maxSize, seen) {
 			b := p.atoms[bi] // an opaque b is never taken (take) nor in a region, so nothing here reaches it
 			em := math.Max(a.size, b.size)
-			if hgap(a, b) > mathReachEm*em || p.sentencePunctBetween(a, b) {
+			gap := hgap(a, b)
+			if b.x0 >= a.x1 {
+				gap -= overhang * em // what follows a script capital stands past its italic correction
+			}
+			if gap > mathReachEm*em || p.sentencePunctBetween(a, b) {
 				continue // nothing is reached across the sentence's comma
 			}
 			ra = p.regionOf(ai)
@@ -791,7 +837,7 @@ func (p *mathPage) grow() {
 			case math.Abs(a.y-b.y) <= mathBaselineEm*em || (a.face == mathExtension && bandOverlap(a.lo, a.hi, b.lo, b.hi) > 0):
 				switch tok.class {
 				case tokPunct:
-					if colonEquals(a, b) || p.innerSemicolon(b, ra) {
+					if colonEquals(a, b) || p.innerSemicolon(b, ra) || p.betweenRegions(b, ra) {
 						p.take(b.tok, ra)
 					}
 				case tokDigits, tokSymbol, tokUnread:
@@ -842,25 +888,61 @@ func (p *mathPage) sentencePunctBetween(a, b mathAtom) bool {
 // over another).
 func setSolid(gap, em float64) bool { return !separatesWords(gap, em) && !separatesWords(-gap, em) }
 
+// loneLetter says atom i is a token of ONE letter: a word of the prose italic is never a seed, only a letter standing
+// alone as a formula's does (`$x$`, `$f:X\to S$`), so an emphasised word stays prose. Declared: an emphasised or
+// theorem-italic "I" on such a page reads as a formula. "a" is not taken: in 2605.18304 the article stood alone in the
+// italic 73 times and `$a$` 12 (/pending 1012, measured), so a formula `$a$` there is missed.
+func (p *mathPage) loneLetter(i int) bool {
+	t := p.toks[p.atoms[i].tok]
+	c, n := utf8.DecodeRuneInString(t.text)
+	return n > 0 && n == len(t.text) && t.class == tokWord && unicode.IsLetter(c) && c != 'a'
+}
+
+// mathScriptOverhangEm is how far past its advance a script capital's italic correction reaches, which TeX sets before
+// whatever follows it in a formula: rsfs10's ℒ stands 0.67 em from the `=` of `\mathscr L=(L,…)` (/pending 1012:
+// 2605.18304, measured; 0.39 em of it is the correction), past `mathReachEm`, so the formula parted at the letter.
+const mathScriptOverhangEm = 0.4
+
+// overhangOf is the reach atom a adds on its right: `mathScriptOverhangEm` for a capital of a script alphabet, else 0.
+func (p *mathPage) overhangOf(a mathAtom) float64 {
+	if v := mathVariantOf(p.runs[a.run].baseFont, a.text); v == mathml.Script || v == mathml.BoldScript {
+		return mathScriptOverhangEm
+	}
+	return 0
+}
+
+// mathSolidNameMax is the longest word `opensFormula` takes as an operator name set solid before its argument's bracket.
+const mathSolidNameMax = 4
+
 // opensFormula says whether b's token is a letter in a text face that opens the formula a stands in: ONE letter, set
 // solid against a — no space between, where a word space or TeX's thin space would be (`setSolid`: a thin space is 1/6 em, past wordGapEm) — on a's baseline
 // (the caller's case: `grow` asks only there), with a a maths-face glyph or an opening bracket. `\mathbf{E}(X)`, `\mathsf{P}[A]`, `\mathrm{d}x`: the letter is set
 // in the prose's bold, sans or roman face, so no seed holds it. A letter standing AFTER a formula is never taken this
-// way ("$x$-axis", "$n$th"), nor one before a closing bracket ("(a) $x$"), nor a longer word.
+// way ("$x$-axis", "$n$th"), nor one before a closing bracket ("(a) $x$"), nor a longer word — except a word of at most `mathSolidNameMax` letters set solid
+// before a region's opening bracket: an operator name a paper declared (`\Ker(\D)`, /pending 1012).
 func (p *mathPage) opensFormula(b, a mathAtom) bool {
 	tok := p.toks[b.tok]
-	if tok.class != tokWord || utf8.RuneCountInString(tok.text) != 1 {
+	if tok.class != tokWord {
 		return false
 	}
 	em := math.Max(a.size, b.size)
 	if !setSolid(a.x0-b.x1, em) {
 		return false
 	}
+	c, _ := utf8.DecodeRuneInString(a.text)
+	opening := unicode.Is(unicode.Ps, c)
+	if utf8.RuneCountInString(tok.text) != 1 {
+		// An operator name a paper declares (`\Ker(\D)`, `\dist(x,C)`, `\Aut(\mathcal A)`) is set in the prose face, solid
+		// against the bracket its argument opens with: a word of letters set solid before a region's opening bracket
+		// opens it (/pending 1012: those operators left the formula a miss and its remainder a false positive).
+		// Four letters at most, as such names are (`dist`, `Spec`, `Aut`): a longer word set solid is still a word.
+		n := utf8.RuneCountInString(tok.text)
+		return opening && a.region >= 0 && n <= mathSolidNameMax && strings.IndexFunc(tok.text, func(r rune) bool { return !unicode.IsLetter(r) }) < 0
+	}
 	if a.seed { // a seed is a maths-face glyph
 		return true
 	}
-	c, _ := utf8.DecodeRuneInString(a.text)
-	return unicode.Is(unicode.Ps, c)
+	return opening
 }
 
 // afterScript says whether b stands after a script a, on the line of the script's base: a smaller by a script's ratio
@@ -871,6 +953,48 @@ func (p *mathPage) opensFormula(b, a mathAtom) bool {
 func (p *mathPage) afterScript(a, b mathAtom) bool {
 	dy := math.Abs(a.y - b.y)
 	return a.size <= mathScriptSize*b.size && dy <= mathScriptMaxEm*b.size
+}
+
+// mathThickGapEm is the least gap TeX sets either side of a relation in a formula: \thickmuskip, 5/18 em, which
+// stretches and never shrinks — less a margin for rounding.
+const mathThickGapEm = 0.25
+
+// betweenRegions says whether b is a `/` or a `:` a formula sets from the prose face (/pending 1012: mathpazo's
+// `X/S` and `f:X\to S` in 2605.18304 parted at it): one side's glyph is region r's and the other's any region's, on
+// b's line, a `/` set solid against both (TeX puts no space about an ordinary symbol) and a `:` a relation's thick
+// space from both. A sentence's colon is set solid after its word, and `and/or` holds no region.
+func (p *mathPage) betweenRegions(b mathAtom, r int) bool {
+	if b.text != "/" && b.text != ":" {
+		return false
+	}
+	near := func(gap, em float64) bool {
+		if b.text == "/" {
+			return setSolid(gap, em)
+		}
+		return gap >= mathThickGapEm*em && gap <= mathReachEm*em
+	}
+	// sides[0] is the left, sides[1] the right: whether a glyph of r, and whether one of any region, stands there.
+	var ofR, ofAny [2]bool
+	for _, ci := range p.near(b.lo, b.hi, b.x0-mathReachEm*p.maxSize, b.x1+mathReachEm*p.maxSize, map[int]bool{}) {
+		c := p.atoms[ci]
+		rc := p.regionOf(ci)
+		em := math.Max(b.size, c.size)
+		if rc < 0 || math.Abs(c.y-b.y) > mathBaselineEm*em {
+			continue
+		}
+		side := -1
+		switch {
+		case c.x1 <= b.x0+0.1*em && near(b.x0-c.x1, em):
+			side = 0
+		case c.x0 >= b.x1-0.1*em && near(c.x0-b.x1, em):
+			side = 1
+		default:
+			continue
+		}
+		ofAny[side] = true
+		ofR[side] = ofR[side] || rc == r
+	}
+	return ofR[0] && ofAny[1] || ofR[1] && ofAny[0]
 }
 
 // colonEquals says whether b is a colon set solid against an = the formula holds: `:=` and `=:` (\coloneqq), which TeX
@@ -2126,6 +2250,7 @@ var mathVariants = []struct {
 	capitals bool // only A–Z are letters in it (cmsy's lowercase are symbols)
 }{
 	{"msbm", mathml.DoubleStruck, false},
+	{"pazomathblackboardbold", mathml.DoubleStruck, false},
 	{"cmbsy", mathml.BoldScript, true},
 	{"cmsy", mathml.Script, true},
 	{"rsfs", mathml.Script, true},

@@ -407,6 +407,28 @@ func TestAnInlineRegionThatTakesProseIsNotWhole(t *testing.T) {
 	}
 }
 
+// TestARegionEndsAFormulaWhoseEndStandsPastItsOverhang (/pending 1012): `$\mathscr L$`'s math-off node stands 4.3 pt past
+// the ℒ's advance, past holdEndPad; a region spanning the formula's only word ends it, one stopping a word short does
+// not, and one spanning no word at all is not credited by ink it never saw.
+func TestARegionEndsAFormulaWhoseEndStandsPastItsOverhang(t *testing.T) {
+	f := locatedFormula{Page: 1, SX: 222, SY: 350, HasEnd: true, EPage: 1, EX: 235.9, EY: 350}
+	for _, c := range []struct {
+		name  string
+		words []inkWord
+		r     corpusRect
+		whole int
+	}{
+		{"the script L alone", []inkWord{{1, 222, 342, 231.6, 352}}, corpusRect{Page: 1, X0: 222, Y0: 347, X1: 231.6, Y1: 358}, 1},
+		{"two words, the region on the first", []inkWord{{1, 222, 342, 228, 352}, {1, 229, 342, 234, 352}}, corpusRect{Page: 1, X0: 222, Y0: 347, X1: 228, Y1: 358}, 0},
+		{"no word on the line", []inkWord{{1, 222, 300, 231.6, 310}}, corpusRect{Page: 1, X0: 222, Y0: 347, X1: 231.6, Y1: 358}, 0},
+	} {
+		sc := scoreMathRegions([]locatedFormula{f}, c.words, []corpusRect{c.r})
+		if sc.wholeHit != c.whole {
+			t.Errorf("%s: whole %d, want %d", c.name, sc.wholeHit, c.whole)
+		}
+	}
+}
+
 // TestAFormulaInAMovingArgumentIsTaggedWhereTheArgumentCloses (A2's first instrument suspicion): TeX reads a sectioning
 // title, a caption, a footnote, a \thanks or an \item's label whole and tags every box set from it with the line where
 // it closed (the title with \maketitle's); the scanner records that line for each formula inside one, the outermost

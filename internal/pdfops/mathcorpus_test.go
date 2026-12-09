@@ -177,7 +177,7 @@ func mathCorpusRegions(pdf []byte) ([]corpusRect, error) {
 				if s.Math != nil && !s.Math.Vector {
 					r := s.Math.Rect
 					out = append(out, corpusRect{Page: ep.Page, X0: r[0] * ep.Width, Y0: r[1] * ep.Height, X1: r[2] * ep.Width, Y1: r[3] * ep.Height,
-						Tree: s.Math.Tree, Parse: s.Math.Parse, ParseTime: s.Math.ParseTime, Glyphs: s.Math.ParseGlyphs, Display: s.Math.Display})
+						Tree: s.Math.Tree, Parse: s.Math.Parse, ParseTime: s.Math.ParseTime, Glyphs: s.Math.ParseGlyphs, Display: s.Math.Display, Text: s.Text})
 				}
 			}
 		}
@@ -207,6 +207,7 @@ type corpusRect struct {
 	ParseTime time.Duration `json:"-"`
 	Glyphs    int           `json:"-"`
 	Display   bool          `json:"-"`
+	Text      string        `json:"-"` // the region's linear text, for NIB_MATHCORPUS_DUMP only
 }
 
 // handWrittenRegions reads regions written by hand (validation only: the committed fixture's formulas, boxed from
@@ -447,6 +448,11 @@ func runMathCorpusSource(t *testing.T, s mathSource, dir string, tl mathTools, r
 	r.Located, r.Unlocated = sc.located, located.Unlocated
 	r.WholeN, r.WholeHit, r.StartN, r.StartHit, r.Regions, r.FalsePos = sc.wholeN, sc.wholeHit, sc.startN, sc.startHit, sc.regions, sc.falsePos
 	r.Unjudged = sc.unjudged
+	if d := os.Getenv("NIB_MATHCORPUS_DUMP"); d != "" {
+		if err := dumpMathCorpusSource(d, s.id, located, regs, sc); err != nil {
+			t.Errorf("%s: the dump: %v", s.id, err)
+		}
+	}
 	if r.Parser, err = scoreParser(s, located, regs, sv.edit); err != nil {
 		r.Status = "synctex-failed"
 		t.Errorf("%s: %v", s.id, err)
@@ -1625,6 +1631,9 @@ type mathScore struct {
 	located, wholeN, wholeHit, startN, startHit, regions, falsePos int
 	unjudged                                                       int
 	matched                                                        []bool // per region: credited to a located formula
+	// outcome is, per located formula in order, what the score made of it — whole, start, partial (a region holds
+	// some of it, not whole), prose (whole but takes a word beside it), or miss — read only by NIB_MATHCORPUS_DUMP.
+	outcome []string
 }
 
 func holds(r corpusRect, page int, x, y float64) bool {
@@ -1634,6 +1643,26 @@ func holds(r corpusRect, page int, x, y float64) bool {
 // holdsEnd is holds for an inline formula's end point.
 func holdsEnd(r corpusRect, page int, x, y float64) bool {
 	return r.Page == page && x >= r.X0-holdPad && x <= r.X1+holdEndPad && y >= r.Y0-holdPad && y <= r.Y1+holdPad
+}
+
+// endsAtItsInk is the end test past an overhang (/pending 1012): TeX puts the math-off node after the last glyph's italic
+// correction, which for a script capital is 0.39 em (rsfs10's ℒ, 4.3 pt at 10.9 pt: measured in 2605.18304), past
+// holdEndPad, so a region holding every glyph of `$\mathscr L$` did not hold its end. A region ends the formula when it
+// spans every word whose centre stands on its line between the formula's two points, and there is one: a region that
+// stops a glyph short leaves that glyph's word unspanned, so it still does not end it.
+func endsAtItsInk(r corpusRect, f locatedFormula, words []inkWord) bool {
+	n := 0
+	for _, w := range words {
+		cx, cy := (w.X0+w.X1)/2, (w.Y0+w.Y1)/2
+		if w.Page != f.Page || cx < f.SX-holdPad || cx > f.EX+holdEndPad || cy < r.Y0-holdPad || cy > r.Y1+holdPad {
+			continue
+		}
+		if !spans(r, w) {
+			return false
+		}
+		n++
+	}
+	return n > 0
 }
 
 // judge takes out of the false positives each region that holds maths of the source the instrument could not place
@@ -1765,8 +1794,14 @@ func scoreMathRegions(fs []locatedFormula, words []inkWord, regs []corpusRect) m
 					best, bestN = i, n
 				}
 			}
-			if whole {
+			switch {
+			case whole:
 				sc.wholeHit++
+				sc.outcome = append(sc.outcome, "whole")
+			case best >= 0:
+				sc.outcome = append(sc.outcome, "partial")
+			default:
+				sc.outcome = append(sc.outcome, "miss")
 			}
 			if best >= 0 {
 				matched[best] = true // every other region holding some of its ink is surplus: matched by nothing, counted
@@ -1779,19 +1814,30 @@ func scoreMathRegions(fs []locatedFormula, words []inkWord, regs []corpusRect) m
 		} else {
 			sc.startN++
 		}
-		hit := false
+		hit, held, prose := false, false, false
 		for i, r := range regs {
 			if !holds(r, f.Page, f.SX, f.SY) {
 				continue
 			}
-			matched[i] = true
-			hit = hit || !whole || holdsEnd(r, f.EPage, f.EX, f.EY) && !takesProseBeside(r, f, words)
+			matched[i], held = true, true
+			ends := holdsEnd(r, f.EPage, f.EX, f.EY) || f.EPage == f.Page && endsAtItsInk(r, f, words)
+			beside := ends && takesProseBeside(r, f, words)
+			prose = prose || beside
+			hit = hit || !whole || ends && !beside
 		}
 		switch {
 		case hit && whole:
 			sc.wholeHit++
+			sc.outcome = append(sc.outcome, "whole")
 		case hit:
 			sc.startHit++
+			sc.outcome = append(sc.outcome, "start")
+		case prose:
+			sc.outcome = append(sc.outcome, "prose")
+		case held:
+			sc.outcome = append(sc.outcome, "partial")
+		default:
+			sc.outcome = append(sc.outcome, "miss")
 		}
 	}
 	for _, m := range matched {
@@ -2066,4 +2112,50 @@ func TestTheCorpusNamesAMissingTeXTree(t *testing.T) {
 	if _, missing := mathTeXTree(dir); !strings.Contains(missing, "is empty") {
 		t.Errorf("an empty manifest: %q", missing)
 	}
+}
+
+// dumpMathCorpusSource writes, for NIB_MATHCORPUS_DUMP=<dir>, one TSV per source: every located formula the score did
+// not find whole (its outcome, page, kind and TeX) and every region left a false positive (page, box, text). It is a
+// diagnostic for classing misses (/pending 1012): it decides nothing and is read by no verdict. A formula's TeX is
+// paired by its first source line, in scanner order among the located formulas on that line — a line whose formulas
+// SyncTeX placed out of order pairs them wrongly, which the TeX column then shows.
+func dumpMathCorpusSource(dir, id string, l mathLocated, regs []corpusRect, sc mathScore) error {
+	byLine := map[int][]int{}
+	for i, sl := range l.Lines {
+		if sl.Located {
+			byLine[sl.Line] = append(byLine[sl.Line], i)
+		}
+	}
+	var b strings.Builder
+	for i, f := range l.Formulas {
+		out := "?"
+		if i < len(sc.outcome) {
+			out = sc.outcome[i]
+		}
+		tex := ""
+		if q := byLine[f.Line]; len(q) > 0 {
+			if q[0] < len(l.TeX) {
+				tex = l.TeX[q[0]]
+			}
+			byLine[f.Line] = q[1:]
+		}
+		if out == "whole" || out == "start" {
+			continue
+		}
+		kind := "inline"
+		if f.Display {
+			kind = "display"
+		}
+		fmt.Fprintf(&b, "formula\t%s\t%d\t%s\t%s\n", out, f.Page, kind, strings.Join(strings.Fields(tex), " "))
+	}
+	for i, r := range regs {
+		if i < len(sc.matched) && sc.matched[i] {
+			continue
+		}
+		fmt.Fprintf(&b, "region\tfalse\t%d\t%.0f,%.0f,%.0f,%.0f\t%s\n", r.Page, r.X0, r.Y0, r.X1, r.Y1, strings.Join(strings.Fields(r.Text), " "))
+	}
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return err
+	}
+	return os.WriteFile(filepath.Join(dir, strings.ReplaceAll(id, ":", "_")+".tsv"), []byte(b.String()), 0o600)
 }

@@ -263,6 +263,8 @@ func TestTheFaceTableNamesMathsFacesOnly(t *testing.T) {
 		"HBMREL+CMR10": notMathFace, "CMBX12": notMathFace, "Symbol": notMathFace, "TeXGyreTermes-Regular": notMathFace,
 		"Cambria": notMathFace, "Abcdef+CMMI10": notMathFace, // a tag is six capitals
 		"DFTNIV+StandardSymL-Slant_167": mathLetters, "StandardSymL": notMathFace,
+		"EFITWA+PazoMath": mathLetters, "BTIYUW+PazoMath-Italic": mathLetters, "NWLOAZ+PazoMathBlackboardBold": mathSymbols,
+		"YPYVES+stmary10": mathSymbols, "ZZVTUT+URWPalladioL-Ital": notMathFace, "NYTWBJ+URWPalladioL-Roma": notMathFace,
 	} {
 		if got := mathFaceOf(name); got != want {
 			t.Errorf("mathFaceOf(%q) = %d, want %d", name, got, want)
@@ -676,6 +678,20 @@ func TestATextFaceLetterSetSolidOpensTheFormula(t *testing.T) {
 	word := mathGlyphRun("Proof", "CMBX10", 77, 500, 10, 6)
 	if fs := carve(word, open, x, shut); len(fs) != 1 || glyphMultiset(fs[0].glyphs) != glyphMultiset("(X)") {
 		t.Errorf("Proof(X) read as %+v, want (X) alone", fs)
+	}
+	// A short word set solid before the bracket is an operator name a paper declared (/pending 1012: `\Ker(\D)`,
+	// `\dist(x,C)`); after a word space it is still prose.
+	ker := mathGlyphRun("Ker", "CMR10", 89, 500, 10, 6)
+	if fs := carve(ker, open, x, shut); len(fs) != 1 || glyphMultiset(fs[0].glyphs) != glyphMultiset("Ker(X)") {
+		t.Errorf("Ker(X) read as %+v, want one formula Ker(X)", fs)
+	}
+	kerSpaced := mathGlyphRun("Ker", "CMR10", 85, 500, 10, 6)
+	if fs := carve(kerSpaced, open, x, shut); len(fs) != 1 || glyphMultiset(fs[0].glyphs) != glyphMultiset("(X)") {
+		t.Errorf("Ker (X) read as %+v, want (X) alone", fs)
+	}
+	kerX := mathGlyphRun("Ker", "CMR10", 93, 500, 10, 6) // solid before the maths letter itself, no bracket
+	if fs := carve(kerX, x, shut); len(fs) != 1 || strings.Contains(fs[0].glyphs, "K") {
+		t.Errorf("KerX read as %+v, want no Ker in it", fs)
 	}
 	// A letter after the formula: "$x$s".
 	xs := mathGlyphRun("x", "CMMI10", 100, 500, 10, 5.7)
@@ -1447,5 +1463,136 @@ func TestTheCarveOutTakesAnAccentAndAnInnerSemicolon(t *testing.T) {
 	before := "BT /F2 10 Tf 1 0 0 1 50 700 Tm (a) Tj 1 0 0 1 61 700 Tm (b) Tj ET BT /F1 10 Tf 1 0 0 1 57.7 700 Tm (;) Tj ET"
 	if fs := formulaText(before); len(fs) != 1 || holds(fs, ";") {
 		t.Errorf("a semicolon after a word space: formulas %q, want one formula without it", fs)
+	}
+}
+
+// TestAnUprightGreekLetterInTheRomanFaceIsAFormula (/pending 1012): `$\Theta$` is set in CMR10's OT1 Greek slot, so no
+// maths face holds it; Computer Modern's and Latin Modern's roman faces carry no Greek in text, so the letter seeds a
+// formula there. A Greek word in any other face stays prose, and so does a Latin letter in the roman face.
+func TestAnUprightGreekLetterInTheRomanFaceIsAFormula(t *testing.T) {
+	carve := func(runs ...textRun) []carvedFormula {
+		_, _, mc := carveMaths(runs, nil)
+		return mc.formulas
+	}
+	we := mathGlyphRun("we have", "CMR10", 50, 500, 10, 5)
+	for _, font := range []string{"ABCDEF+CMR10", "LMRoman10-Regular", "CMBX12"} {
+		theta := mathGlyphRun("Θ", font, 100, 500, 10, 7)
+		if fs := carve(we, theta); len(fs) != 1 || glyphMultiset(fs[0].glyphs) != glyphMultiset("Θ") {
+			t.Errorf("Θ in %s read as %+v, want one formula Θ", font, fs)
+		}
+	}
+	for _, c := range []struct{ text, font string }{{"Θ", "DejaVuSans"}, {"Θ", "CMTI10"}, {"T", "CMR10"}} {
+		if fs := carve(we, mathGlyphRun(c.text, c.font, 100, 500, 10, 7)); len(fs) != 0 {
+			t.Errorf("%s in %s read as %+v, want prose", c.text, c.font, fs)
+		}
+	}
+}
+
+// TestALoneLetterInThePairedTextItalicIsAFormula (/pending 1012): mathpazo sets a formula's Latin letters in Palatino's
+// text italic, so on a page that sets a glyph in PazoMath a ONE-letter token of URW Palladio Italic is a formula; a
+// longer italic word is emphasis and stays prose, and the same letter on a page with no PazoMath glyph is prose.
+func TestALoneLetterInThePairedTextItalicIsAFormula(t *testing.T) {
+	carve := func(runs ...textRun) []carvedFormula {
+		_, _, mc := carveMaths(runs, nil)
+		return mc.formulas
+	}
+	prose := mathGlyphRun("we have", "NYTWBJ+URWPalladioL-Roma", 50, 500, 10, 5)
+	pi := mathGlyphRun("π", "BTIYUW+PazoMath-Italic", 300, 500, 10, 6) // the page's PazoMath glyph, far from the letter
+	x := mathGlyphRun("X", "ZZVTUT+URWPalladioL-Ital", 100, 500, 10, 7)
+	fs := carve(prose, x, pi)
+	found := false
+	for _, f := range fs {
+		found = found || glyphMultiset(f.glyphs) == glyphMultiset("X")
+	}
+	if !found {
+		t.Errorf("a lone italic X beside PazoMath read as %+v, want X a formula", fs)
+	}
+	if fs := carve(prose, x); len(fs) != 0 {
+		t.Errorf("a lone italic X with no PazoMath on the page read as %+v, want prose", fs)
+	}
+	article := mathGlyphRun("a", "ZZVTUT+URWPalladioL-Ital", 100, 500, 10, 5)
+	for _, f := range carve(prose, article, pi) {
+		if strings.Contains(f.glyphs, "a") {
+			t.Errorf("the italic article beside PazoMath read as %+v, want prose", f)
+		}
+	}
+	word := mathGlyphRun("Xy", "ZZVTUT+URWPalladioL-Ital", 100, 500, 10, 7)
+	for _, f := range carve(prose, word, pi) {
+		if strings.ContainsAny(f.glyphs, "Xy") {
+			t.Errorf("an italic word beside PazoMath read as %+v, want prose", f)
+		}
+	}
+}
+
+// TestWhatFollowsAScriptCapitalIsReachedPastItsOverhang (/pending 1012): `\mathscr L=(L` in rsfs10 sets the `=` 0.67 em
+// past the ℒ's advance (2605.18304, measured), which the plain reach does not span; a script capital reaches past its
+// italic correction on its right, and an italic letter at the same distance does not.
+func TestWhatFollowsAScriptCapitalIsReachedPastItsOverhang(t *testing.T) {
+	carve := func(rs ...textRun) []carvedFormula {
+		left := rs[0].x
+		for _, r := range rs {
+			left = math.Min(left, r.x)
+		}
+		_, _, mc := carveMaths(append([]textRun{mathGlyphRun("where", "CMR10", left-40, rs[0].y, 10, 5)}, rs...), nil)
+		return mc.formulas
+	}
+	for _, c := range []struct {
+		font string
+		one  bool
+	}{{"FOMKZV+rsfs10", true}, {"CMSY10", true}, {"CMMI10", false}, {"MSBM10", false}} { // \mathbb has no overhang
+		l := mathGlyphRun("L", c.font, 222, 500, 10, 9.5)
+		eq := mathGlyphRun("=", "CMR10", 238.2, 500, 10, 7.8) // 0.67 em past the L's advance
+		fs := carve(l, eq)
+		if got := len(fs) == 1 && glyphMultiset(fs[0].glyphs) == glyphMultiset("L="); got != c.one {
+			t.Errorf("L in %s then = 0.67 em on read as %+v, want one formula L= %v", c.font, fs, c.one)
+		}
+	}
+	// On its left the overhang adds nothing: an = 0.62 em before the script capital is not reached from it.
+	eq := mathGlyphRun("=", "CMR10", 206.5, 500, 10, 7.8)
+	l := mathGlyphRun("L", "FOMKZV+rsfs10", 220.5, 500, 10, 9.5)
+	big := mathGlyphRun("Z", "CMMI10", 100, 300, 20, 14) // a larger glyph elsewhere widens the page's search window
+	we := mathGlyphRun("where", "CMR10", 178.5, 500, 10, 5)
+	_, _, mc := carveMaths([]textRun{we, eq, l, big}, nil)
+	for _, f := range mc.formulas {
+		if strings.Contains(f.glyphs, "=") {
+			t.Errorf("= 0.62 em before a script L read as %+v, want the = apart", f)
+		}
+	}
+}
+
+// TestASlashOrAColonBetweenTwoFormulasJoinsThem (/pending 1012): mathpazo sets `X/S`'s slash and `f:X\to S`'s colon in
+// the prose face; a slash set solid between two formula glyphs, and a colon a relation's thick space from both, join
+// them. A sentence's colon set solid after a word, and a spaced slash, do not.
+func TestASlashOrAColonBetweenTwoFormulasJoinsThem(t *testing.T) {
+	carve := func(rs ...textRun) []carvedFormula {
+		_, _, mc := carveMaths(append([]textRun{mathGlyphRun("where", "CMR10", rs[0].x-40, rs[0].y, 10, 5)}, rs...), nil)
+		return mc.formulas
+	}
+	one := func(name, want string, rs ...textRun) {
+		t.Helper()
+		fs := carve(rs...)
+		if len(fs) != 1 || glyphMultiset(fs[0].glyphs) != glyphMultiset(want) {
+			t.Errorf("%s read as %+v, want one formula %s", name, fs, want)
+		}
+	}
+	one("X/S", "X/S", mathGlyphRun("X", "CMMI10", 100, 500, 10, 8), mathGlyphRun("/", "CMR10", 108, 500, 10, 5),
+		mathGlyphRun("S", "CMMI10", 113, 500, 10, 6))
+	one("f : X", "f:X", mathGlyphRun("f", "CMMI10", 100, 500, 10, 5), mathGlyphRun(":", "CMR10", 107.8, 500, 10, 2.8),
+		mathGlyphRun("X", "CMMI10", 113.4, 500, 10, 8))
+	// Apart: a slash a word space from both, and a colon solid after its glyph with a word space on.
+	for _, c := range []struct {
+		name string
+		rs   []textRun
+	}{
+		{"X / S", []textRun{mathGlyphRun("X", "CMMI10", 100, 500, 10, 8), mathGlyphRun("/", "CMR10", 111.3, 500, 10, 5),
+			mathGlyphRun("S", "CMMI10", 119.6, 500, 10, 6)}},
+		{"f: X", []textRun{mathGlyphRun("f", "CMMI10", 100, 500, 10, 5), mathGlyphRun(":", "CMR10", 105, 500, 10, 2.8),
+			mathGlyphRun("X", "CMMI10", 111.1, 500, 10, 8)}},
+	} {
+		for _, f := range carve(c.rs...) {
+			if strings.ContainsAny(f.glyphs, "/:") {
+				t.Errorf("%s read as %+v, want the mark apart", c.name, f)
+			}
+		}
 	}
 }

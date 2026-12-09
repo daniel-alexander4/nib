@@ -8,6 +8,10 @@
 #
 #     ~/nib/math-corpus.txt        (or NIB_MATHCORPUS_LIST=/some/list.txt)
 #
+# NIB_MATHCORPUS_DUMP=<dir> also writes <dir>/<id>.tsv per scored source: every formula not found whole or start-only
+# (`formula`, its outcome, page, kind, TeX) and every false region (`region`, page, box, text) — the instrument for
+# classing what the carve-out misses (/pending 1012, ADR-236). It changes no score.
+#
 # Its source lines are `arxiv:<id> sha256=<hex> licence=<id>` (the origin is named in the line: an arXiv e-print,
 # fetched from https://arxiv.org/src/<id>), or `file:<path> sha256=<hex> licence=<id>` for a local source (the committed
 # fixture's validation). P01's `<pdf>\t<pages>` lines in the same list are left to their own readers.
