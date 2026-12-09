@@ -39,6 +39,7 @@ let docRev = null;         // the revision the document export says it read at (
 let docGate = null;        // a promise the document export waits on before it answers (a view switch lands meanwhile)
 let formatGate = null;     // likewise, for every format but md: the first read answers, the Save's read waits
 let docFactsBy = null;     // X-Nib-Export by format, where a test gives each format its own facts (PLAN-pdf-maths D9)
+let writeGate = null;      // a promise /api/write waits on before it answers (a second press lands meanwhile)
 const docSignals = {};     // the AbortSignal each format's last request carried
 const formatOf = () => new URL('http://x' + calls.at(-1).url.replace(/^https?:\/\/[^/]+/, '')).searchParams.get('format');
 
@@ -69,6 +70,7 @@ const h = await boot({
     },
     '/api/close': { name: '', path: '', canSave: false, signature: { state: '' }, canUndo: false, canRedo: false },
     '/api/write': async (opts) => {
+      if (writeGate) await writeGate;
       const f = opts.body;
       const name = f.get('name');
       if (existing.has(name) && !f.get('overwrite')) return new Response(JSON.stringify({ error: 'exists' }), { status: 412 });
@@ -1020,4 +1022,48 @@ test('A write refused after the make leaves the note saying what that format kep
   assert.match(note, /1 formula is written as text instead of a picture: 1 because pdftocairo could not draw it\./, 'one formula is not worded in the singular');
   await cancel();
   docFactsBy = null;
+});
+
+test('A second press while the file is being written posts nothing more (review v2.65.0 W2)', async () => {
+  written.length = 0;
+  docFacts = '{"source":"proposal","v":1}';
+  let release;
+  writeGate = new Promise((r) => { release = r; });
+  const from = calls.length;
+  $('exportDocBtn').click();
+  await settle();
+  assert.equal($('saveAsModal').hidden, false, 'stimulus: no dialog');
+  $('saveAsGo').click();
+  await settle();
+  assert.equal(requests('/api/write', from).length, 1, 'stimulus: the first press did not reach the write');
+  assert.equal($('saveAsGo').disabled, true, 'Save is pressable while the file is being written');
+  // Drive the handler itself: the guard must hold without the attribute.
+  $('saveAsGo').onclick();
+  await settle();
+  assert.equal(requests('/api/write', from).length, 1, 'a second press during the write posted a second write');
+  release();
+  writeGate = null;
+  await settle(20);
+  assert.equal(written.length, 1, 'the first press wrote nothing');
+  assert.equal($('saveAsModal').hidden, true, 'the dialog stayed open after the write');
+});
+
+test('Markdown\'s Save toast says its formulas, as plain text\'s does, and an unknown report version is said with them (review v2.65.0 I4)', async () => {
+  written.length = 0;
+  const toasts = [];
+  const seen = new h.window.MutationObserver(() => { const t = $('toast'); if (t && t.textContent) toasts.push(t.textContent); });
+  seen.observe(doc.body, { childList: true, subtree: true, characterData: true });
+  docFacts = JSON.stringify({ source: 'proposal', v: 2, formulasNotAsked: 8, formulasOverCap: 3 });
+  $('exportDocBtn').click();
+  await settle();
+  assert.equal($('saveAsModal').hidden, false, 'stimulus: no dialog');
+  assert.equal($('saveAsName').value.endsWith('.md'), true, 'stimulus: Markdown is not the format pressed');
+  await save();
+  await settle();
+  seen.disconnect();
+  const said = toasts.join(' | ');
+  assert.match(said, /8 formulas are written as text: this format has no pictures/, 'md\'s toast leaves out its formulas');
+  assert.match(said, /3 formulas are left as ordinary text because their pages hold more formulas than Nib reads/, 'the over-cap count is not said');
+  assert.match(said, /different version of Nib/, 'formula counts from another report version are toasted without the caveat');
+  docFacts = '{"source":"proposal"}';
 });

@@ -9,6 +9,7 @@ import (
 
 	"nib/internal/exportdoc"
 	"nib/internal/pdfops"
+	"nib/internal/pptxexport"
 	"nib/internal/testpdf"
 )
 
@@ -100,6 +101,17 @@ func TestNibExportRefusesByCause(t *testing.T) {
 			}
 		})
 	}
+	// The presentation's own cap is a document refusal as the route's 422 is, never 1 (code-review v2.65.0 I3).
+	t.Run("too-many-pages", func(t *testing.T) {
+		dst := filepath.Join(dir, "many.pptx")
+		_, code, _, stderr := childRun(t, nil, "export", write("many.pdf", testpdf.ManyPages(pptxexport.MaxSlides+1)), "--format", "pptx", "-o", dst)
+		if code != 3 || !strings.Contains(stderr, "export refused: too-many-pages:") {
+			t.Errorf("exit %d, %q; want 3 and the token too-many-pages", code, stderr)
+		}
+		if _, err := os.Stat(dst); !os.IsNotExist(err) {
+			t.Errorf("a refusal wrote %s (%v)", dst, err)
+		}
+	})
 }
 
 // TestNibExportSaysAFormulaFellToItsText — D9's `degraded`: with no pdftocairo on the child's PATH every formula of the

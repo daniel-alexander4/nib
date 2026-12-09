@@ -88,15 +88,15 @@ func TestATeXPageReadsAsItsSourcesBlocks(t *testing.T) {
 // page is flagged from the formula count instead (L3).
 func TestAPageOfUnreadableFormulasIsFlagged(t *testing.T) {
 	var ep pdfops.ExportPage
-	if readWithUnreadGlyphs(ep) {
+	if ReadWithUnreadGlyphs(ep) {
 		t.Fatal("stimulus: a page with nothing unread is not flagged")
 	}
 	ep.Formulas.Unreadable = 1
-	if !readWithUnreadGlyphs(ep) {
+	if !ReadWithUnreadGlyphs(ep) {
 		t.Error("a page whose only unread glyphs are in an unreadable formula is not flagged")
 	}
 	ep.Formulas.Unreadable, ep.Visibility.UnreadGlyphs = 0, 3
-	if !readWithUnreadGlyphs(ep) {
+	if !ReadWithUnreadGlyphs(ep) {
 		t.Error("a page with unread glyphs is not flagged")
 	}
 }

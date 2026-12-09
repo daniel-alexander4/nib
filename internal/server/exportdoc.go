@@ -68,10 +68,10 @@ func (s *Server) handleExportDocument(w http.ResponseWriter, r *http.Request) {
 		writeJSONStatus(w, http.StatusServiceUnavailable, map[string]string{"error": err.Error(), "cause": "busy"})
 		return
 	case errors.Is(err, exportdoc.ErrTooManySlides):
-		writeJSONStatus(w, http.StatusUnprocessableEntity, map[string]string{"error": "This document has more pages than a presentation Nib writes", "cause": "too-many-pages"})
+		writeJSONStatus(w, http.StatusUnprocessableEntity, map[string]string{"error": "This document has more pages than a presentation Nib writes", "cause": exportdoc.CauseTooManyPages})
 		return
 	case errors.Is(err, exportdoc.ErrTooLarge):
-		writeJSONStatus(w, http.StatusUnprocessableEntity, map[string]string{"error": "This document's pictures are more than a presentation Nib writes", "cause": "too-large"})
+		writeJSONStatus(w, http.StatusUnprocessableEntity, map[string]string{"error": "This document's pictures are more than a presentation Nib writes", "cause": exportdoc.CauseTooLarge})
 		return
 	case errors.Is(err, exportdoc.ErrUnwritten):
 		httpError(w, http.StatusInternalServerError, "could not write the document")

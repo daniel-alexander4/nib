@@ -163,4 +163,9 @@ func TestTheFactsAddTheirPairs(t *testing.T) {
 	if f.HiddenText != 12 {
 		t.Errorf("hiddenText = %d, want 12 (4 hidden + 8 on an off layer)", f.HiddenText)
 	}
+	// The read's own two formula counts are carried as they are, and are not D6's degraded (code-review v2.65.0 K1).
+	g := FactsOf(docmodel.Report{OverCapFormulas: 3, UnmatchedRules: 5}, false, 0)
+	if g.FormulasOverCap != 3 || g.FormulaRulesUnmatched != 5 || g.FormulasDegraded != 0 {
+		t.Errorf("formulasOverCap %d, formulaRulesUnmatched %d, formulasDegraded %d; want 3, 5, 0", g.FormulasOverCap, g.FormulaRulesUnmatched, g.FormulasDegraded)
+	}
 }

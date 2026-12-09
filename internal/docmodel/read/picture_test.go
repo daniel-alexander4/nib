@@ -217,15 +217,9 @@ func TestTheCropDoorHasOneCaller(t *testing.T) {
 		counters[ty.Field(i).Name] = true
 	}
 	var bumps []string
-	// The carve-out's own count, ExportFormulas.OverBound, shares a name with D6's over-bound counter; it is not D6's.
-	exempt := map[string]bool{"internal/pdfops/mathregion.go: Add": false, "internal/pdfops/mathregion.go: capRegions": false}
+	// The carve-out's own region-cap count is ExportFormulas.OverCap, named apart from D6's OverBound so it needs no exemption.
 	bump := func(path, fn string) {
-		key := filepath.ToSlash(strings.TrimPrefix(path, root+string(filepath.Separator))) + ": " + fn
-		if _, ok := exempt[key]; ok {
-			exempt[key] = true
-			return
-		}
-		bumps = append(bumps, key)
+		bumps = append(bumps, filepath.ToSlash(strings.TrimPrefix(path, root+string(filepath.Separator)))+": "+fn)
 	}
 	files := 0
 	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
@@ -312,11 +306,6 @@ func TestTheCropDoorHasOneCaller(t *testing.T) {
 	}
 	if len(bumps) > 0 {
 		t.Errorf("a formula counter is written outside FormulaOutcomes.Count: %v", bumps)
-	}
-	for k, hit := range exempt {
-		if !hit {
-			t.Errorf("%s is exempt and writes no such counter any more; remove the row", k)
-		}
 	}
 }
 

@@ -268,6 +268,11 @@ type Report struct {
 	BidiControls int
 	// Formulas counts the formulas written, by D6's outcome and cause (P02.S02b; the facts carry them from P02.S03).
 	Formulas FormulaOutcomes
+	// OverCapFormulas counts formulas left as prose because their page held more than the carve-out reads
+	// (`pdfops.ExportFormulas.OverCap`, past `mathRegionCap`); UnmatchedRules the rules the carve-out did not try
+	// against a formula once its budget was spent (`RuleBudget`), so a fraction there may read as two lines. Both are
+	// facts about the read, the same for every format, and neither is one of D6's outcomes.
+	OverCapFormulas, UnmatchedRules int
 	// Pages counts the pages read (`read.CountPage`), so "every page draws no glyph" is a comparison with NoTextPages.
 	Pages int
 }

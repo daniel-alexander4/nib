@@ -184,10 +184,19 @@ Acceptance:
 - ADR for the word door.
 - *(plan-review pin, 2026-12-07)* D4's units and one-word-rule pins are this slice's: the size-1-`Tf` and `Tz ≠ 100` fixtures each go red under the naive comparison; H1's pagemap bytes and `wrappedMatches` time stay under the ceiling written here.
 
-### P02 — Every formula found and written (the picture floor)
+### P02 — Every formula found and written (the picture floor) *(done 2026-12-08, v2.65.1)*
 **Path:** a maths page → the carve-out takes each region before lines group (D5) → a region becomes a `Formula` block or `Span.Math` (D7) → crop through pdftocairo (D6) → each writer carries it (D8) → the report counts outcomes → `nib export` (D9).
 Goal: no formula is scattered or lost, paragraphs join again, and the CLI and Hespera can ask for the export.
 Exit criteria: on the fixture the paragraph count equals the source's; every formula is one picture (or counted alt text) in its place; EPUBCheck 0 errors on every corpus EPUB; formula recall measured against SyncTeX on the corpus; `nib export` refuses with the right cause.
+
+**Phase close (2026-12-08, v2.65.1; review `memory/code-reviews/v2.65.0-p02-phase-close-pdf-maths-2026-12-08.md`, 0 open rows; ADR-232).** Every clause, amendments included, measured on the final tree:
+- [x] fixture paragraph count equals the source's — `TestTheFixtureBlocksAreTheSourcesParagraphs`, `TestATeXPageReadsAsItsSourcesBlocks` (inner tier green at v2.65.1).
+- [x] committed fixtures' detected regions equal the source's formulas exactly — `TestTheFixtureFormulasAreFoundExactly`, `TestTheFixtureOracleNamesEveryRegionAndBlock`.
+- [x] every formula one picture or counted alt text, in its place — per-writer `TestAFormula*` on `wtest.Formulas()`; corpus EPUBs carry 552 + 308 + 123 + 7 + 145 formula pictures; Whitman pp. 135–145: 350 pictures, Stitz-Zeager pp. 300–302: 106, `formulasDegraded` 0 on both (`nib export --json`).
+- [x] EPUBCheck RUN, 0 errors, on every corpus EPUB — `build/mathcorpus.sh` (EPUBCheck 5.4.0): 5 of 5, 0 fatals / 0 errors / 0 warnings; the two named textbook ranges exported and checked by hand the same way: 0 / 0 / 0 each.
+- [x] recall measured against SyncTeX on ≥ 300 located formulas, at build pin A9's floors — 1,137 located; whole recall 0.898 (≥ 0.89), false positives 0.046 of judged regions (≤ 5%), unjudged 0.010; verdict `go`; pandoc RUN (`NIB_PANDOC`), not NOT RUN.
+- [x] `nib export` refuses with the right cause — `TestTheRefusalsAreNamed`, `TestNibExportRefusesByCause` (`encrypted`, `no-text`, `unread-glyphs`, `empty`, and `too-many-pages` added at the close), `TestNibExportSaysAFormulaFellToItsText` (`degraded`).
+- Required-run gates: tiers 4/6 do not fire (P02 touched no session, ceremony, delivery, discovery, `p2p` or `rendezvous` path). Graduation pass in `instruments/pdf-maths-epub.md` (109 test readers resolved by hand; /pending 1007 for the tool's blind spot). Deferred pre-existing findings: /pending 1000–1006.
 
 **(plan-review pin: P02 does not wait on P03, 2026-12-07)** "Recall measured against SyncTeX on the corpus" needed P03.S01's instrument, a later phase, and had no floor. The corpus instrument's alignment half moves here: P02.S01 builds `build/mathcorpus.sh` (local list `~/nib/math-corpus.txt`, SyncTeX alignment, D10's exclusion cap) and reports region recall and false positives. Exit: on the committed fixtures detected regions equal the source's formulas exactly; on the real corpus recall ≥ 0.95 over at least 300 SyncTeX-located formulas (fewer is the third verdict, not a pass), the false-positive count written down. The 0.95 is unmeasured and may be moved only by a dated pin carrying the measurement. EPUBCheck counts only when RUN (D12's pin). Provenance: P02.S02 was cut into S02a/S02b by this review (warning 10) and its EPUBCheck part merged into S02a (Phase 5).
 

@@ -409,17 +409,17 @@ func fixtureRuns(t *testing.T, pdf []byte) ([]textRun, []pageShape) {
 	return pr.runs, pr.shapes
 }
 
-// TestPastTheCapTheRestStayText: a page's regions past mathRegionCap stay text and are counted OverBound.
+// TestPastTheCapTheRestStayText: a page's regions past mathRegionCap stay text and are counted OverCap.
 func TestPastTheCapTheRestStayText(t *testing.T) {
 	pdf := texFixture(t, "unicode.pdf")
 	full, _ := exportLayoutOf(t, pdf)
-	if len(full.formulas) != 8 || full.formulaCounts.OverBound != 0 {
+	if len(full.formulas) != 8 || full.formulaCounts.OverCap != 0 {
 		t.Fatalf("stimulus: 8 formulas under the cap, got %d (%+v)", len(full.formulas), full.formulaCounts)
 	}
 	defer func(c int) { mathRegionCap = c }(mathRegionCap)
 	mathRegionCap = 3
 	l, _ := exportLayoutOf(t, pdf)
-	if len(l.formulas) != 3 || l.formulaCounts.OverBound != 5 {
+	if len(l.formulas) != 3 || l.formulaCounts.OverCap != 5 {
 		t.Errorf("%d formulas, %+v; want 3 kept and 5 OverBound", len(l.formulas), l.formulaCounts)
 	}
 	// Which three: the first in page order, top to bottom, each whole (K16).
@@ -1330,7 +1330,7 @@ func TestALineJoinEndsPastTheCap(t *testing.T) {
 	go func() { done <- mathCarveOf([]textRun{x, y}) }()
 	select {
 	case mc := <-done:
-		if len(mc.formulas) != 1 || mc.counts.OverBound != 1 {
+		if len(mc.formulas) != 1 || mc.counts.OverCap != 1 {
 			t.Errorf("x y with a cap of 1 read as %+v %+v, want x kept and y OverBound", mc.formulas, mc.counts)
 		}
 	case <-time.After(10 * time.Second):

@@ -6,7 +6,7 @@
 //
 // They are Adobe's cmap-resources in pdf.js's packed form — the `.bcmap` files the window already ships under
 // `web/vendor/pdfjs/cmaps/`. `go:embed` cannot reach a parent directory and `web/` belongs to the root package, which
-// this package cannot import, so the 63 files the checker needs are COPIED into `bcmap/` here, and
+// this package cannot import, so the files the checker needs (53) are COPIED into `bcmap/` here, and
 // `TestEveryCarriedCMapIsTheVendoredFile` holds each copy byte-identical to the vendored one: nothing is carried that
 // the repository did not already carry, and a pdf.js update that moves the tables moves these with them or fails.
 //

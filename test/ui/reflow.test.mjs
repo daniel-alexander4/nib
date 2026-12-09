@@ -328,7 +328,8 @@ test('a growth on a TAGGED page flows its paragraph onto the next page with its 
   }, TFLOW.leaving);
   assert.equal(after.el.length, 1, `one element must own the carried text, got ${JSON.stringify(after.el)}`);
   assert.equal(after.el[0].page, 2, 'the carried paragraph\'s element is not on page 2');
-  assert.equal(after.el[0].text, `${TFLOW.leaving}${TFLOW.leaving}`, 'the element does not read its text on page 2');
+  // Two lines read as the page reads them, a space where the line changes (the structure view's join, ADR-229).
+  assert.equal(after.el[0].text, `${TFLOW.leaving} ${TFLOW.leaving}`, 'the element does not read its text on page 2');
   assert.equal(after.link?.page, 2, 'the link\'s structure element stayed on page 1');
 });
 

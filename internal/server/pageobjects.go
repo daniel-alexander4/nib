@@ -2,7 +2,6 @@ package server
 
 import (
 	"errors"
-	"io"
 	"log"
 	"net/http"
 	"strconv"
@@ -92,7 +91,10 @@ func (s *Server) handlePageObjectsEdit(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	edits, err := objedit.DecodeEdits(io.LimitReader(r.Body, maxObjectEditBytes))
+	// Refused past the bound, never cut at it: a LimitReader handed the decoder a truncated edit, which then failed to
+	// parse for a reason the request did not have (code-review v2.65.0 I18).
+	r.Body = http.MaxBytesReader(w, r.Body, maxObjectEditBytes)
+	edits, err := objedit.DecodeEdits(r.Body)
 	if err != nil {
 		writeObjectRefusal(w, err)
 		return
@@ -119,6 +121,12 @@ func (s *Server) handlePageObjectsEdit(w http.ResponseWriter, r *http.Request) {
 // import door, admitting only a raster Nib reads itself, one page, under replace's pixel ceiling; the door then
 // lifts it into the page as one undoable install.
 func (s *Server) handlePageObjectsReplace(w http.ResponseWriter, r *http.Request) {
+	defer func() { // as its two siblings: a panic in the door is a refusal, not a dropped connection
+		if rec := recover(); rec != nil {
+			log.Printf("objects: recovered panic replacing a picture: %v", rec)
+			writeObjectRefusal(w, pdfops.RefuseObject(pdfops.CauseNotRewritable, 0, -1, nil))
+		}
+	}()
 	doc, ok := s.resolveDoc(w, r)
 	if !ok {
 		return

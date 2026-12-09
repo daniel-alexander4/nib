@@ -826,6 +826,19 @@ func spaceBefore(l *textLine, r textRun) bool {
 	return separatesWords(wordGap(l, r), math.Max(l.size, r.size)) && !strings.HasSuffix(l.text, " ") && !strings.HasPrefix(r.text, " ")
 }
 
+// lineEnd is what the structure view keeps of a joined line's text: its last character, which is all `spaceBefore`
+// reads of it (does the line end in a space). Keeping the whole line copied it at every join, so one element with K
+// one-line kids on a baseline cost O(K²) bytes (code-review v2.65.0 I6). `joinRuns` keeps whole lines: reflow reads them.
+func lineEnd(parts ...string) string {
+	for i := len(parts) - 1; i >= 0; i-- {
+		if p := parts[i]; p != "" {
+			_, n := utf8.DecodeLastRuneInString(p)
+			return p[len(p)-n:]
+		}
+	}
+	return ""
+}
+
 // wordGap is the room between line l and r, which continues it: from l's right edge to where r begins, or — where r
 // lies wholly to the left of where l begins — from r's right edge to l's start. The second is text set right to left
 // and drawn word by word in reading order, or kids a `/K` lists in the reverse of their places, which the structure
@@ -916,7 +929,7 @@ func (t *treeText) join(o *treeText) int {
 				y = o.first.y
 			}
 			t.line = textLine{x0: math.Min(t.line.x0, o.line.x0), x1: math.Max(t.line.x1, o.line.x1), y: y,
-				size: math.Max(t.line.size, o.line.size), text: t.line.text + sep + o.line.text}
+				size: math.Max(t.line.size, o.line.size), text: lineEnd(t.line.text, sep, o.line.text)}
 		} else {
 			t.line, t.oneLine, t.linePage = o.line, false, o.linePage
 		}

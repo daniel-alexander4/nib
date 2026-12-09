@@ -208,9 +208,15 @@ done < <(tr -d '\r' <"$LIST")
 echo "MATHCORPUS fetch: fetched=$fetched kept=$kept refused=$refused failed=$failed"
 
 # The row key names the nib that scored it: the version, HEAD, and the tree's change against HEAD under everything the
-# scoring compiles — internal/, go.mod, go.sum, third_party/ — each untracked file by its name and content (NUL-separated,
-# so a name with a space is one name). A git that fails is NOT RUN: an empty change would resume another tree's rows.
-keyed=(internal go.mod go.sum third_party)
+# scoring compiles — every directory of this module the two scoring packages and their tests depend on, ASKED of
+# `go list` (a hand list left mdpdf/ out, whose widths the carve-out reads), plus go.mod, go.sum and third_party/ — each
+# untracked file by its name and content (NUL-separated, so a name with a space is one name). A git or a go list that
+# fails is NOT RUN: an empty change would resume another tree's rows.
+mod=$(go list -m 2>"$work/git.err") &&
+	mapfile -t pkgdirs < <(go list -deps -test -f '{{if .Module}}{{if eq .Module.Path "'"$mod"'"}}{{.Dir}}{{end}}{{end}}' ./internal/pdfops/ ./internal/docwrite/epub/ 2>>"$work/git.err" | sort -u | sed "s#^$PWD/##") &&
+	[ "${#pkgdirs[@]}" -gt 1 ] ||
+	{ echo "MATHCORPUS verdict=NOT-RUN go list could not name the packages scored: $(tr '\n' ' ' <"$work/git.err")"; exit 3; }
+keyed=("${pkgdirs[@]}" go.mod go.sum third_party)
 head=$(git rev-parse HEAD 2>"$work/git.err") &&
 	diff=$(git diff HEAD -- "${keyed[@]}" 2>>"$work/git.err" | sha256sum | cut -c1-64) &&
 	untracked=$(git ls-files -z --others --exclude-standard -- "${keyed[@]}" 2>>"$work/git.err" | sort -z | xargs -0 -r sha256sum -- | sha256sum | cut -c1-64) ||

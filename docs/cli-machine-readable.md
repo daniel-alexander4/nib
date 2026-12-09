@@ -27,7 +27,10 @@ meaning, a new exit code for an old condition) and never for an addition, so a p
 
 `0` success. `1` every usage, input or I/O error. `2` a verification that fails: `verify` (a signature is invalid or absent) and `ua`
 (a clause fails or could not be checked); `timestamp --verify` also answers 2 for a proof that is still pending; `discover` and
-`rendezvous` use 2 for a usage error because 1 is their verdict. `3` a document `export` refuses, with a cause token on stderr (below).
+`rendezvous` use 2 for a usage error because 1 is their verdict; `objects` and `tag` use 2 for a request no document could take — a
+missing or contradictory flag, or a request file that is malformed — and 1 for one THIS document refuses (a stale address, a
+signed document), so a program knows whether to fix its request or to read the document again. With several inputs
+(`verify`, `timestamp --verify`) the highest code wins. `3` a document `export` refuses, with a cause token on stderr (below).
 Messages go to stderr and are for people: parse the exit code, not the text — `export`'s cause token is the one exception, and is stable.
 
 ## `nib version --json`
@@ -56,7 +59,9 @@ or `mixed`; `""` when nothing was read, as for an encrypted document), `droppedL
 carries pictures — `formulasNoTool` (pdftocairo not found), `formulasToolFailed`, `formulasOverMemory`, `formulasTooLarge`,
 `formulasOverBudget`, `formulasOverPixels`, `formulasToolStopped`, `formulasOverExportBudget`, `formulasUnconsumedGlyph`,
 `formulasAmbiguous`, `formulasUnsupportedConstruct`, `formulasOverBound`, `formulasNoRegion`, `formulasUnknown` — and `formulasDegraded`,
-the sum of those causes (every formula written as text except `formulasNotAsked`). Without `--json` the nonzero counts go to stderr.
+the sum of those causes (every formula written as text except `formulasNotAsked`). Two are the read's own and the same for every format:
+`formulasOverCap` (formulas left as ordinary text because their page holds more than Nib reads on one page) and `formulaRulesUnmatched`
+(drawn lines not checked for being part of a formula once the page's budget was spent). Without `--json` the nonzero counts go to stderr.
 
 A **refusal** exits `3`, writes nothing, and puts `export refused: TOKEN: words` on stderr. The tokens are stable:
 
@@ -64,7 +69,9 @@ A **refusal** exits `3`, writes nothing, and puts `export refused: TOKEN: words`
 - `no-text` — every page is a scan (a picture and no text): the window still exports its pages as pictures, a program gets a refusal;
 - `unread-glyphs` — there is nothing to write and the document's characters cannot be read as text;
 - `empty` — there is nothing to write for another reason (blank pages, a drawing with no text, text covered, hidden or off the page);
-- `degraded` — only with `--strict`: some formula was written as its text in a format that carries pictures (`formulasDegraded` > 0).
+- `too-many-pages`, `too-large` — `pptx` only: more pages, or more picture bytes, than a presentation Nib writes holds;
+- `degraded` — only with `--strict`: some formula was written as its text in a format that carries pictures (`formulasDegraded` > 0, or
+  `formulasOverCap` > 0: formulas left as text on a page holding more than Nib reads).
 
 Without `--strict` a degraded export is written and exits `0`; read `formulasDegraded` to tell. Several `nib export` processes at once are
 not bounded by any shared limit on the outside tools they start (each process has its own).

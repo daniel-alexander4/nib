@@ -69,7 +69,7 @@ test('setup: a document whose tree has a tag written inline, and the structure t
   start = await serverTree();
   startShown = await shownTree();
   assert.equal(start.inline, 1, `setup: the document does not have exactly one inline tag: ${JSON.stringify(start)}`);
-  assert.deepEqual(reading(start), [['Document', 'TitleInsideBody', -1], ['H1', 'Title', 0], ['Sect', 'InsideBody', 0], ['P', 'Body', 2]],
+  assert.deepEqual(reading(start), [['Document', 'Title Inside Body', -1], ['H1', 'Title', 0], ['Sect', 'Inside Body', 0], ['P', 'Body', 2]],
     'setup: the tree does not read Document › Heading, Sect › P');
   assert.equal(start.elements[2].id, 0, 'setup: the Sect has a number, so nothing here is inline');
 });
@@ -142,7 +142,7 @@ test('its type is then changed by typing in the picker and Enter on its button',
   await page.keyboard.press('Enter');
   await status(/Changed/);
   const now = await serverTree();
-  assert.deepEqual(reading(now)[2], ['Art', 'InsideBody', 0], 'the promoted tag is not an Art holding what it held');
+  assert.deepEqual(reading(now)[2], ['Art', 'Inside Body', 0], 'the promoted tag is not an Art holding what it held');
   assert.match((await shownTree())[2].label, /^Art/, 'the panel does not show the new type');
 });
 

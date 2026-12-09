@@ -27,7 +27,7 @@ import (
 //  4. The reach: on a region's baseline a text-face token beside it is taken while it is digits, an operator, relation
 //     or bracket symbol, one of `mathOperatorNames`, a `:` set solid against `=`, or the base of a script the region took
 //     (set solid against it). Any other word stops it, and so does sentence punctuation.
-//  5. Past `mathRegionCap` regions on a page the rest stay text, counted `OverBound` — before any line is joined.
+//  5. Past `mathRegionCap` regions on a page the rest stay text, counted `OverCap` — before any line is joined.
 //  6. A line holding nothing but formulas is one (`joinLines`), and a display line is judged by its span (A7, A8):
 //     words inside it are the display's only where set apart by a \quad or where the line is inset from its column's
 //     text (K2); no line runs across a column's or a cell's gutter (K1).
@@ -160,7 +160,7 @@ const (
 	mathRegionMinCap = 256
 )
 
-// mathRegionCap bounds the regions one page holds; past it the rest stay text, counted `OverBound` (D5's per-page pin).
+// mathRegionCap bounds the regions one page holds; past it the rest stay text, counted `OverCap` (D5's per-page pin).
 // It is 4× the most any fixture or corpus page produced, and never under 256: measured 2026-12-07, 78 regions on one page
 // of arXiv 2506.05492 (the fixture 8, Stitz-Zeager pp. 300-302 at most 40). A variable so a test can lower it.
 var mathRegionCap = max(mathRegionMinCap, 4*78)
@@ -174,18 +174,18 @@ var mathRuleBudget = 50_000_000
 // any glyph or rule that might have belonged to one did not.
 type ExportFormulas struct {
 	Inline, Display int
-	// OverBound counts regions past `mathRegionCap` (counted before the line joins, so a count of the regions as the
+	// OverCap counts regions past `mathRegionCap` (counted before the line joins, so a count of the regions as the
 	// reach and the rules left them), left as text; RuleBudget the rules not matched when the matching had looked at
 	// `mathRuleBudget` glyphs; Unsplittable the runs a region took whose glyphs do not rebuild their text (kept whole);
 	// Unreadable the regions with no glyph that reads as text (written as `mathUnreadable`'s words).
-	OverBound, RuleBudget, Unsplittable, Unreadable int
+	OverCap, RuleBudget, Unsplittable, Unreadable int
 }
 
 // Add sums o into f.
 func (f *ExportFormulas) Add(o ExportFormulas) {
 	f.Inline += o.Inline
 	f.Display += o.Display
-	f.OverBound += o.OverBound
+	f.OverCap += o.OverCap
 	f.RuleBudget += o.RuleBudget
 	f.Unsplittable += o.Unsplittable
 	f.Unreadable += o.Unreadable
@@ -516,7 +516,7 @@ func (p *mathPage) pageOrder(regions []int) []int {
 	return order
 }
 
-// capRegions keeps the first mathRegionCap regions in page order and makes the rest text again, counted OverBound; their
+// capRegions keeps the first mathRegionCap regions in page order and makes the rest text again, counted OverCap; their
 // glyphs are never taken into another region, and their rules are shapes again.
 func (p *mathPage) capRegions(regions []int, mc *mathCarve) []int {
 	if len(regions) <= mathRegionCap {
@@ -529,7 +529,7 @@ func (p *mathPage) capRegions(regions []int, mc *mathCarve) []int {
 			kept = append(kept, r)
 			continue
 		}
-		mc.counts.OverBound++
+		mc.counts.OverCap++
 		for _, a := range p.memb[r] {
 			p.atoms[a].overBound = true
 		}

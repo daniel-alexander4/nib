@@ -438,12 +438,15 @@ func TestTheCropDoorsBudgets(t *testing.T) {
 		}
 	})
 	t.Run("time", func(t *testing.T) {
-		stubCrop(t, func(int) ([]byte, error) { time.Sleep(30 * time.Millisecond); return pic, nil })
+		// One crop takes longer than the whole wall: a sleep lasts AT LEAST its duration, so the first crop always runs
+		// (nothing is spent before it) and always spends the budget, however loaded the machine. Two crops inside the
+		// wall would hang the answer on the scheduler's overshoot.
+		stubCrop(t, func(int) ([]byte, error) { time.Sleep(60 * time.Millisecond); return pic, nil })
 		old := formulaCropWall
 		formulaCropWall = 50 * time.Millisecond
 		t.Cleanup(func() { formulaCropWall = old })
 		got, err := CropFormulas(context.Background(), []byte("%PDF-x"), cropPage(), fourRequests())
-		if err != nil || causes(got) != "picture,picture,over-export-budget,over-export-budget" {
+		if err != nil || causes(got) != "picture,over-export-budget,over-export-budget,over-export-budget" {
 			t.Fatalf("got %v %q", err, causes(got))
 		}
 	})

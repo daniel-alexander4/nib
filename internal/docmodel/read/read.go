@@ -89,7 +89,7 @@ func Read(ctx context.Context, pdf []byte, opts Options) (docmodel.Document, err
 			rep.Layout[ep.Page] = ep.Unsupported
 			flag(docmodel.FlagLayout)
 		}
-		if readWithUnreadGlyphs(ep) || unreadFormulas > 0 {
+		if ReadWithUnreadGlyphs(ep) || unreadFormulas > 0 {
 			flag(docmodel.FlagUnread)
 		}
 		if len(blocks) == 0 {
@@ -151,6 +151,8 @@ func CountPage(rep *docmodel.Report, ep pdfops.ExportPage) {
 	rep.UnreadGlyphs += v.UnreadGlyphs
 	rep.ArtifactText += v.ArtifactText
 	rep.UnstyledLines += ep.UnstyledLines
+	rep.OverCapFormulas += ep.Formulas.OverCap
+	rep.UnmatchedRules += ep.Formulas.RuleBudget
 	if ep.NoText {
 		rep.NoTextPages++
 	}
@@ -305,6 +307,23 @@ func applyCrop(m *docmodel.Math, c pdfops.FormulaCrop) {
 	}
 }
 
+// ScanFigure is the one answer to "is this page a scan, and which picture is it" (D20), for the flowing read and the
+// presentation (`exportdoc.Slides`) alike: the index of the largest figure covering at least half of a page that draws no
+// glyph, or -1. The flowing read also requires that no tree text was given the page (`scanned`).
+func ScanFigure(ep pdfops.ExportPage) int {
+	if !ep.NoText {
+		return -1
+	}
+	big := -1
+	best := 0.5
+	for i, f := range ep.Figures {
+		if a := (f.Rect[2] - f.Rect[0]) * (f.Rect[3] - f.Rect[1]); a >= best {
+			big, best = i, a
+		}
+	}
+	return big
+}
+
 func imageOf(f pdfops.ExportFigure) *docmodel.Image {
 	return &docmodel.Image{Data: f.Data, Ext: f.Ext, Width: f.Width, Height: f.Height, Placeholder: f.Placeholder}
 }
@@ -315,16 +334,10 @@ func imageOf(f pdfops.ExportFigure) *docmodel.Image {
 // the walk and not from the grouping), not "none survived the visibility rules"**: a page whose text sits under a later opaque picture, or off the page, draws text, and calling it
 // a scan would name it "Scanned page N" and send it to the reader as a picture (/pending 941 #12).
 func scanned(blocks []docmodel.Block, ep pdfops.ExportPage, rep *docmodel.Report) []docmodel.Block {
-	if hasText(blocks) || !ep.NoText {
+	if hasText(blocks) {
 		return blocks
 	}
-	big := -1
-	best := 0.5
-	for i, f := range ep.Figures {
-		if a := (f.Rect[2] - f.Rect[0]) * (f.Rect[3] - f.Rect[1]); a >= best {
-			big, best = i, a
-		}
-	}
+	big := ScanFigure(ep)
 	if big < 0 {
 		return blocks
 	}
@@ -786,10 +799,11 @@ func boundTables(blocks []docmodel.Block, rep *docmodel.Report) []docmodel.Block
 	return out
 }
 
-// readWithUnreadGlyphs says a page left glyphs it could not read as text: those the visibility count holds, or those a
+// ReadWithUnreadGlyphs says a page left glyphs it could not read as text: those the visibility count holds, or those a
 // formula region took that are not readable (PLAN-pdf-maths L3). The carve-out takes a region's glyphs out of
 // UnreadGlyphs because the region says them in words (mathregion.go), so without its own count here a page of
-// unreadable formulas would no longer be flagged. The rest of ExportPage.Formulas reaches the report at P02.S03.
-func readWithUnreadGlyphs(ep pdfops.ExportPage) bool {
+// unreadable formulas would no longer be flagged. It is the one answer for the flowing read and the presentation
+// (`exportdoc.Slides`); the cap and rule counts reach the report through `CountPage`.
+func ReadWithUnreadGlyphs(ep pdfops.ExportPage) bool {
 	return ep.Visibility.UnreadGlyphs > 0 || ep.Formulas.Unreadable > 0
 }

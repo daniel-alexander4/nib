@@ -30,8 +30,10 @@ const (
 	minSlideEMU = 914400 // 1 in
 	// MaxSlides bounds the package: a slide is a part, and an office reader holds them all.
 	MaxSlides = 2000
-	// MaxMediaBytes bounds the pictures the package holds, each distinct picture once.
-	MaxMediaBytes = 256 << 20
+	// MaxMediaBytes bounds the pictures the package holds, each distinct picture once. It IS the read's own picture
+	// budget (figures first, then formulas, ADR-230): the read already stops at it, dropping formula pictures by count,
+	// so a separate figure here could only refuse a whole deck the read had kept within bounds.
+	MaxMediaBytes = pdfops.MaxExportImageTotal
 )
 
 const (

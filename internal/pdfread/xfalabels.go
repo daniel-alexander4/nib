@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/xml"
+	"errors"
 	"io"
 	"strconv"
 	"strings"
@@ -58,7 +59,15 @@ func XFALabels(pdf []byte) (labels map[string]string, err error) {
 		}
 		cp := sd
 		cp.Content = nil
-		if cp.Decode() != nil || len(cp.Content) > left {
+		// Decoded within what is left of the bound, as `xfaAsksForDynamicRender` does (code-review v2.56.0 W5): a bare
+		// Decode inflated to pdfcpu's per-stream ceiling before anything was compared. A stream that fails is charged
+		// its stored size, so many failing streams cannot each be inflated in turn for nothing.
+		if err := DecodeWithin(&cp, int64(left)); err != nil {
+			if errors.Is(err, ErrDecodeLimit) {
+				left = 0
+			} else {
+				left -= len(sd.Raw)
+			}
 			return nil
 		}
 		left -= len(cp.Content)
@@ -95,6 +104,11 @@ func XFALabels(pdf []byte) (labels map[string]string, err error) {
 	}
 	return labels, nil
 }
+
+// maxXFADepth bounds the element stack one template walk keeps: each open element is a frame, and each named one
+// looks back up the stack for its owner, so the walk's memory and time are both in the depth. Real XFA forms nest
+// tens of levels; a hostile one is millions within the scan bound.
+const maxXFADepth = 512
 
 type xfaFrame struct {
 	local, name        string
@@ -162,6 +176,9 @@ func templateLabels(doc []byte, seen map[string]string, ambiguous map[string]boo
 				f.idx = owner[f.name]
 				owner[f.name]++
 				f.counts = map[string]int{}
+			}
+			if len(stack) >= maxXFADepth {
+				return // a template nested past any real form's depth: what was read stands, the rest is not walked
 			}
 			stack = append(stack, f)
 			n := len(stack)

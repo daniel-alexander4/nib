@@ -9457,7 +9457,7 @@ let saveAsBlob = null; // the bytes the dialog will write on confirm
 // throws an Error whose message the dialog shows). null for every ordinary save.
 let saveAsFormats = null;
 let saveAsPutName = ''; // the name the dialog itself last wrote into the name field
-let saveAsBusy = false; // a maker is running: Save and the format are held until it answers
+let saveAsBusy = false; // a press is running (values, bytes, write): Save and the format are held until it ends
 let saveAsSeq = 0;      // bumped at every open and close, so a maker that outlives its dialog writes nothing
 
 // The server names the reason a listing came back empty in one word; turning it
@@ -9655,10 +9655,7 @@ async function saveAsBytes() {
   const f = saveAsSelected();
   if (!f) return saveAsBlob;
   if (f.blob) return f.blob;
-  const seq = saveAsSeq;
-  saveAsBusy = true;
-  els.saveAsGo.disabled = true;
-  els.saveAsFormat.disabled = true;
+  const seq = saveAsSeq; // Save and the Format line are already held: the press holds them (els.saveAsGo.onclick)
   els.saveAsStatus.textContent = 'Preparing…';
   // The press's own abort (D6's "closing cancels it"): closeSaveAs aborts it, so a maker that fetches passes `signal`
   // and the request it is waiting on goes away with the dialog — not only its answer, which `still()` already drops.
@@ -9674,9 +9671,6 @@ async function saveAsBytes() {
   // ran: these bytes belong to a save nobody is waiting for.
   if (seq !== saveAsSeq) return null;
   saveAsAbort = null;
-  saveAsBusy = false;
-  els.saveAsGo.disabled = false;
-  els.saveAsFormat.disabled = false;
   if (!made) {
     els.saveAsStatus.textContent = failed || 'Could not prepare the file';
     return null;
@@ -9739,41 +9733,55 @@ els.saveAsGo.onclick = async () => {
   const dir = els.saveAsDir.value.trim();
   if (!name) return toast('Enter a file name');
   if (!dir) return toast('Choose a folder');
-  // Name first, bytes second, and nothing between them that can change the format: the Format
-  // line is disabled for as long as a maker runs.
-  const filledOwner = view;
-  const onSaved = saveAsOnSaved; // the press's, before closeSaveAs clears it
-  const filled = await collectFilledValues(filledOwner); // before anything can reload the view (/pending 917)
-  const bytes = await saveAsBytes();
-  if (!bytes) return;
-  const said = (saveAsSelected() || {}).saved || ''; // what the written format's own read said of its formulas
-  const form = new FormData();
-  // Folder and name go over separately: the server joins them, because only it
-  // knows the separator, and joining there is what keeps a typed "../" from
-  // escaping the folder this dialog says it's writing to.
-  form.append('dir', dir);
-  form.append('name', name);
-  form.append('data', bytes, name);
-  let res = await apiFetch('/api/write', { method: 'POST', body: form });
-  // 412: something is already at that name (/pending 340). Asked here, on the server's
-  // answer, rather than pre-flighted from the folder listing — the dialog does not show
-  // the folder's existing PDFs at all, so the client has nothing to pre-flight against,
-  // and the file can appear between a listing and the write in any case.
-  //
-  // Offered rather than imposed: replacing is often exactly what the user means on a
-  // re-export. The wording names what is lost, and Cancel leaves the dialog open with the
-  // name still typed so they can change it.
-  if (res.status === 412) {
-    if (!confirm(name + ' already exists in that folder. Replace it? The file there now will be lost.')) return;
-    form.append('overwrite', '1');
-    res = await apiFetch('/api/write', { method: 'POST', body: form });
+  // The press holds Save and the Format line from here to its end — the filled values, the bytes and the write —
+  // so a second press (a double-click) cannot start a second export or a second write that asks to replace the first.
+  const seq = saveAsSeq;
+  saveAsBusy = true;
+  els.saveAsGo.disabled = true;
+  els.saveAsFormat.disabled = true;
+  try {
+    // Name first, bytes second, and nothing between them that can change the format: the Format
+    // line is disabled for as long as a maker runs.
+    const filledOwner = view;
+    const onSaved = saveAsOnSaved; // the press's, before closeSaveAs clears it
+    const filled = await collectFilledValues(filledOwner); // before anything can reload the view (/pending 917)
+    const bytes = await saveAsBytes();
+    if (!bytes) return;
+    const said = (saveAsSelected() || {}).saved || ''; // what the written format's own read said of its formulas
+    const form = new FormData();
+    // Folder and name go over separately: the server joins them, because only it
+    // knows the separator, and joining there is what keeps a typed "../" from
+    // escaping the folder this dialog says it's writing to.
+    form.append('dir', dir);
+    form.append('name', name);
+    form.append('data', bytes, name);
+    let res = await apiFetch('/api/write', { method: 'POST', body: form });
+    // 412: something is already at that name (/pending 340). Asked here, on the server's
+    // answer, rather than pre-flighted from the folder listing — the dialog does not show
+    // the folder's existing PDFs at all, so the client has nothing to pre-flight against,
+    // and the file can appear between a listing and the write in any case.
+    //
+    // Offered rather than imposed: replacing is often exactly what the user means on a
+    // re-export. The wording names what is lost, and Cancel leaves the dialog open with the
+    // name still typed so they can change it.
+    if (res.status === 412) {
+      if (!confirm(name + ' already exists in that folder. Replace it? The file there now will be lost.')) return;
+      form.append('overwrite', '1');
+      res = await apiFetch('/api/write', { method: 'POST', body: form });
+    }
+    if (!res.ok) { toast(await errText(res, 'could not save')); return; }
+    const meta = await res.json();
+    closeSaveAs();
+    if (onSaved) onSaved();
+    toast('Saved to ' + meta.path + (said ? '. ' + said : ''), said ? 8000 : undefined);
+    offerToKeepFilled(filled);
+  } finally {
+    if (seq === saveAsSeq) { // a closed dialog was already released by closeSaveAs
+      saveAsBusy = false;
+      els.saveAsFormat.disabled = false;
+      els.saveAsGo.disabled = Boolean((saveAsSelected() || {}).unavailable);
+    }
   }
-  if (!res.ok) { toast(await errText(res, 'could not save')); return; }
-  const meta = await res.json();
-  closeSaveAs();
-  if (onSaved) onSaved();
-  toast('Saved to ' + meta.path + (said ? '. ' + said : ''), said ? 8000 : undefined);
-  offerToKeepFilled(filled);
 };
 
 // --- split by bookmarks to a folder ------------------------------------------
@@ -10911,7 +10919,7 @@ function exportReport(f, only) {
   const n = (v) => (typeof v === 'number' ? v : 0);
   const s = [];
   // A version this window does not know is said, never read as 'nothing was left out' (Y3).
-  if (f.v !== 1) s.push('This report comes from a different version of Nib and may be incomplete.');
+  if (f.v !== 1) s.push('This report comes from a different version of Nib and may be incomplete.'); // first, so the toast can repeat it
   const pages = (list) => (list.length > 5 ? list.slice(0, 5).join(', ') + ' and more' : list.join(', '));
   if (f.signed) s.push('Signatures are not carried; the file is a new, unsigned document.');
   if (n(f.unappliedRedactions)) s.push(plural(n(f.unappliedRedactions), 'redaction box', 'redaction boxes') + ' you drew but did not apply — those words ARE in this file.');
@@ -10927,11 +10935,12 @@ function exportReport(f, only) {
   // The formulas, by D6's outcome and cause (PLAN-pdf-maths D9, ADR-231): one sentence per outcome, and the causes a
   // formula fell to its text for named in one sentence after `formulasDegraded`, the sum of them.
   // Every word that counts follows its own count: one formula is "it" and "a picture", several "them" and "pictures".
+  const fs = []; // the formula sentences, which the Save toast repeats on their own
   const formulas = (k, rest) => plural(k, 'formula', 'formulas') + ' ' + (k === 1 ? 'is' : 'are') + ' ' + rest;
   const one = (k, a, b) => (k === 1 ? a : b);
-  if (n(f.formulasMathml)) s.push(formulas(n(f.formulasMathml), 'written as MathML.'));
-  if (n(f.formulasPicture)) s.push(formulas(n(f.formulasPicture), one(n(f.formulasPicture), 'written as a picture, described by its text.', 'written as pictures, each described by its text.')));
-  if (n(f.formulasNotAsked)) s.push(formulas(n(f.formulasNotAsked), 'written as text: this format has no pictures.'));
+  if (n(f.formulasMathml)) fs.push(formulas(n(f.formulasMathml), 'written as MathML.'));
+  if (n(f.formulasPicture)) fs.push(formulas(n(f.formulasPicture), one(n(f.formulasPicture), 'written as a picture, described by its text.', 'written as pictures, each described by its text.')));
+  if (n(f.formulasNotAsked)) fs.push(formulas(n(f.formulasNotAsked), 'written as text: this format has no pictures.'));
   const why = [
     [n(f.formulasNoTool), (it) => 'Nib could not find pdftocairo (Poppler) to draw ' + it + ' — see Settings, Helper Programs'],
     [n(f.formulasToolFailed), (it) => 'pdftocairo could not draw ' + it],
@@ -10946,8 +10955,13 @@ function exportReport(f, only) {
     [n(f.formulasUnknown), () => 'of a reason this version of Nib does not know'],
   ].filter(([k]) => k > 0).map(([k, w]) => k + ' because ' + w(one(k, 'it', 'them')));
   const lost = n(f.formulasDegraded);
-  if (lost) s.push(formulas(lost, 'written as text instead of ' + one(lost, 'a picture', 'pictures') + (why.length ? ': ' + why.join('; ') : '') + '.'));
-  if (only === 'formulas') return s.filter((x) => /formula/.test(x)).join(' ');
+  if (lost) fs.push(formulas(lost, 'written as text instead of ' + one(lost, 'a picture', 'pictures') + (why.length ? ': ' + why.join('; ') : '') + '.'));
+  // The read's own two (not D6's outcomes): a page with more formulas than Nib reads, and one with more lines than it checks.
+  if (n(f.formulasOverCap)) fs.push(formulas(n(f.formulasOverCap), 'left as ordinary text because ' + one(n(f.formulasOverCap), 'its page holds', 'their pages hold') + ' more formulas than Nib reads on one page.'));
+  if (n(f.formulaRulesUnmatched)) fs.push('On pages with many drawn lines, ' + plural(n(f.formulaRulesUnmatched), 'line was', 'lines were') + ' not checked for being part of a formula, so a fraction there may read as two lines.');
+  // The toast's: the formula sentences, and the version caveat before them when there are any (it qualifies them).
+  if (only === 'formulas') return fs.length ? (f.v !== 1 ? [s[0]] : []).concat(fs).join(' ') : '';
+  s.push(...fs);
   const scanned = Array.isArray(f.scannedPages) ? f.scannedPages : [];
   if (scanned.length) s.push('Page' + (scanned.length > 1 ? 's ' : ' ') + pages(scanned) + (scanned.length > 1 ? ' are' : ' is') + ' a scan, exported as a picture.');
   const flagged = (Array.isArray(f.flaggedPages) ? f.flaggedPages : []).map((p) => p.page);
@@ -11006,7 +11020,8 @@ els.exportDocBtn.onclick = async () => {
   // the note is that format's own answer, and so is the toast after Save.
   const foreseen = (pictures) => {
     if (!pictures) return mdFacts;
-    const f = Object.fromEntries(Object.entries(mdFacts).filter(([k]) => !k.startsWith('formulas')));
+    // D6's outcomes are the format's own; formulasOverCap is the read's, the same for every format.
+    const f = Object.fromEntries(Object.entries(mdFacts).filter(([k]) => !k.startsWith('formulas') || k === 'formulasOverCap'));
     const k = typeof mdFacts.formulasNotAsked === 'number' ? mdFacts.formulasNotAsked : 0;
     if (k && !svgExportAvailable) { f.formulasNoTool = k; f.formulasDegraded = k; }
     return f;
@@ -11021,6 +11036,8 @@ els.exportDocBtn.onclick = async () => {
       label, name: exportName + ext, ext,
       note: noteOf(format, foreseen(pictures)),
       helper: exportHelperFor(foreseen(pictures)),
+      // md's bytes are the first read's, so its facts are already its own answer: the toast after Save says them too.
+      saved: format === 'md' ? exportReport(mdFacts, 'formulas') : '',
       make: async (press) => {
         if (format === 'md') return firstBlob;
         // A long export says so once, after a moment, in the dialog's polite status line; closing the dialog aborts

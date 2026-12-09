@@ -152,10 +152,12 @@ func wroteText(blocks []docmodel.Block) bool {
 
 // The causes a document is refused for (D9's CLI contract): stable tokens a program reads on stderr.
 const (
-	CauseEncrypted    = "encrypted"     // pdfops.ErrEncrypted: the document is encrypted and opens with no password
-	CauseNoText       = "no-text"       // every page is a scan (no glyph, its picture carried) and nothing was written as text
-	CauseUnreadGlyphs = "unread-glyphs" // nothing to write, and characters the document does not let Nib read as text
-	CauseEmpty        = "empty"         // nothing to write for any other reason (text covered, hidden, off the page)
+	CauseEncrypted    = "encrypted"      // pdfops.ErrEncrypted: the document is encrypted and opens with no password
+	CauseNoText       = "no-text"        // every page is a scan (no glyph, its picture carried) and nothing was written as text
+	CauseUnreadGlyphs = "unread-glyphs"  // nothing to write, and characters the document does not let Nib read as text
+	CauseEmpty        = "empty"          // nothing to write for any other reason (text covered, hidden, off the page)
+	CauseTooManyPages = "too-many-pages" // ErrTooManySlides: more pages than a presentation holds (pptx only)
+	CauseTooLarge     = "too-large"      // ErrTooLarge: more picture bytes than a presentation holds (pptx only)
 )
 
 // Refused names why a result is not an export a program can use, or "" when it is. `unread-glyphs` and `empty` are
@@ -226,6 +228,10 @@ type Facts struct {
 	FormulasNoRegion             int `json:"formulasNoRegion"`
 	FormulasUnknown              int `json:"formulasUnknown"`
 	FormulasDegraded             int `json:"formulasDegraded"`
+	// FormulasOverCap and FormulaRulesUnmatched are the read's own (docmodel.Report): formulas left as prose on a page
+	// past the carve-out's cap, and rules it did not try once its budget was spent. Not in formulasDegraded, which is D6's.
+	FormulasOverCap       int `json:"formulasOverCap"`
+	FormulaRulesUnmatched int `json:"formulaRulesUnmatched"`
 }
 
 func sum(m map[string]int) (n int) {
@@ -247,6 +253,7 @@ func FactsOf(rep docmodel.Report, signed bool, unapplied int) Facts {
 		FormulasOverPixels: m.OverPixels, FormulasToolStopped: m.ToolStopped, FormulasOverExportBudget: m.OverExportBudget,
 		FormulasUnconsumedGlyph: m.UnconsumedGlyph, FormulasAmbiguous: m.Ambiguous, FormulasUnsupportedConstruct: m.UnsupportedConstruct,
 		FormulasOverBound: m.OverBound, FormulasNoRegion: m.NoRegion, FormulasUnknown: m.Unknown, FormulasDegraded: m.Degraded(),
+		FormulasOverCap: rep.OverCapFormulas, FormulaRulesUnmatched: rep.UnmatchedRules,
 	}
 	for _, p := range rep.FlaggedPages {
 		f.FlaggedPages = append(f.FlaggedPages, PageFlag{Page: p.Page, Cause: p.Cause})
@@ -283,18 +290,17 @@ func Slides(ctx context.Context, data []byte, title string) (body []byte, rep do
 	any := false
 	for _, ep := range ed.Pages {
 		read.CountPage(&rep, ep)
-		if ep.Visibility.UnreadGlyphs > 0 {
+		// The flowing read's own two page answers (ADR-231's same facts for every format): unread glyphs, formulas'
+		// included, and what a scan is.
+		if read.ReadWithUnreadGlyphs(ep) {
 			rep.FlaggedPages = append(rep.FlaggedPages, docmodel.FlaggedPage{Page: ep.Page, Cause: docmodel.FlagUnread})
 		}
-		carried := false
 		for _, f := range ep.Figures {
 			if f.Placeholder != "" {
 				rep.Placeholders[f.Placeholder]++
-				continue
 			}
-			carried = true
 		}
-		if ep.NoText && carried {
+		if read.ScanFigure(ep) >= 0 {
 			rep.ScannedPages = append(rep.ScannedPages, ep.Page)
 		}
 		if len(ep.Paragraphs) > 0 || len(ep.Tables) > 0 || len(ep.Figures) > 0 {

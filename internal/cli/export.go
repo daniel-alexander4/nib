@@ -25,6 +25,8 @@ var refusalWords = map[string]string{
 	exportdoc.CauseNoText:       "every page is a picture with no text (a scan); run OCR in Nib first",
 	exportdoc.CauseUnreadGlyphs: "the document's characters cannot be read as text, so there is nothing to export",
 	exportdoc.CauseEmpty:        "the document has no text or pictures to export",
+	exportdoc.CauseTooManyPages: "the document has more pages than a presentation Nib writes",
+	exportdoc.CauseTooLarge:     "the document's pictures are more than a presentation Nib writes",
 	causeDegraded:               "some formulas were written as their text, not as pictures (--strict)",
 }
 
@@ -81,6 +83,10 @@ func cmdExport(args []string) int {
 	switch {
 	case errors.Is(err, pdfops.ErrEncrypted):
 		cause = exportdoc.CauseEncrypted
+	case errors.Is(err, exportdoc.ErrTooManySlides): // the route's 422s, so the same document refuses the same way here
+		cause = exportdoc.CauseTooManyPages
+	case errors.Is(err, exportdoc.ErrTooLarge):
+		cause = exportdoc.CauseTooLarge
 	case errors.Is(err, context.Canceled):
 		errf("interrupted: nothing was written")
 		return 1
@@ -89,7 +95,9 @@ func cmdExport(args []string) int {
 		return 1
 	default:
 		cause = exportdoc.Refused(res)
-		if cause == "" && strict && facts.FormulasDegraded > 0 {
+		// A formula left as prose past the carve-out's cap fell to its text as surely as one the crop door refused, in a
+		// format that would have carried its picture.
+		if cause == "" && strict && (facts.FormulasDegraded > 0 || facts.FormulasOverCap > 0 && exportdoc.Formats[format].Pictures) {
 			cause = causeDegraded
 		}
 	}

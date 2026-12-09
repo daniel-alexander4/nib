@@ -59,7 +59,7 @@ func goFiles(t *testing.T, each func(rel string, f *ast.File)) int {
 // pinnedFactsKeys is the number of keys the facts carry (PLAN-import-export Y3, PLAN-pdf-maths D9), written here and not
 // derived from the struct: a key added or removed must be added or removed in this line too, beside the window's
 // wording of it, so a key cannot arrive in the header without someone deciding what the window says about it.
-const pinnedFactsKeys = 34
+const pinnedFactsKeys = 36
 
 func factsTags(t *testing.T) []string {
 	t.Helper()
@@ -389,5 +389,44 @@ func TestTheWindowKnowsWhichFormatsCarryPictures(t *testing.T) {
 	}
 	if len(seen) != len(Formats) {
 		t.Errorf("the window offers %d of the table's %d formats", len(seen), len(Formats))
+	}
+}
+
+// TestThePresentationAsksTheReadersPageAnswers — K2 of the v2.65.0 P02 phase-close review: `Slides` decides "is this page
+// a scan" and "did it leave glyphs unread" by asking the flowing read's one answer for each (`read.ScanFigure`,
+// `read.ReadWithUnreadGlyphs`), and never reads `NoText` or `Visibility.UnreadGlyphs` itself — its own rule called a
+// logo alone a scan, so a document was `no-text` for pptx and written for html.
+func TestThePresentationAsksTheReadersPageAnswers(t *testing.T) {
+	f, err := parser.ParseFile(token.NewFileSet(), "exportdoc.go", nil, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	called, readsOwn := map[string]bool{}, []string{}
+	for _, d := range f.Decls {
+		fd, ok := d.(*ast.FuncDecl)
+		if !ok || fd.Name.Name != "Slides" {
+			continue
+		}
+		ast.Inspect(fd.Body, func(n ast.Node) bool {
+			s, ok := n.(*ast.SelectorExpr)
+			if !ok {
+				return true
+			}
+			if x, ok := s.X.(*ast.Ident); ok && x.Name == "read" {
+				called[s.Sel.Name] = true
+			}
+			if s.Sel.Name == "NoText" || s.Sel.Name == "UnreadGlyphs" {
+				readsOwn = append(readsOwn, s.Sel.Name)
+			}
+			return true
+		})
+	}
+	for _, want := range []string{"ScanFigure", "ReadWithUnreadGlyphs", "CountPage"} {
+		if !called[want] {
+			t.Errorf("Slides does not ask read.%s", want)
+		}
+	}
+	if len(readsOwn) > 0 {
+		t.Errorf("Slides reads %v itself instead of asking the read's one answer", readsOwn)
 	}
 }

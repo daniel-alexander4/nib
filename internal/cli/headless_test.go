@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"encoding/json"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -156,17 +157,33 @@ func TestNoVerbWritesThePdfcpuConfiguration(t *testing.T) {
 		// ADR-231: export reads and writes another format, so it is stateless; the second case has formulas, and the
 		// crop door's scratch directory (when pdftocairo is on the child's PATH) must be gone when it ends.
 		"export":          {"export", in, "--format", "epub", "-o", filepath.Join(work, "x.epub")},
-		"export-formulas": {"export", tex, "--format", "epub", "-o", filepath.Join(work, "t.epub")},
+		"export-formulas": {"export", tex, "--format", "epub", "--json", "-o", filepath.Join(work, "t.epub")},
 	}
 	for name, args := range cases {
 		t.Run(name, func(t *testing.T) {
 			var env []string
 			if name == "export-formulas" {
+				if _, err := exec.LookPath("pdftocairo"); err != nil {
+					t.Skip("NOT RUN: pdftocairo is not on PATH, so the crop door makes no scratch directory to be cleaned up")
+				}
 				env = []string{"PATH=" + os.Getenv("PATH")} // the crop door's tool, so its directory is made
 			}
-			dirs, code, _, stderr := childRun(t, env, args...)
+			dirs, code, stdout, stderr := childRun(t, env, args...)
 			if code != 0 {
 				t.Fatalf("%s exited %d: %s", name, code, stderr)
+			}
+			if name == "export-formulas" {
+				// The stimulus before the response: the crop door ran (it drew pictures) and made Nib's temp root,
+				// or "nothing is left" would be true of a door that never opened.
+				var facts struct {
+					Pictures int `json:"formulasPicture"`
+				}
+				if err := json.Unmarshal([]byte(stdout), &facts); err != nil || facts.Pictures == 0 {
+					t.Fatalf("stimulus: the export drew no formula picture (%v): %s", err, stdout)
+				}
+				if _, err := os.Stat(filepath.Join(dirs[2], "nib-"+strconv.Itoa(os.Getuid()))); err != nil {
+					t.Fatalf("stimulus: the crop door made no scratch directory under TMPDIR: %v", err)
+				}
 			}
 			for _, d := range dirs {
 				empty(t, d)
