@@ -166,7 +166,7 @@ Provenance: Phase 5 re-run 2026-12-07 merged P01.S02 into P01.S01.
 #### P01.S01 — A symbolic font's built-in encoding, and a gap inside a run is a word boundary *(D3, D4, H1)* *(done 2026-12-07, v2.62.0)*
 Absorbs: P01.S02 (A gap inside a run is a word boundary) — Phase 5, 2026-12-07: one seam (the run decoder, `textrun.go`/`fontdiffs.go`), one committed fixture set, one baseline of the same two instruments.
 Tasks:
-- [x] T01 — Baselines on HEAD 37874fe5's tree: `exportfidelity.sh` (196 present files, list hashed), `accuracy.sh`, H1 ceilings written before the change.
+- [x] T01 — Baselines on HEAD 138afbf2's tree: `exportfidelity.sh` (196 present files, list hashed), `accuracy.sh`, H1 ceilings written before the change.
 - [x] T02 — Committed fixtures `internal/pdfops/testdata/tex/` (sources, both PDFs, hand-written `expected.json`).
 - [x] T03 — TeX supplement `fontcode/texnames/` + `GlyphNameText`, the one name door; `/Differences` read through it; notices.
 - [x] T04 — Built-in encoding readers (Type 1, CFF with the 391 standard strings), read once per document on the walk budget; fuzz target; L2 census.
