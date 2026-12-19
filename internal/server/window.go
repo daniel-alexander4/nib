@@ -276,6 +276,9 @@ func (s *Server) armIdleExitGrace() {
 	}
 	s.idle.mu.Lock()
 	defer s.idle.mu.Unlock()
+	if s.idle.exited {
+		return // a late arm (rearmAfterHandoff's) after the exit: `fired` is closed already
+	}
 	if s.idle.timer != nil {
 		return // already counting down; a second 1->0 cannot happen, but nothing relies on that
 	}
@@ -402,23 +405,41 @@ func (s *Server) windowArrived() (n int64, heardFrom uint64, owed []handoffNote)
 // and a launch landing there cancels the grace all the same and ends nothing. Read under the hold
 // that cancels, so the answer is the cancel's own and not a second look at a timer a window could
 // have stopped in between.
-func (s *Server) keepAliveForHandoff() (alive, afterLastWindow bool) {
+func (s *Server) keepAliveForHandoff() (alive, afterLastWindow, stopped bool) {
 	s.idle.mu.Lock()
 	if s.idle.exited {
 		s.idle.mu.Unlock()
-		return false, false
+		return false, false, false
 	}
 	t, at := s.stopIdleExitLocked(idleExitCauseHandoff)
 	age := time.Since(at)
 	s.idle.mu.Unlock()
 	if !logIdleCancel(t, at, idleExitCauseHandoff) {
-		return true, false
+		return true, false, false
 	}
 	if age < launchGapBound {
 		log.Printf("%s grace %s old, bound %s", launchInGapMsg, age.Round(time.Millisecond), launchGapBound)
-		return true, false
+		return true, false, true
 	}
-	return true, true
+	return true, true, true
+}
+
+// rearmAfterHandoff is the other half of a hand-off that stopped the grace (/pending 970): when the hand-off
+// ends with no window open, nothing else would arm it again — only a window LEAVING does — and the process
+// would stay up with no window for good. A window asked for is given its time to arrive first
+// (`windowExpectedFor`): the grace is shorter than a cold window takes to connect.
+func (s *Server) rearmAfterHandoff() {
+	if s.windows.Live() != 0 {
+		return
+	}
+	if s.push.expected() {
+		time.AfterFunc(windowExpectedFor, func() {
+			defer safe.Recover("idle exit after a hand-off")
+			s.armIdleExitGrace()
+		})
+		return
+	}
+	s.armIdleExitGrace()
 }
 
 // cancelIdleExit stops a running grace and counts WHY. Returns whether there was one to stop, so an

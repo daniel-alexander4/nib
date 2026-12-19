@@ -94,10 +94,13 @@ func (s *Server) handleHandoff(w http.ResponseWriter, r *http.Request) {
 	// **And a process that has already decided to exit refuses** (/pending 727): it would open the
 	// document and then tear down under it. A non-200 sends the launch on to serve the file itself
 	// (`handedOff` in cmd/nib), which is the one outcome where the document is not lost.
-	alive, afterLastWindow := s.keepAliveForHandoff()
+	alive, afterLastWindow, stopped := s.keepAliveForHandoff()
 	if !alive {
 		httpError(w, http.StatusServiceUnavailable, "this Nib is exiting")
 		return
+	}
+	if stopped {
+		defer s.rearmAfterHandoff() // on every way out of this handler, the refusals included
 	}
 	// "After the last window" means the grace had run longer than `launchGapBound`: a younger one
 	// may be a window that is only reloading or reconnecting, and its documents stay (/pending 847).
@@ -233,11 +236,18 @@ func (s *Server) docForPath(path string) *document {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for _, d := range s.docs {
-		if d.path == path {
+		if d.holdsPath(path) {
 			return d
 		}
 	}
 	return nil
+}
+
+// holdsPath is the ONE answer to "is the file at path open as this document" (D16, /pending 970): its own path,
+// or — for a converted document, which installs pathless so a Save cannot write a PDF over the photo or the .docx —
+// the file it was converted from. A converted document saved under a path of its own answers by that path only.
+func (d *document) holdsPath(path string) bool {
+	return d.path == path || (d.path == "" && d.srcPath != "" && d.srcPath == path)
 }
 
 // focusPath activates the open document holding path, finding and activating it under ONE hold.
@@ -254,7 +264,7 @@ func (s *Server) focusPath(path string) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for _, d := range s.docs {
-		if d.path == path {
+		if d.holdsPath(path) {
 			s.activeID = d.id
 			return true
 		}
@@ -293,21 +303,26 @@ func (s *Server) queuePendingOpen(path string) bool {
 	return true
 }
 
-// drainPendingOpens opens everything a locked instance was handed. Called from adoptVault
-// — the ONE place a vault becomes available, factored for exactly this reason.
-func (s *Server) drainPendingOpens() {
+// takePendingOpens empties the queue a locked instance was handed. Called from adoptVault — the ONE place a
+// vault becomes available, factored for exactly this reason — synchronously, so a path handed off after it
+// is not queued for an unlock that has happened (`queuePendingOpen`).
+func (s *Server) takePendingOpens() []string {
 	s.mu.Lock()
+	defer s.mu.Unlock()
 	queued := s.pendingOpens
 	s.pendingOpens = nil
-	s.mu.Unlock()
+	return queued
+}
+
+// openQueued opens what takePendingOpens took, off the unlock request. Every document it opens is told to the
+// windows as a live hand-off's is (/pending 940, 970): the page that unlocked may already have read /api/docs.
+func (s *Server) openQueued(queued []string) {
 	for _, path := range queued {
 		if s.docForPath(path) != nil {
 			continue
 		}
-		if _, imported, err := s.openHandedOff(context.Background(), path); err == nil {
-			// A conversion is told the way a live hand-off's is (/pending 940): the window is at the unlock
-			// screen and learns what its queued file became.
-			if imported.from != "" {
+		if focused, imported, err := s.openHandedOff(context.Background(), path); err == nil {
+			if !focused {
 				s.tellWindows("opened", "", imported)
 			}
 		} else {

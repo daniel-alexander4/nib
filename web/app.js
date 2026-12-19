@@ -5656,12 +5656,30 @@ async function save() {
       openSaveAs(new Blob([bytes], { type: 'application/pdf' }), ownFileName(owner), 'Save As', null, () => { owner.importedFrom = ''; });
       return;
     }
-    let res = await apiFetch('/api/save', {
+    // What these bytes were built on (ADR-146, /pending 970): a document another window or Nib itself changed
+    // since this view loaded is refused, and asked about, rather than written over unsaid.
+    let rev = owner.loadedRev;
+    let overwrite = false;
+    const query = () => [overwrite ? 'overwrite=1' : '', rev == null ? '' : 'baseRev=' + rev].filter(Boolean).join('&');
+    const post = () => apiFetch('/api/save' + (query() ? '?' + query() : ''), {
       method: 'POST',
       headers: { 'Content-Type': 'application/pdf' },
       body: bytes,
       docId: doc.id,
     });
+    let res = await post();
+    if (res.status === 409 && rev != null) {
+      const now = await serverRevOf(doc.id);
+      if (now != null && now !== rev) {
+        const name = doc.name || 'This document';
+        if (!confirm(name + ' changed in Nib since this window loaded it — in another window, or by something Nib finished. Save the copy you have open over it? That change will be lost.')) {
+          toast('Not saved: the document had changed since this window loaded it.');
+          return;
+        }
+        rev = now; // the user chose to write over exactly this revision, and says so
+        res = await post();
+      }
+    }
     // 412: the file changed on disk since Nib opened it. Asked HERE, on the server's
     // answer, rather than pre-flight on the banner's flag — the flag is a snapshot from
     // the last time the client asked, and the file can move after it. The server checks
@@ -5673,12 +5691,8 @@ async function save() {
     if (res.status === 412) {
       const name = doc.name || 'This file';
       if (!confirm(name + ' has changed on disk since Nib opened it. Overwrite it with the copy you have open? The changes on disk will be lost.')) return;
-      res = await apiFetch('/api/save?overwrite=1', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/pdf' },
-        body: bytes,
-        docId: doc.id,
-      });
+      overwrite = true;
+      res = await post();
     }
     if (!res.ok) { toast(await errText(res, 'save failed')); return; }
     const meta = await res.json();
@@ -8266,20 +8280,30 @@ async function pageOp(op, extra = {}) {
   return true;
 }
 
+// serverMetaOf is the server's answer for one open document, or null; serverRevOf its revision. One read of
+// /api/docs, unpinned (it is asked BECAUSE a pinned request was refused), for reloadIfMoved and Save (/pending 970).
+async function serverMetaOf(id) {
+  const res = await apiFetch('/api/docs', { unpinned: true });
+  if (!res.ok) return null;
+  const { docs = [] } = await res.json();
+  return docs.find((d) => d.id === id) || null;
+}
+async function serverRevOf(id) {
+  const meta = await serverMetaOf(id);
+  return meta ? (meta.rev || 0) : null;
+}
+
 // reloadIfMoved is the way back from a refused page or outline operation (ADR-146): when the server's
 // document is at another revision than the bytes `owner` holds, it loads the current one into that
 // view and answers true, having said so. Without it "run it again" would be refused every time — the
 // view would go on posting bytes built on a document that is gone. What was placed or typed into this
 // view since it loaded was built on the document before and goes with the reload, so the reload is
-// behind the overlay question like every other: declined, the view is left as it is (Save still keeps
-// the edits) and the refusal is still said.
+// behind the overlay question like every other: declined, the view is left as it is (Save asks before it writes
+// those edits over the newer document, /pending 970) and the refusal is still said.
 async function reloadIfMoved(owner) {
   const id = owner.docMeta && owner.docMeta.id;
   if (!id || owner.loadedRev == null) return false;
-  const res = await apiFetch('/api/docs', { unpinned: true });
-  if (!res.ok) return false;
-  const { docs = [] } = await res.json();
-  const meta = docs.find((d) => d.id === id);
+  const meta = await serverMetaOf(id);
   if (!meta || (meta.rev || 0) === owner.loadedRev) return false;
   if (!confirmOverlayLoss(owner)) {
     toast('This document had changed since this window loaded it, so the operation was not applied.');

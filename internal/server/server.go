@@ -1244,6 +1244,13 @@ func (s *Server) handleSave(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// What the posted bytes were built on (ADR-146, /pending 970). The window sends it; none sent (the CLI, a Go
+	// test) is last-writer-wins, as on the page routes.
+	baseRev, echoed, err := parseBaseRev(r.URL.Query().Get("baseRev"))
+	if err != nil {
+		httpError(w, http.StatusBadRequest, err.Error())
+		return
+	}
 	data, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxPDFBytes))
 	if err != nil {
 		httpError(w, http.StatusBadRequest, "could not read body")
@@ -1346,6 +1353,9 @@ func (s *Server) handleSave(w http.ResponseWriter, r *http.Request) {
 	// authoritative test. 409 through the same mapping the commit doors use (ADR-008).
 	s.mu.Lock()
 	capErr := s.byteCapLocked(doc, data)
+	if capErr == nil && echoed && doc.rev != baseRev {
+		capErr = errSaveMoved // before the write: the user's file is not touched
+	}
 	s.mu.Unlock()
 	if wroteCommitFailure(w, capErr) {
 		return
@@ -1392,6 +1402,14 @@ func (s *Server) handleSave(w http.ResponseWriter, r *http.Request) {
 		doc.wrote = stamp
 		s.mu.Unlock()
 		httpError(w, http.StatusConflict, "the file was saved, but Nib cannot hold the saved copy open: "+err.Error())
+		return
+	}
+	// A commit that landed during the file write: the bytes are on disk, as asked, but the document keeps the
+	// change it now holds, and is not re-stamped — so its banner says the file differs, and nothing is lost unsaid.
+	if echoed && doc.rev != baseRev {
+		doc.wrote = stamp
+		s.mu.Unlock()
+		httpError(w, http.StatusConflict, "the file was saved, but this document changed in Nib while it was being saved, so Nib kept that change open")
 		return
 	}
 	doc.install(data, sig)
@@ -1674,7 +1692,7 @@ func (s *Server) addDocCappedOrFocus(doc *document, path string) (installed *doc
 	defer s.mu.Unlock()
 	if path != "" {
 		for _, d := range s.docs {
-			if d.path == path {
+			if d.holdsPath(path) {
 				s.activeID = d.id
 				return d, true, nil
 			}

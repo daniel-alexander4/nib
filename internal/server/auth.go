@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"nib/internal/pdfops"
+	"nib/internal/safe"
 	"nib/internal/sshkey"
 	"nib/internal/vault"
 
@@ -106,7 +107,15 @@ func (s *Server) adoptVault(v *vault.Vault) {
 	}
 	s.mu.Unlock()
 	if fresh {
-		s.drainPendingOpens()
+		// The queue is TAKEN here, under the hold `queuePendingOpen` re-checks the vault under, and its
+		// documents are opened on their own goroutine (/pending 970): a queued conversion waits for the gate
+		// as long as it takes (`WaitForever`), and the unlock route — holding `setupMu` — waited with it.
+		// Each document the drain opens is announced to the windows, so the page that just unlocked adopts it.
+		queued := s.takePendingOpens()
+		go func() {
+			defer safe.Recover("open after unlock")
+			s.openQueued(queued)
+		}()
 		// **And the delivery re-arm (P08.S05g, `/pending 323`(a)).** A party who restarts between
 		// signing and delivery had no way back onto the network for the rest of the ceremony: the
 		// arm that receives their copy lived only as long as the process that made it, and a named

@@ -18,6 +18,7 @@ const posted = [];
 // operation is refused as built on an older one.
 let serverRev = 0;
 let refuseNext = false;
+let refuseSave = false; // the next save is refused as built on an older revision (/pending 970)
 const metaNow = () => ({
   id: 'test-epoch:1', name: 'insert.pdf', path: DOC, canSave: true,
   signature: { state: 'unsigned' }, canUndo: serverRev > 0, canRedo: false, rev: serverRev || undefined,
@@ -40,7 +41,15 @@ const h = await boot({
       serverRev++;
       return metaNow();
     },
-    '/api/save': () => { serverRev++; return metaNow(); },
+    '/api/save': () => {
+      if (refuseSave) {
+        refuseSave = false;
+        return new Response(JSON.stringify({ error: 'this document changed in Nib since this window loaded it' }),
+          { status: 409, headers: { 'Content-Type': 'application/json' } });
+      }
+      serverRev++;
+      return metaNow();
+    },
     '/api/docs': () => ({ docs: [metaNow()], activeId: 'test-epoch:1' }),
   },
 });
@@ -137,4 +146,37 @@ test('a refused operation asks before its reload discards what was typed, and a 
   const again = await lastPost(() => doc.getElementById('insertBlankBtn').click());
   h.setConfirmAnswer(true);
   assert.equal(again.baseRev, refused.baseRev, 'a declined reload moved the revision the view names');
+});
+
+// ── Save names its revision too (/pending 970) ───────────────────────────────
+// The server refuses a save built on a revision the document has moved past (Go: TestASaveBuiltOnAMovedDocument…).
+// Only this tier sees that the window sends the revision, asks before writing over the newer document, and on Yes
+// names the revision it was told it is writing over.
+const saveURLs = () => h.calls.filter((c) => c.url.split('?')[0].endsWith('/api/save')).map((c) => new URL(c.url, 'http://x').searchParams);
+
+test('a save names the revision its view holds, and asks before writing over a document that moved', async () => {
+  const before = saveURLs().length;
+  serverRev += 1; // the view is stale: another window edited the document
+  refuseSave = true;
+  h.confirms.length = 0;
+  h.setConfirmAnswer(false);
+  doc.getElementById('saveBtn').click();
+  await settle();
+  h.setConfirmAnswer(true);
+  const declined = saveURLs().slice(before);
+  assert.equal(declined.length, 1, `a declined save posted ${declined.length} times, want 1`);
+  assert.ok(declined[0].get('baseRev') != null && declined[0].get('baseRev') !== String(serverRev),
+    `the save did not name the stale revision its view holds (sent ${declined[0].get('baseRev')}, server at ${serverRev})`);
+  assert.equal(h.confirms.length, 1, `the refused save asked ${h.confirms.length} questions, want 1`);
+  assert.match(h.confirms[0], /changed in Nib since this window loaded it/, 'the question did not say what changed');
+  assert.match(doc.getElementById('toast').textContent, /Not saved/, 'a declined save was not said');
+
+  const mid = saveURLs().length;
+  refuseSave = true;
+  doc.getElementById('saveBtn').click();
+  await settle();
+  const accepted = saveURLs().slice(mid);
+  assert.equal(accepted.length, 2, `an accepted save posted ${accepted.length} times, want 2 (refused, then over)`);
+  assert.equal(accepted[1].get('baseRev'), String(serverRev - 1),
+    'the second save did not name the revision the user chose to write over');
 });

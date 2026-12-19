@@ -183,16 +183,31 @@ func postedBase(b []byte, broughtAnnots int) mutationBase {
 // built on and failed must not be read as one that said nothing.
 func echoedBase(b []byte, broughtAnnots int, baseRev string) (mutationBase, error) {
 	base := postedBase(b, broughtAnnots)
-	if baseRev == "" {
-		return base, nil
-	}
-	rev, err := strconv.ParseUint(baseRev, 10, 64)
-	if err != nil {
-		return base, errBaseRev
+	rev, echoed, err := parseBaseRev(baseRev)
+	if err != nil || !echoed {
+		return base, err
 	}
 	base.echoed, base.rev = true, rev
 	return base, nil
 }
+
+// parseBaseRev is the ONE reading of a `baseRev` a client sent: none ("" — the CLI, a Go test), a revision, or
+// errBaseRev. echoedBase and the save route read it here.
+func parseBaseRev(baseRev string) (rev uint64, echoed bool, err error) {
+	if baseRev == "" {
+		return 0, false, nil
+	}
+	rev, err = strconv.ParseUint(baseRev, 10, 64)
+	if err != nil {
+		return 0, false, errBaseRev
+	}
+	return rev, true, nil
+}
+
+// errSaveMoved refuses a save built on a revision the document has moved past (/pending 970). Its own words,
+// because the window answers it by asking, as it asks about a file changed on disk.
+var errSaveMoved = errors.New("this document changed in Nib since this window loaded it, so saving would replace " +
+	"that change with the copy you have open")
 
 // errBaseRev refuses a `baseRev` that is not a revision number.
 var errBaseRev = errors.New("the document revision this request names is not a whole number")
