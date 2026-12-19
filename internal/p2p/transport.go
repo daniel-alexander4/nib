@@ -540,7 +540,7 @@ func TLSChannel(conn *tls.Conn) (Channel, error) {
 	if err != nil {
 		return Channel{}, err
 	}
-	return Channel{Stream: conn, PeerFP: fp, Export: cs.ExportKeyingMaterial, Proto: cs.NegotiatedProtocol}, nil
+	return Channel{Stream: conn, PeerFP: fp, Export: cs.ExportKeyingMaterial, Proto: cs.NegotiatedProtocol, Group: cs.CurveID}, nil
 }
 
 // verifiedPeerFingerprint reads the verified peer's SPKI fingerprint from a

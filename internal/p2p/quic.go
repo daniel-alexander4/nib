@@ -574,7 +574,7 @@ func quicChannel(qc *quic.Conn, st *quic.Stream) (Channel, error) {
 	if err != nil {
 		return Channel{}, err
 	}
-	return Channel{Stream: st, PeerFP: fp, Export: cs.ExportKeyingMaterial, Proto: cs.NegotiatedProtocol}, nil
+	return Channel{Stream: st, PeerFP: fp, Export: cs.ExportKeyingMaterial, Proto: cs.NegotiatedProtocol, Group: cs.CurveID}, nil
 }
 
 // Compile-time proof that a QUIC stream satisfies the session core's Stream. If quic-go

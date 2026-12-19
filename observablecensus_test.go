@@ -244,6 +244,7 @@ var inPackageOnlyRecorded = []string{
 	"instance.Record.Version",
 	// p2p.Channel  // shape declared internal, with a reason
 	"p2p.Channel.Export",
+	"p2p.Channel.Group", // read by keyexchange_test.go only: the negotiated group (/pending 986)
 	"p2p.Channel.PeerFP",
 	"p2p.Channel.Proto",
 	"p2p.Channel.Stream",

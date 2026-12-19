@@ -1,6 +1,7 @@
 package p2p
 
 import (
+	"crypto/tls"
 	"errors"
 	"io"
 	"net"
@@ -63,6 +64,13 @@ type Channel struct {
 	// the signal into a break and refuse every older peer outright — which is the opposite of
 	// what a negotiation is for.
 	Proto string
+
+	// Group is the key-exchange group the handshake negotiated (/pending 986). Nib pins no
+	// group (`CurvePreferences` is refused by `TestNoCodePinsTheKeyExchange`), so Go's
+	// default applies and both transports agree on the hybrid X25519MLKEM768;
+	// `TestBothTransportsNegotiateTheHybridKeyExchange` reads this field on both ends. Not
+	// part of check(): it is a fact about the channel, not a property the core relies on.
+	Group tls.CurveID
 }
 
 // protoRank orders a negotiated ALPN against the ones this build offers: higher is newer, and

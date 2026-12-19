@@ -224,9 +224,10 @@ var published = map[string][]string{
 	// the scan reads identically to one that publishes nothing.
 	"discovery.Seen":         {"internal/server/discover.go"},
 	"discovery.Announcement": {"internal/discovery/announce.go", "internal/server/discover.go"},
-	"p2p.Channel":            {"internal/p2p/verify.go", "internal/p2p/channel.go"},
-	"p2p.SignerAttestation":  {"web/app.js", "internal/server/cosign.go", "internal/ceremony/record.go"},
-	"p2p.Placement":          {"internal/p2p/cosign.go", "internal/sign/identity.go"},
+	// `Group` is read by the key-exchange test alone (/pending 986): it is what the test reads the negotiated group from.
+	"p2p.Channel":           {"internal/p2p/verify.go", "internal/p2p/channel.go", "internal/p2p/keyexchange_test.go"},
+	"p2p.SignerAttestation": {"web/app.js", "internal/server/cosign.go", "internal/ceremony/record.go"},
+	"p2p.Placement":         {"internal/p2p/cosign.go", "internal/sign/identity.go"},
 	// L3's roster entry (P07.S03). Both fields are read by the predicate itself and both are
 	// WRITTEN by the server, from the invitation it matched against the record at arm time —
 	// which is why this is primitives rather than a `ceremony.Record`: `p2p` cannot import
