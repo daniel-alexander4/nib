@@ -134,6 +134,9 @@ type document struct {
 	// says once when the import happens, and it rides only on the answer of the route that did the import —
 	// never on `/api/docs`, or a second window would announce every import again (Y1).
 	imported string
+	// importLost is what the conversion `imported` names left out (/pending 956): a message's attachments, a book's
+	// unreadable chapters. Rides with `imported`, on the same answers only.
+	importLost importLoss
 	// srcPath is the file a CONVERTED document was made from (a photo, a .docx), or "" for every other
 	// document (ADR-214). `path` stays empty for these on purpose (a Save through it would destroy the
 	// file the person opened), so this is the one place their folder survives; the save dialogs start
@@ -792,6 +795,8 @@ type docResponse struct {
 	// ImportedFrom is the source file's name when THIS answer is the one that imported it (open, upload, URL,
 	// hand-off). Set by those routes after docResponse, so `/api/docs`, a reload and every later answer omit it.
 	ImportedFrom string `json:"importedFrom,omitempty"`
+	// ImportedLost is what that conversion left out (/pending 956), only beside ImportedFrom.
+	ImportedLost *importLoss `json:"importedLost,omitempty"`
 	// LabelNote is why a Markdown conversion with a language the person chose did not earn the PDF/UA label
 	// (`pdfops.LabelNote`, the CLI's sentence); only /api/open and /api/open-url set it, on their own answer (ADR-215). A note, not a
 	// failure: the document opened.
@@ -1005,7 +1010,7 @@ func (s *Server) handleOpen(w http.ResponseWriter, r *http.Request) {
 		// Pathless, so canSave is false and Save routes to Save As. The NAME still comes from
 		// the file the user picked (`<base>.pdf`, D11), or the tab reads "Untitled" for a
 		// document they just opened by name.
-		doc = &document{path: "", name: res.Name, data: data, sig: sign.Verify(data), imported: filepath.Base(path), srcPath: path}
+		doc = &document{path: "", name: res.Name, data: data, sig: sign.Verify(data), imported: filepath.Base(path), importLost: lossOf(res), srcPath: path}
 		dup = false
 	}
 	installed, err := s.addDocCapped(doc)
@@ -1016,7 +1021,7 @@ func (s *Server) handleOpen(w http.ResponseWriter, r *http.Request) {
 	recordRecent(vaultFrom(r), path)
 	resp := s.docResponse(installed)
 	resp.SameFileOpen = dup
-	resp.ImportedFrom = installed.imported
+	resp.importedAs(installed)
 	resp.LabelNote = pdfops.LabelNote(res.LabelRefused)
 	writeJSON(w, resp)
 }
@@ -1052,14 +1057,14 @@ func (s *Server) handleUpload(w http.ResponseWriter, r *http.Request) {
 	// The uploaded filename is recorded ON the document, so /api/docs and a reload report
 	// it too. It used to be patched onto this one response and stored nowhere.
 	installed, err := s.addDocCapped(&document{
-		path: "", name: res.Name, data: res.PDF, sig: sign.Verify(res.PDF), imported: importedBase(res, header.Filename),
+		path: "", name: res.Name, data: res.PDF, sig: sign.Verify(res.PDF), imported: importedBase(res, header.Filename), importLost: lossOf(res),
 	})
 	if err != nil {
 		httpError(w, http.StatusConflict, err.Error())
 		return
 	}
 	resp := s.docResponse(installed)
-	resp.ImportedFrom = installed.imported
+	resp.importedAs(installed)
 	writeJSON(w, resp)
 }
 

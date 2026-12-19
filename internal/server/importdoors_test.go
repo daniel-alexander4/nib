@@ -555,7 +555,7 @@ func TestAHandoffEventCarriesWhatWasImportedOrWhyItWasRefused(t *testing.T) {
 	if len(evs) != 2 {
 		t.Fatalf("%d hand-off events, want 2", len(evs))
 	}
-	if evs[0].result != "opened" || evs[0].importedFrom != "scan.png" {
+	if evs[0].result != "opened" || evs[0].imported.from != "scan.png" {
 		t.Errorf("first event %+v, want opened from scan.png", evs[0])
 	}
 	if evs[1].result != "refused" || !strings.Contains(evs[1].reason, "package") {
@@ -584,5 +584,59 @@ func TestTheBrowserRefusalsAreAnsweredAsRefusals(t *testing.T) {
 		if !isImportRefusal(err) {
 			t.Errorf("%v is not an import refusal, so a path open would report it as a disk error", err)
 		}
+	}
+}
+
+// TestWhatAConversionLeftOutRidesWithItsName — /pending 956. A message's dropped attachments reach the window
+// beside `importedFrom`, on the hand-off event and on the answer of the route that imported it, as counts; a
+// conversion that dropped nothing carries no field, and neither does /api/docs.
+func TestWhatAConversionLeftOutRidesWithItsName(t *testing.T) {
+	if !pdfops.BrowserAvailable() {
+		t.Skip("no browser to print the message with")
+	}
+	ts, srv := startServerWith(t)
+	c, csrf := authedClient(t, ts)
+	srv.SetHandoffSecret("secret")
+	srv.windows.n.Store(1)
+	dir := t.TempDir()
+	mail := "From: a@example.org\r\nTo: b@example.org\r\nSubject: s\r\nMIME-Version: 1.0\r\nContent-Type: multipart/mixed; boundary=\"m\"\r\n\r\n" +
+		"--m\r\nContent-Type: text/plain\r\n\r\nhello\r\n" +
+		"--m\r\nContent-Type: application/pdf\r\nContent-Disposition: attachment; filename=\"a.pdf\"\r\nContent-Transfer-Encoding: base64\r\n\r\nJVBERi0xLjQ=\r\n" +
+		"--m\r\nContent-Type: image/png\r\nContent-Disposition: attachment; filename=\"b.png\"\r\nContent-Transfer-Encoding: base64\r\n\r\niVBORw0KGgo=\r\n--m--\r\n"
+	p := filepath.Join(dir, "mail.eml")
+	if err := os.WriteFile(p, []byte(mail), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if code, out := handoffTo(t, ts, c, "secret", p); code != http.StatusOK || out.Result != "opened" {
+		t.Fatalf("hand-off of a message = %d %+v", code, out)
+	}
+	evs := srv.push.since(0)
+	if len(evs) != 1 || evs[0].imported.from != "mail.eml" || evs[0].imported.lost.Attachments != 2 {
+		t.Fatalf("the hand-off event is %+v, want mail.eml with 2 attachments left out", evs)
+	}
+	rec := httptest.NewRecorder()
+	if !writeHandoff(rec, rec, evs[0]) || !strings.Contains(rec.Body.String(), `"importedLost":{"attachments":2}`) {
+		t.Errorf("the event on the stream does not carry the count: %s", rec.Body.String())
+	}
+	// The route's own answer: the same message uploaded.
+	out := uploadForBody(t, c, csrf, ts.URL, "again.eml", []byte(strings.Replace(mail, "Subject: s", "Subject: t", 1)))
+	var ans struct {
+		ImportedFrom string      `json:"importedFrom"`
+		ImportedLost *importLoss `json:"importedLost"`
+	}
+	if err := json.Unmarshal([]byte(out), &ans); err != nil || ans.ImportedFrom != "again.eml" || ans.ImportedLost == nil || ans.ImportedLost.Attachments != 2 {
+		t.Fatalf("upload answered %s (%v), want again.eml with 2 attachments left out", out, err)
+	}
+	res, err := c.Get(ts.URL + "/api/docs")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	docs, _ := io.ReadAll(res.Body)
+	if strings.Contains(string(docs), "importedLost") {
+		t.Errorf("/api/docs carries importedLost: %s", docs)
+	}
+	if got := lossOf(&pdfops.ImportResult{Converted: true}).orNil(); got != nil {
+		t.Errorf("a conversion that left nothing out carries %+v", got)
 	}
 }

@@ -4464,7 +4464,7 @@ async function installOpened(meta) {
   if (opened && meta && meta.importedFrom) {
     const v = views.find((x) => x.docMeta && meta.id && x.docMeta.id === meta.id);
     if (v) v.importedFrom = meta.importedFrom;
-    noteImported(meta.importedFrom, meta.id, meta.tagged);
+    noteImported(meta.importedFrom, meta.id, meta.tagged, undefined, meta.importedLost);
   }
   return opened;
 }
@@ -4522,7 +4522,7 @@ function applyHandoffEvent(ev) {
   // contents, a cap. Without a reason it is the old generic sentence.
   if (ev.result === 'refused' && ev.reason) toast(ev.reason, 9000);
   else if (ev.result === 'refused' || ev.result === 'queued') toast(HANDOFF_NOTICES['handoff-' + ev.result]);
-  if (ev.result === 'opened' && ev.importedFrom) noteImported(ev.importedFrom, '', true, ev.seq);
+  if (ev.result === 'opened' && ev.importedFrom) noteImported(ev.importedFrom, '', true, ev.seq, ev.importedLost);
   if (ev.result === 'opened' || ev.result === 'focused') adoptHandedOff(ev.result === 'focused');
   if (!document.hasFocus()) {
     document.title = '● ' + baseTitle;
@@ -16090,21 +16090,33 @@ function reflectLostNotice(m) {
 const importedSeen = new Set();
 let importedBatch = [];
 let importedUntagged = false;
+// What the batch's conversions left out (/pending 956), summed: a message's attachments, a book's unreadable chapters.
+let importedLost = { attachments: 0, chapters: 0 };
 let importedTimer = 0;
-function importNoticeWords(names, untagged) {
+function importNoticeWords(names, untagged, lost) {
+  const left = importLostWords(lost || {}, names.length === 1);
   if (names.length === 1) {
     // What is known of the result, from the document's own answer and never assumed (Y12): a conversion is
     // not tagged for screen readers unless the answer says it is.
-    return `Imported ${names[0]} as a PDF. Save writes a PDF; use Export for other formats.` +
+    return `Imported ${names[0]} as a PDF.${left} Save writes a PDF; use Export for other formats.` +
       (untagged ? ' It has no tags for screen readers yet.' : '');
   }
-  return `Imported ${names.length} files as PDFs. Save writes a PDF; use Export for other formats.`;
+  return `Imported ${names.length} files as PDFs.${left} Save writes a PDF; use Export for other formats.`;
+}
+// importLostWords says what a conversion left out, from the counts its answer carried (/pending 956); "" for nothing.
+// The PDF says the same in its own text; the window says it once, where the import is announced.
+function importLostWords(lost, one) {
+  const a = lost.attachments || 0, c = lost.chapters || 0;
+  let out = '';
+  if (a) out += a === 1 ? ' 1 attachment was not imported.' : ` ${a} attachments were not imported.`;
+  if (c) out += c === 1 ? ' 1 chapter could not be read and is not in it.' : ` ${c} chapters could not be read and are not in ${one ? 'it' : 'them'}.`;
+  return out;
 }
 // importKey is how a document is remembered as announced. A hand-off event carries no id, so it is keyed by
 // the server's sequence for it (and the name, which a restarted server's counter could repeat): the same event
 // delivered twice is one notice, and the same file handed off again later is another (/pending 940).
 function importKey(name, id, seq) { return id || (seq ? `ev:${seq}:${name}` : `ev:${name}`); }
-function noteImported(name, id, tagged, seq) {
+function noteImported(name, id, tagged, seq, lost) {
   const key = importKey(name, id, seq);
   if (importedSeen.has(key)) return;
   importedSeen.add(key);
@@ -16115,6 +16127,10 @@ function noteImported(name, id, tagged, seq) {
     sessionStorage.setItem('nib.imported', JSON.stringify(seen.slice(-100)));
   } catch { /* storage refused: the in-page set above still holds for this load */ }
   importedBatch.push(name);
+  if (lost) {
+    importedLost.attachments += lost.attachments || 0;
+    importedLost.chapters += lost.chapters || 0;
+  }
   importedUntagged = !tagged; // `tagged` is omitted when false, so absent means untagged; a hand-off event passes none and says nothing
   // Coalesced: imports landing within a moment of each other are one sentence (a hand-off backlog).
   clearTimeout(importedTimer);
@@ -16122,10 +16138,11 @@ function noteImported(name, id, tagged, seq) {
 }
 function showImportNotice() {
   const box = document.getElementById('importNotice');
-  const names = importedBatch;
+  const names = importedBatch, lost = importedLost;
   importedBatch = [];
+  importedLost = { attachments: 0, chapters: 0 };
   if (!box || !names.length) return;
-  document.getElementById('importNoticeText').textContent = importNoticeWords(names, importedUntagged);
+  document.getElementById('importNoticeText').textContent = importNoticeWords(names, importedUntagged, lost);
   box.hidden = false;
 }
 els.importNoticeDismiss = $('importNoticeDismiss');

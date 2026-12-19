@@ -179,6 +179,8 @@ const PUBLISHED = [
   // event type. Read by `applyHandoffEvent`: `result` decides between showing the document and
   // saying the launch's notice.
   { type: 'handoffEvent', readers: ['web/app.js'] },
+  // What a conversion left out, beside `importedFrom` on the importing answer and the hand-off event (/pending 956).
+  { type: 'importLoss', readers: ['web/app.js'] },
   { type: 'receivedInfo', readers: ['web/app.js'] },
   // The sticky session-failure surface (P08.S08, C03). It sat in NEITHER table from v1.117.243
   // until v1.117.262 — so tier 2 was red for five commits and this scan was the thing saying so.

@@ -51,9 +51,9 @@ type handoffResponse struct {
 
 // answerHandoff writes the route's answer: the ONE place a hand-off's outcome is turned into what
 // the launch does next and what the open windows hear.
-func (s *Server) answerHandoff(w http.ResponseWriter, result, reason, importedFrom string) {
+func (s *Server) answerHandoff(w http.ResponseWriter, result, reason string, imported importNote) {
 	launch := s.MintLaunchKey()
-	writeJSON(w, handoffResponse{Result: result, Reason: reason, Launch: launch, Surfaced: s.windowHas(result, reason, importedFrom)})
+	writeJSON(w, handoffResponse{Result: result, Reason: reason, Launch: launch, Surfaced: s.windowHas(result, reason, imported)})
 }
 
 // SetHandoffSecret tells the server which secret authorises POST /api/handoff. Empty
@@ -116,7 +116,7 @@ func (s *Server) handleHandoff(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if req.Path == "" {
-		s.answerHandoff(w, "window", "", "")
+		s.answerHandoff(w, "window", "", importNote{})
 		return
 	}
 	// Canonicalise ONCE, here, so the comparison below and the install below see the same
@@ -134,7 +134,7 @@ func (s *Server) handleHandoff(w http.ResponseWriter, r *http.Request) {
 	// brings the tab forward (`adoptHandedOff`, /pending 914). This check only spares the file read: the AUTHORITATIVE one
 	// is inside openHandedOff's install, under the hold that registers (/pending 590).
 	if s.focusPath(path) {
-		s.answerHandoff(w, "focused", "", "")
+		s.answerHandoff(w, "focused", "", importNote{})
 		return
 	}
 
@@ -145,7 +145,7 @@ func (s *Server) handleHandoff(w http.ResponseWriter, r *http.Request) {
 	// never opens. queuePendingOpen therefore re-checks under the SAME lock adoptVault
 	// sets the vault under, and reports false when there is nothing left to wait for.
 	if !unlocked && s.queuePendingOpen(path) {
-		s.answerHandoff(w, "queued", "", "")
+		s.answerHandoff(w, "queued", "", importNote{})
 		return
 	}
 	// **The request's context is deliberately NOT honoured from here on** (/pending 783). A large
@@ -154,11 +154,11 @@ func (s *Server) handleHandoff(w http.ResponseWriter, r *http.Request) {
 	// document nowhere, and a launch that did not trust it would open the document twice.
 	focused, imported, err := s.openHandedOff(context.WithoutCancel(r.Context()), path)
 	if err != nil {
-		s.answerHandoff(w, "refused", err.Error(), "")
+		s.answerHandoff(w, "refused", err.Error(), importNote{})
 		return
 	}
 	if focused {
-		s.answerHandoff(w, "focused", "", "")
+		s.answerHandoff(w, "focused", "", importNote{})
 		return
 	}
 	s.answerHandoff(w, "opened", "", imported)
@@ -173,7 +173,7 @@ func (s *Server) handleHandoff(w http.ResponseWriter, r *http.Request) {
 //
 // Reports focused when path was found already open AT THE INSTALL and activated instead —
 // see addDocCappedOrFocus for why the caller's earlier focusPath is not enough.
-func (s *Server) openHandedOff(ctx context.Context, path string) (focused bool, imported string, err error) {
+func (s *Server) openHandedOff(ctx context.Context, path string) (focused bool, imported importNote, err error) {
 	// **A hand-off waits for the gate however long the queue is** (Y4): those files are already "opening" to
 	// the person who double-clicked them, so a full queue parks them and never refuses them. Its context is
 	// the caller's detached one — the launcher's 30 s wait must not cancel (and so kill) a conversion.
@@ -187,18 +187,18 @@ func (s *Server) openHandedOff(ctx context.Context, path string) (focused bool, 
 		// does not require every site to print the same sentence.
 		switch ref.kind {
 		case refuseTooLarge:
-			return false, "", errHandoff("that file is too large to open")
+			return false, importNote{}, errHandoff("that file is too large to open")
 		case refuseUnreadable:
-			return false, "", errHandoff("that file could not be read")
+			return false, importNote{}, errHandoff("that file could not be read")
 		case refuseImport:
 			// **Handled explicitly, because the `default` below would have swallowed it.** A new
 			// refusalKind does not fail to compile here — Go has no exhaustive switch — so it
 			// would have degraded to "that file could not be opened" for a document nib actually
 			// converts, and the drift would have passed every test. /pending 541 named this arm as
 			// the trap in its own fix. The sentence is `Import`'s own: one per cause.
-			return false, "", errHandoff(ref.msg)
+			return false, importNote{}, errHandoff(ref.msg)
 		default:
-			return false, "", errHandoff("that file could not be opened")
+			return false, importNote{}, errHandoff("that file could not be opened")
 		}
 	}
 	// **A converted hand-off installs PATHLESS**, for the reason `readInstallablePDF` states: the
@@ -207,12 +207,12 @@ func (s *Server) openHandedOff(ctx context.Context, path string) (focused bool, 
 	// (`<base>.pdf`, D11), or a double-clicked photo opens as "Untitled".
 	doc := newPathDoc(path, res.PDF)
 	if res.Converted {
-		doc = &document{path: "", name: res.Name, data: res.PDF, sig: sign.Verify(res.PDF), imported: filepath.Base(path), srcPath: path}
-		imported = doc.imported
+		doc = &document{path: "", name: res.Name, data: res.PDF, sig: sign.Verify(res.PDF), imported: filepath.Base(path), importLost: lossOf(res), srcPath: path}
+		imported = importNote{from: doc.imported, lost: doc.importLost}
 	}
 	_, focused, err = s.addDocCappedOrFocus(doc, path)
 	if err != nil {
-		imported = ""
+		imported = importNote{}
 		return focused, imported, err
 	}
 	recordRecent(s.unlockedVault(), path) // /pending 490: a double-clicked file is a file Nib opened
@@ -307,7 +307,7 @@ func (s *Server) drainPendingOpens() {
 		if _, imported, err := s.openHandedOff(context.Background(), path); err == nil {
 			// A conversion is told the way a live hand-off's is (/pending 940): the window is at the unlock
 			// screen and learns what its queued file became.
-			if imported != "" {
+			if imported.from != "" {
 				s.tellWindows("opened", "", imported)
 			}
 		} else {

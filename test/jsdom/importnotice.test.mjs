@@ -20,6 +20,8 @@ const h = await boot({
     '/api/docs': () => ({ docs: [], activeId: '' }),
     '/api/lastopen': () => [],
     '/api/upload': () => doc1,
+    // /pending 956: an Open… answer for a book whose spine named two chapters the archive did not hold.
+    '/api/open': () => ({ id: 'e:2', name: 'novel.pdf', path: '', canSave: false, signature: { state: 'unsigned' }, canUndo: false, canRedo: false, importedFrom: 'novel.epub', importedLost: { chapters: 2 } }),
   },
 });
 const { document: doc, settle } = h;
@@ -75,4 +77,29 @@ test('a refused hand-off says why in the import function\'s own words', async ()
 test('the Show Export action is wired and the notice moves no focus', () => {
   assert.equal(typeof doc.getElementById('importNoticeExport').onclick, 'function');
   assert.notEqual(doc.activeElement && doc.activeElement.id, 'importNotice');
+});
+
+// /pending 956: what a conversion left out rides on the answer that imported it and on the hand-off event, as counts,
+// and the one sentence says it.
+test('a converted message that lost attachments says how many, in the import sentence', async () => {
+  h.pushWindowEvent('handoff', JSON.stringify({ result: 'opened', importedFrom: 'mail.eml', importedLost: { attachments: 3 }, seq: 9 }));
+  await settle(); await wait(500); await settle();
+  assert.equal(text(), 'Imported mail.eml as a PDF. 3 attachments were not imported. Save writes a PDF; use Export for other formats.');
+  doc.getElementById('importNoticeDismiss').onclick();
+});
+
+test('a book opened through Open… that lost chapters says so, from the route\'s own answer', async () => {
+  setNextDocument({ numPages: 1, outline: null });
+  doc.getElementById('pathInput').value = '/tmp/nib-harness/novel.epub';
+  doc.getElementById('openGo').click();
+  await settle(); await wait(500); await settle();
+  assert.equal(box().hidden, false, 'stimulus: the open announced nothing');
+  assert.match(text(), /^Imported novel\.epub as a PDF\. 2 chapters could not be read and are not in it\./);
+  doc.getElementById('importNoticeDismiss').onclick();
+});
+
+test('a conversion that left nothing out says nothing about loss', async () => {
+  h.pushWindowEvent('handoff', JSON.stringify({ result: 'opened', importedFrom: 'clean.docx', seq: 11 }));
+  await settle(); await wait(500); await settle();
+  assert.equal(text(), 'Imported clean.docx as a PDF. Save writes a PDF; use Export for other formats.');
 });

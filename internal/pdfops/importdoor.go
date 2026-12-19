@@ -101,6 +101,9 @@ type ImportResult struct {
 	// AttachmentsDropped is how many attachments of a mail message were not imported (Y8): none is ever
 	// extracted, decoded or written. The PDF says the same in its own text.
 	AttachmentsDropped int
+	// ChaptersSkipped is how many chapters an e-book's spine names that could not be read (/pending 956). The PDF
+	// says the same in its own text.
+	ChaptersSkipped int
 }
 
 // LabelNote is the sentence for an ImportResult's LabelRefused — "" when the conversion earned the label or was not
@@ -314,7 +317,7 @@ func convertImport(ctx context.Context, data []byte, name string, f Format, o Im
 	case f.Family == FamilyEmail:
 		pdf, res.AttachmentsDropped, err = ConvertEMLToPDF(ctx, data)
 	case f.Key == "epub":
-		pdf, err = ConvertEPUBToPDF(ctx, data)
+		pdf, res.ChaptersSkipped, err = ConvertEPUBToPDF(ctx, data)
 	case f.Family == FamilyHEIF:
 		pdf, err = heicToDocument(ctx, data, name)
 	case f.Key == "txt" || f.Key == "csv":

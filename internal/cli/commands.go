@@ -415,6 +415,9 @@ func cmdOffice(args []string) int {
 	if res.AttachmentsDropped > 0 {
 		errf("note: %d attachment(s) of that message were not imported", res.AttachmentsDropped)
 	}
+	if res.ChaptersSkipped > 0 {
+		errf("note: %d chapter(s) of that book could not be read and are not in the document", res.ChaptersSkipped)
+	}
 	return writeOut(out, res.PDF)
 }
 

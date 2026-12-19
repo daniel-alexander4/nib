@@ -231,6 +231,35 @@ func (s *Server) admitUpload(w http.ResponseWriter, r *http.Request) (release fu
 	}, true
 }
 
+// importLoss is what a conversion left out, as a window is told it beside the source's name (/pending 956).
+// Counts only: the names of what was left out are the document's, and the PDF already says them in its text.
+type importLoss struct {
+	Attachments int `json:"attachments,omitempty"`
+	Chapters    int `json:"chapters,omitempty"`
+}
+
+// orNil is the loss for an answer: nil when nothing was left out, so the field is omitted.
+func (l importLoss) orNil() *importLoss {
+	if l == (importLoss{}) {
+		return nil
+	}
+	return &l
+}
+
+// importedAs is the ONE door an importing route's answer says what it imported through (ADR-009, ADR-186): the
+// source's name and what the conversion left out. Only the route that installed d calls it.
+func (r *docResponse) importedAs(d *document) {
+	r.ImportedFrom, r.ImportedLost = d.imported, d.importLost.orNil()
+}
+
+// lossOf is the ONE reading of an ImportResult into what a window is told was left out.
+func lossOf(res *pdfops.ImportResult) importLoss {
+	if res == nil || !res.Converted {
+		return importLoss{}
+	}
+	return importLoss{Attachments: res.AttachmentsDropped, Chapters: res.ChaptersSkipped}
+}
+
 // importedBase is the source name the window says it imported from — the file's base name — when res is a
 // conversion, and "" for a PDF that came as it was (nothing was imported, so nothing is announced).
 func importedBase(res *pdfops.ImportResult, name string) string {

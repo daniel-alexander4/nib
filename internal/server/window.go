@@ -349,7 +349,7 @@ const idleExitStoodDownMsg = "idle-exit grace ended with a window open; not exit
 
 // writeHandoff puts one hand-off on a window's stream; false says the write failed and the stream is over.
 func writeHandoff(w io.Writer, flusher http.Flusher, ev handoffNote) bool {
-	payload, err := json.Marshal(handoffEvent{Result: ev.result, Reason: ev.reason, ImportedFrom: ev.importedFrom, Seq: ev.seq})
+	payload, err := json.Marshal(handoffEvent{Result: ev.result, Reason: ev.reason, ImportedFrom: ev.imported.from, ImportedLost: ev.imported.lost.orNil(), Seq: ev.seq})
 	if err != nil {
 		return false
 	}

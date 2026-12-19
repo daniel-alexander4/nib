@@ -156,13 +156,15 @@ func ConvertMHTMLToPDF(ctx context.Context, data []byte) ([]byte, error) {
 	return convertPageToPDF(ctx, page, resolve)
 }
 
-// ConvertEPUBToPDF joins an e-book's chapters, in spine order, into one page and prints it.
-func ConvertEPUBToPDF(ctx context.Context, data []byte) ([]byte, error) {
-	page, err := epubToHTML(data)
+// ConvertEPUBToPDF joins an e-book's chapters, in spine order, into one page and prints it. skipped is how many
+// chapters the spine names that could not be read; the page says so too (/pending 944 a, 956).
+func ConvertEPUBToPDF(ctx context.Context, data []byte) (pdf []byte, skipped int, err error) {
+	page, skipped, err := epubToHTMLCounted(data)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
-	return convertPageToPDF(ctx, page, nil)
+	pdf, err = convertPageToPDF(ctx, page, nil)
+	return pdf, skipped, err
 }
 
 func convertPageToPDF(ctx context.Context, data []byte, resolve func(string) (string, bool)) ([]byte, error) {

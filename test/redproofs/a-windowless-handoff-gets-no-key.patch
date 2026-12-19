@@ -2,11 +2,11 @@
 +++ b/internal/server/handoff.go
 @@ -53,6 +53,9 @@
  // the launch does next and what the open windows hear.
- func (s *Server) answerHandoff(w http.ResponseWriter, result, reason, importedFrom string) {
+ func (s *Server) answerHandoff(w http.ResponseWriter, result, reason string, imported importNote) {
  	launch := s.MintLaunchKey()
 +	if result == "window" {
 +		launch = ""
 +	}
- 	writeJSON(w, handoffResponse{Result: result, Reason: reason, Launch: launch, Surfaced: s.windowHas(result, reason, importedFrom)})
+ 	writeJSON(w, handoffResponse{Result: result, Reason: reason, Launch: launch, Surfaced: s.windowHas(result, reason, imported)})
  }
  

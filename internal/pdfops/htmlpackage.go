@@ -305,9 +305,15 @@ func readXML(b []byte, v any) error {
 
 // epubToHTML reads an EPUB's spine in order and joins the chapters into one sanitised document.
 func epubToHTML(data []byte) ([]byte, error) {
+	page, _, err := epubToHTMLCounted(data)
+	return page, err
+}
+
+// epubToHTMLCounted is epubToHTML with the count of chapters it could not read.
+func epubToHTMLCounted(data []byte) (page []byte, skipped int, err error) {
 	a, err := ziputil.Open(bytes.NewReader(data), int64(len(data)), packageLimits)
 	if err != nil {
-		return nil, ErrPackageTooBig
+		return nil, 0, ErrPackageTooBig
 	}
 	members := map[string]int{}
 	files := a.Files()
@@ -324,20 +330,20 @@ func epubToHTML(data []byte) ([]byte, error) {
 	}
 	cbytes, ok := read("META-INF/container.xml", 1<<20)
 	if !ok {
-		return nil, ErrPackageUnreadable
+		return nil, 0, ErrPackageUnreadable
 	}
 	var c epubContainer
 	if readXML(cbytes, &c) != nil || len(c.Rootfiles) == 0 || c.Rootfiles[0].FullPath == "" {
-		return nil, ErrPackageUnreadable
+		return nil, 0, ErrPackageUnreadable
 	}
 	opfPath := path.Clean(c.Rootfiles[0].FullPath)
 	obytes, ok := read(opfPath, 4<<20)
 	if !ok {
-		return nil, ErrPackageUnreadable
+		return nil, 0, ErrPackageUnreadable
 	}
 	var opf epubPackage
 	if readXML(obytes, &opf) != nil || len(opf.Spine) == 0 {
-		return nil, ErrPackageUnreadable
+		return nil, 0, ErrPackageUnreadable
 	}
 	opfDir := path.Dir(opfPath)
 	if opfDir == "." {
@@ -361,11 +367,11 @@ func epubToHTML(data []byte) ([]byte, error) {
 		}
 	}
 	var heads, bodies bytes.Buffer
-	n, skipped := 0, 0
+	n := 0
 	seen := map[string]bool{}
 	for _, ref := range opf.Spine {
 		if n >= epubChapters || heads.Len()+bodies.Len() > epubOutputBytes {
-			return nil, ErrPackageTooBig
+			return nil, 0, ErrPackageTooBig
 		}
 		name, ok := byID[ref.IDRef]
 		if !ok {
@@ -399,7 +405,7 @@ func epubToHTML(data []byte) ([]byte, error) {
 		n++
 	}
 	if n == 0 {
-		return nil, ErrPackageUnreadable
+		return nil, 0, ErrPackageUnreadable
 	}
 	// A chapter that could not be read is said, in the document, as an email says its dropped attachments: the
 	// person holding the PDF is the one who needs to know it is not the whole book (/pending 944 a).
@@ -409,7 +415,7 @@ func epubToHTML(data []byte) ([]byte, error) {
 	case skipped > 1:
 		fmt.Fprintf(&bodies, "<p><i>%d chapters could not be read and are not in this document.</i></p>", skipped)
 	}
-	return []byte("<!doctype html><html><head><meta charset=utf-8>" + heads.String() + "</head><body>" + bodies.String() + "</body></html>"), nil
+	return []byte("<!doctype html><html><head><meta charset=utf-8>" + heads.String() + "</head><body>" + bodies.String() + "</body></html>"), skipped, nil
 }
 
 // splitOwnDocument cuts a document sanitizeHTML wrote into its style elements and its body. The input is

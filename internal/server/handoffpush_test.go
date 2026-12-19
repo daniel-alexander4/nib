@@ -308,7 +308,9 @@ func TestAConversionQueuedWhileLockedIsToldToTheWindowAtUnlock(t *testing.T) {
 
 // ── /pending 946 (a): the window count, the hold and the departure share one lock ──
 
-func conv(p *handoffPush, n *atomic.Int64, name string) int64 { return p.tell(n, "opened", "", name) }
+func conv(p *handoffPush, n *atomic.Int64, name string) int64 {
+	return p.tell(n, "opened", "", importNote{from: name})
+}
 
 // A conversion announced with no window open is owed to the first window and comes back APART from the stream's start:
 // nothing announced since is replayed (I2), and it is owed once (I1).
@@ -317,11 +319,11 @@ func TestAHeldConversionIsOwedOnceAndReplaysNothingElse(t *testing.T) {
 	var n atomic.Int64
 	conv(&p, &n, "a.docx") // seq 1, held: no window
 	n.Add(1)               // a window already open for the next two
-	p.tell(&n, "refused", "no", "")
-	p.tell(&n, "focused", "", "")
+	p.tell(&n, "refused", "no", importNote{})
+	p.tell(&n, "focused", "", importNote{})
 	n.Add(-1)
 	from, owed, count := p.arrive(&n)
-	if len(owed) != 1 || owed[0].importedFrom != "a.docx" || count != 1 || from != 3 {
+	if len(owed) != 1 || owed[0].imported.from != "a.docx" || count != 1 || from != 3 {
 		t.Fatalf("arrive: from %d, owed %+v, count %d; want from 3 (the refusal and the focus are NOT replayed), one owed", from, owed, count)
 	}
 	if got := p.since(from); len(got) != 0 {
@@ -394,12 +396,12 @@ func TestTheBoundKeepsTheConversionsOwedToAWindow(t *testing.T) {
 	one.Store(1)
 	conv(&p, &none, "first.docx") // oldest, held
 	for i := 0; i < handoffKept; i++ {
-		p.tell(&one, "focused", "", "") // heard by the open window
+		p.tell(&one, "focused", "", importNote{}) // heard by the open window
 	}
 	if len(p.recent) != handoffKept {
 		t.Fatalf("%d notes kept, want the bound %d", len(p.recent), handoffKept)
 	}
-	if !p.recent[0].held || p.recent[0].importedFrom != "first.docx" {
+	if !p.recent[0].held || p.recent[0].imported.from != "first.docx" {
 		t.Errorf("the owed conversion was evicted: %+v", p.recent[0])
 	}
 }

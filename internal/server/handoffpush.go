@@ -23,6 +23,8 @@ type handoffEvent struct {
 	Reason string `json:"reason,omitempty"`
 	// ImportedFrom is the source's file name when an "opened" hand-off was a conversion; the window says so once.
 	ImportedFrom string `json:"importedFrom,omitempty"`
+	// ImportedLost is what that conversion left out (/pending 956), beside ImportedFrom and only with it.
+	ImportedLost *importLoss `json:"importedLost,omitempty"`
 	// Seq is the server's own sequence for the event: two identical outcomes are two events, and the same
 	// event delivered twice is one. The page keys an import notice on it (/pending 940).
 	Seq uint64 `json:"seq,omitempty"`
@@ -34,10 +36,17 @@ type handoffNote struct {
 	seq uint64
 	// held marks a conversion announced while no window was open: the first window to connect is owed it
 	// (`claim`), because a document's own answer carries `importedFrom` only on the route that imported it.
-	held         bool
-	result       string
-	reason       string
-	importedFrom string
+	held     bool
+	result   string
+	reason   string
+	imported importNote
+}
+
+// importNote is what a window is told of a conversion: the source's name ("" for a PDF as it came) and what the
+// conversion left out.
+type importNote struct {
+	from string
+	lost importLoss
 }
 
 // handoffKept bounds the events held for a stream that is mid-write when several arrive. It is the
@@ -65,9 +74,9 @@ type handoffPush struct {
 }
 
 // announce records one hand-off and wakes every window's stream.
-func (p *handoffPush) announce(result, reason, importedFrom string) {
+func (p *handoffPush) announce(result, reason string, imported importNote) {
 	p.mu.Lock()
-	p.appendLocked(result, reason, importedFrom, false)
+	p.appendLocked(result, reason, imported, false)
 	p.mu.Unlock()
 }
 
@@ -77,15 +86,15 @@ func (p *handoffPush) announce(result, reason, importedFrom string) {
 // too, a window cannot be counted between the read and the hold (the note was delivered by sequence AND stayed held, so
 // a reload replayed it), and the count cannot be read as positive for a window that is already gone. Returns the
 // windows open.
-func (p *handoffPush) tell(n *atomic.Int64, result, reason, importedFrom string) int64 {
+func (p *handoffPush) tell(n *atomic.Int64, result, reason string, imported importNote) int64 {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if open := n.Load(); open > 0 {
-		p.appendLocked(result, reason, importedFrom, false)
+		p.appendLocked(result, reason, imported, false)
 		return open
 	}
-	if result == "opened" && importedFrom != "" {
-		p.appendLocked(result, reason, importedFrom, true)
+	if result == "opened" && imported.from != "" {
+		p.appendLocked(result, reason, imported, true)
 	}
 	return 0
 }
@@ -118,7 +127,7 @@ func (p *handoffPush) depart(n *atomic.Int64, heard uint64) int64 {
 	left := n.Add(-1)
 	if left == 0 {
 		for i := range p.recent {
-			if ev := &p.recent[i]; ev.seq > heard && ev.result == "opened" && ev.importedFrom != "" {
+			if ev := &p.recent[i]; ev.seq > heard && ev.result == "opened" && ev.imported.from != "" {
 				ev.held = true
 			}
 		}
@@ -129,10 +138,10 @@ func (p *handoffPush) depart(n *atomic.Int64, heard uint64) int64 {
 // appendLocked keeps one note and wakes every stream. When the bound is passed the oldest note NOT held goes first: a held
 // conversion is owed to a window that has not connected, and dropping it for a refusal that every open window has already
 // heard loses the one notice nothing else can replay (/pending 946).
-func (p *handoffPush) appendLocked(result, reason, importedFrom string, held bool) uint64 {
+func (p *handoffPush) appendLocked(result, reason string, imported importNote, held bool) uint64 {
 	p.seq++
 	seq := p.seq
-	p.recent = append(p.recent, handoffNote{seq: seq, result: result, reason: reason, importedFrom: importedFrom, held: held})
+	p.recent = append(p.recent, handoffNote{seq: seq, result: result, reason: reason, imported: imported, held: held})
 	for len(p.recent) > handoffKept {
 		drop := 0
 		for i := range p.recent {
@@ -214,8 +223,8 @@ func (s *Server) ExpectNoWindow() { s.push.arrived() }
 
 // tellWindows is the ONE door an outcome reaches the windows through (ADR-009): the open windows hear it by
 // sequence, and a conversion with no window open is held for the first that connects. Returns the windows open.
-func (s *Server) tellWindows(result, reason, importedFrom string) int64 {
-	return s.push.tell(&s.windows.n, result, reason, importedFrom)
+func (s *Server) tellWindows(result, reason string, imported importNote) int64 {
+	return s.push.tell(&s.windows.n, result, reason, imported)
 }
 
 // windowHas decides whether the launch behind a hand-off should open a window, announces the
@@ -225,12 +234,12 @@ func (s *Server) tellWindows(result, reason, importedFrom string) int64 {
 // gets in — the launch overlay says so in as many words — so it cannot be answered by a window the
 // user may not be looking at. **A refusal needs a window that is actually open**, because the
 // refusal is a sentence and a window still on its way was never told it.
-func (s *Server) windowHas(result, reason, importedFrom string) (surfaced bool) {
+func (s *Server) windowHas(result, reason string, imported importNote) (surfaced bool) {
 	if result == "window" {
 		s.push.expect()
 		return false
 	}
-	n := s.tellWindows(result, reason, importedFrom)
+	n := s.tellWindows(result, reason, imported)
 	switch {
 	case n > 0:
 		log.Printf("%s %s (%d open)", handoffTakenMsg, result, n)

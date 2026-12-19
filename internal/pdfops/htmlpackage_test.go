@@ -229,7 +229,7 @@ func TestSavedPagePackagesRenderThroughTheBrowser(t *testing.T) {
 	if err != nil || !strings.Contains(pdfText(t, pdf), "Savedheading") {
 		t.Errorf("mhtml: %v", err)
 	}
-	pdf, err = ConvertEPUBToPDF(context.Background(), epubZip(t, nil))
+	pdf, _, err = ConvertEPUBToPDF(context.Background(), epubZip(t, nil))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -373,7 +373,7 @@ func TestEveryVectorIsKeptOutOfAMHTMLAndAnEPUB(t *testing.T) {
 			check(t, "MHTML", pdf, err, before)
 
 			before = hits.Load()
-			pdf, err = ConvertEPUBToPDF(context.Background(), epubZip(t, func(f map[string]string, _ *[]string) {
+			pdf, _, err = ConvertEPUBToPDF(context.Background(), epubZip(t, func(f map[string]string, _ *[]string) {
 				f["OEBPS/ch1.xhtml"] = page
 				f["OEBPS/text/ch2.xhtml"] = "<html><body><h1>Chapter Two</h1></body></html>"
 			}))
@@ -471,7 +471,7 @@ func TestAnEPUBMemberNamedWithADotSlashIsStillFound(t *testing.T) {
 
 // /pending 944 (a): a chapter the spine names and the archive lacks is counted and said in the document.
 func TestAnEPUBSaysHowManyChaptersItCouldNotRead(t *testing.T) {
-	out, err := epubToHTML(epubZip(t, func(f map[string]string, order *[]string) {
+	lacking := epubZip(t, func(f map[string]string, order *[]string) {
 		delete(f, "OEBPS/text/ch2.xhtml")
 		kept := (*order)[:0]
 		for _, n := range *order {
@@ -480,9 +480,23 @@ func TestAnEPUBSaysHowManyChaptersItCouldNotRead(t *testing.T) {
 			}
 		}
 		*order = kept
-	}))
+	})
+	out, skipped, err := epubToHTMLCounted(lacking)
 	if err != nil {
 		t.Fatal(err)
+	}
+	// /pending 956: the count the page states is the count the import hands its caller.
+	if skipped != 1 {
+		t.Errorf("one chapter missing was counted as %d", skipped)
+	}
+	if _, n, err := epubToHTMLCounted(epubZip(t, nil)); err != nil || n != 0 {
+		t.Errorf("a whole book counted %d chapters lost (%v)", n, err)
+	}
+	if BrowserAvailable() {
+		res, err := Import(context.Background(), bytes.NewReader(lacking), int64(len(lacking)), "book.epub", ImportOptions{})
+		if err != nil || res.ChaptersSkipped != 1 {
+			t.Errorf("Import of a book lacking a chapter: ChaptersSkipped %v (%v), want 1", res, err)
+		}
 	}
 	if !strings.Contains(string(out), "Chapter One") || !strings.Contains(string(out), "1 chapter could not be read and is not in this document.") {
 		t.Errorf("page = %q", out)
