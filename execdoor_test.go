@@ -68,6 +68,7 @@ func TestEveryProcessNibStartsIsDeclared(t *testing.T) {
 		"internal/pdfops/formulacrop.go":         {"poppler's pdftocairo cuts each formula of a stranger's PDF from its page as a PNG (PLAN-pdf-maths D6, ADR-230)", true},
 		"internal/pdfops/psimport.go":            {"Ghostscript interprets a PostScript program, and the probe that asks whether it is confined (ADR-198)", true},
 		"internal/pdfops/htmlimport.go":          {"the browser prints a stranger's web page to a PDF (headless, through browserrender's flags and one-request origin)", true},
+		"internal/testtool/testtool.go":          {"tests only: starts the outside tool a test names under the test's context and a ten-minute limit (/pending 959); nothing in a binary imports it", false},
 		"internal/browser/browser.go":            {"launches the user's own browser window and its handoff", false},
 		"internal/browser/openfolder.go":         {"asks the desktop to open a folder (xdg-open / open / explorer)", false},
 		"internal/pdfops/convertproc_windows.go": {"`taskkill` ends a converter's process tree on Windows (compiled and argv-tested only)", false},
