@@ -106,9 +106,17 @@ func TestTheOtherSidesNoToTheWordsReachesTheUserWhoConfirmed(t *testing.T) {
 			if !strings.Contains(st.Notice.Detail, "did not match") {
 				t.Errorf("the notice's detail %q does not say the words may not have matched", st.Notice.Detail)
 			}
-			if st.Armed {
-				t.Error("the arm is still live after the other side rejected the words — a decided " +
-					"outcome must end it, not re-accept")
+			// The notice is written before the arm is torn down (`serveOneSession`'s deferred noteFailure,
+			// then `armSpentBy` and `runSession`'s deferred disarm), so the response that first carries it
+			// may still read armed (/pending 958). Wait for the arm to end within the same bound: a
+			// re-accepting arm stays armed for sessionAcceptTimeout (5 min), far past it.
+			for st.Armed {
+				if time.Now().After(until) {
+					t.Fatal("the arm is still live after the other side rejected the words — a decided " +
+						"outcome must end it, not re-accept")
+				}
+				time.Sleep(50 * time.Millisecond)
+				sessGet(t, c, ts.URL+"/api/session/status", &st)
 			}
 			return
 		}
