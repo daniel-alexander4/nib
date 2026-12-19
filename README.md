@@ -813,6 +813,15 @@ uses the Nib identity. You enter the `.p12` passphrase at each signing; the key 
 never stored unencrypted. (Hardware tokens / PIV / system keystores aren't
 supported — they'd require cgo, and Nib ships as one pure-Go static binary.)
 
+**A signature rests on classical cryptography.** Nib signs with ECDSA P-256, or with the key
+of the certificate you imported, inside the PKCS#7 container that every PDF reader checks. A
+large enough quantum computer could forge either kind. No PDF standard yet defines a
+post-quantum signature that Acrobat, Foxit or a PAdES validator would accept, so Nib does not
+make one: nobody could verify it. Until a standard does, a signature is evidence for as long as
+ECDSA and RSA hold. The connection between co-signing machines is different, because nothing
+outside Nib has to read it: its key exchange is the hybrid X25519 + ML-KEM, which holds if
+either half does.
+
 Every PDF you open also shows a **signature badge**: untampered, modified, or
 unsigned. Click **details** for the full picture — every signer (not just the
 first), and whether each signing time is backed by an independent timestamp

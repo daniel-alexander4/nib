@@ -1,6 +1,6 @@
 --- a/web/index.html
 +++ b/web/index.html
-@@ -1057,57 +1057,7 @@
+@@ -1174,61 +1174,7 @@
          <div class="pagebody">
            <p class="pagekicker">Settings</p>
            <h2 id="settingsAboutPageTitle" tabindex="-1">About</h2>
@@ -27,6 +27,10 @@
 -                doesn't already trust your key, and it is not a qualified electronic signature (QES).
 -                It proves the document is intact and was signed by your key — not who you are to a
 -                stranger.</p>
+-              <p>It also rests on today's cryptography: ECDSA, or the key of a certificate you
+-                imported. A large enough quantum computer could forge either. No PDF standard
+-                defines a post-quantum signature yet, so no PDF reader could check one if Nib
+-                made it.</p>
 -            </div>
 -            <div class="setrow">
 -              <h3 class="rowtitle">Co-signing with other people</h3>
