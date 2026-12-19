@@ -67,6 +67,7 @@ func Write(ctx *model.Context) ([]byte, error) {
 	dropXFA(ctx)
 	PutBackValidatorLosses(ctx)
 	shapeNameTrees(ctx)
+	spellOutStandardEncodings(ctx)
 	var out bytes.Buffer
 	if err := api.WriteContext(context.Background(), ctx, &out); err != nil {
 		return nil, err
