@@ -134,7 +134,9 @@ fi
 # its own boot, because it installs its own field objects and a storage spy.
 # 131 since v2.54.0 (inspect.test.mjs): Inspect this file… shows what the document says about itself (/pending 406) —
 # its own boot, because it answers /api/inspect itself.
-Nib_expect_files=135
+# 136 since v2.68.4 (migrate.test.mjs): the migration screen sends the typed password and the chosen key to
+# /api/ssh/migrate and gets out of the way when the vault opens (/pending 11).
+Nib_expect_files=136
 nib_population jsdom test/jsdom "$Nib_expect_files" "$Nib_out" || exit $?
 
 exit "$Nib_code"
