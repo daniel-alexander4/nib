@@ -213,3 +213,40 @@ func TestTheListingDoesNotOpenTheDocument(t *testing.T) {
 		t.Errorf("the listing reports %d parties, want %d", len(got.Roster), len(r.Roster))
 	}
 }
+
+// TestARecordFromAnOlderNibIsNotSaidToBeFromANewerOne — /pending 1027. Verify refuses every version but this
+// build's, below as well as above, and the skew sentence told the user of an OLDER record to update a Nib that
+// was already the newer one.
+func TestARecordFromAnOlderNibIsNotSaidToBeFromANewerOne(t *testing.T) {
+	root, id := storedFixture(t)
+	dir, err := MirrorDir(root, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := os.ReadFile(filepath.Join(dir, "record.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var m map[string]any
+	if err := json.Unmarshal(raw, &m); err != nil {
+		t.Fatal(err)
+	}
+	m["version"] = FormatVersion - 1
+	older, err := json.Marshal(m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "record.json"), older, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	got := ReadStored(root, id, time.Now())
+	if got.State != LoadVersionSkew {
+		t.Fatalf("a record from an older Nib reads as %s, want %s — %q", got.State, LoadVersionSkew, got.Reason)
+	}
+	if strings.Contains(got.Reason, "newer version") || strings.Contains(got.Reason, "update Nib") {
+		t.Errorf("an older record is said to come from a newer Nib: %q", got.Reason)
+	}
+	if !strings.Contains(got.Reason, "older version of Nib") {
+		t.Errorf("the skew sentence does not name the cause: %q", got.Reason)
+	}
+}
