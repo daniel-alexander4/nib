@@ -518,3 +518,44 @@ func TestAnImportByThisProcessIsNotAnOlderCopy(t *testing.T) {
 		}
 	}
 }
+
+// TestAWriterWaitingOnTheFileLockDoesNotHoldUpAReader — /pending 975. beginWrite took v.mu and then
+// waited up to lockWait for another process's lock, so every accessor in this process waited with it:
+// the window's status and settings stalled for as long as a second Nib held the file. The lock is now
+// taken first, and v.mu only once it is held.
+func TestAWriterWaitingOnTheFileLockDoesNotHoldUpAReader(t *testing.T) {
+	v := newVault(t)
+	held, err := lockVaultFile(v.path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	was := lockWait
+	lockWait = 5 * time.Second
+	t.Cleanup(func() { lockWait = was })
+
+	wrote := make(chan error, 1)
+	go func() { wrote <- v.AddRecent("/waiting.pdf") }()
+	// The stimulus: the writer has had time to reach the lock and is waiting on it. Too short a pause
+	// would let the read below run before the writer started, and pass whatever the order.
+	time.Sleep(200 * time.Millisecond)
+	select {
+	case err := <-wrote:
+		t.Fatalf("the write finished while another holder had the lock (%v): nothing below is about waiting", err)
+	default:
+	}
+
+	read := make(chan struct{})
+	go func() { _ = v.Recent(); _ = v.Profile(); close(read) }()
+	select {
+	case <-read:
+	case <-time.After(2 * time.Second):
+		t.Error("a read waited on a writer that was itself waiting for another process's lock")
+	}
+	held.release()
+	if err := <-wrote; err != nil {
+		t.Fatalf("the write once the lock was released: %v", err)
+	}
+	if got := v.Recent(); len(got) != 1 || got[0] != "/waiting.pdf" {
+		t.Errorf("after the wait the vault holds %v, want the waiting write", got)
+	}
+}

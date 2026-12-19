@@ -1819,8 +1819,7 @@ func newID() string {
 // building v and the read and the write must be one step (OpenSSHAt, Migrate — ADR-154). Nil takes
 // it here, for Create, whose file is a placeholder nobody else can have read.
 func (v *Vault) persist(held *fileLock) error {
-	v.mu.Lock()
-	defer v.mu.Unlock()
+	// The cross-process lock before v.mu, as beginWrite takes them (/pending 975).
 	if held == nil {
 		lk, err := lockVaultFile(v.path)
 		if err != nil {
@@ -1829,13 +1828,21 @@ func (v *Vault) persist(held *fileLock) error {
 		defer lk.release()
 		held = lk
 	}
+	v.mu.Lock()
+	defer v.mu.Unlock()
 	v.lock = held
 	defer func() { v.lock = nil }()
 	return v.save()
 }
 
-// beginWrite opens one write of the vault: it takes v.mu, then the cross-process lock, then brings
-// this value up to date with the file (refresh). end releases both. Every mutator starts here and
+// beginWrite opens one write of the vault: it takes the cross-process lock, then v.mu, then brings
+// this value up to date with the file (refresh). end releases both.
+//
+// **The file lock first, and v.mu only once it is held (/pending 975).** The wait for another
+// process's write can last `lockWait` (10 s); taken under v.mu, every accessor in this process — the
+// status, the settings, a document's profile fill — waited it out with the writer. Every site that
+// takes both takes them in this order (beginWrite, persist, Replace), so two goroutines cannot hold
+// one each. v.path never changes after construction, so it is read before v.mu. Every mutator starts here and
 // judges nothing before it (TestEveryVaultMutatorBeginsAWrite), because what it judges — is this
 // key already authorized, is there anything to prune — must be asked of the vault as it IS, not as
 // this process last saw it (ADR-154).
@@ -1848,13 +1855,22 @@ func (v *Vault) persist(held *fileLock) error {
 // ErrReplaced, and the file is no longer its to read.
 func (v *Vault) beginWrite() (end func(), err error) {
 	v.mu.Lock()
-	if v.replaced {
+	replaced := v.replaced
+	v.mu.Unlock()
+	if replaced {
+		v.mu.Lock()
 		return v.mu.Unlock, nil
 	}
 	lk, err := lockVaultFile(v.path)
 	if err != nil {
-		v.mu.Unlock()
 		return nil, err
+	}
+	v.mu.Lock()
+	if v.replaced {
+		// An import retired this value while the lock was awaited: its save refuses, and the file is
+		// no longer its to read.
+		lk.release()
+		return v.mu.Unlock, nil
 	}
 	olderCopy, err := v.refresh()
 	if err != nil {
@@ -2451,16 +2467,17 @@ var ErrReplaced = errors.New("this vault was replaced by an imported backup, so 
 func Replace(path string, held *Vault, raw []byte) error {
 	// Under the cross-process lock like every other rename over the vault (ADR-154), so an import
 	// cannot land between another process's read of the file and its write. That process's next
-	// write then reads the import and either opens it or refuses (refresh). v.mu first, as always.
-	if held != nil {
-		held.mu.Lock()
-		defer held.mu.Unlock()
-	}
+	// write then reads the import and either opens it or refuses (refresh). The file lock first, then
+	// v.mu, as beginWrite takes them (/pending 975).
 	lk, err := lockVaultFile(path)
 	if err != nil {
 		return err
 	}
 	defer lk.release()
+	if held != nil {
+		held.mu.Lock()
+		defer held.mu.Unlock()
+	}
 	if held == nil {
 		return writeFileAtomic(path, raw, nil)
 	}
