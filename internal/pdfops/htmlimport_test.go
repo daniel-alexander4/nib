@@ -437,7 +437,7 @@ func TestTheStatusAnswerNeverStartsOrWaitsForTheBrowser(t *testing.T) {
 	defer func() { browserPath = old }()
 
 	start := time.Now()
-	if !BrowserAvailableNow() || !StatusFormatAvailable(Format{Tool: ToolBrowser}) {
+	if !BrowserAvailableNow() || !FormatAvailableNow(Format{Tool: ToolBrowser}) {
 		t.Error("a found browser whose probe has not answered is reported unavailable")
 	}
 	if time.Since(start) > 500*time.Millisecond {
@@ -468,7 +468,7 @@ func TestTheStatusAnswerNeverStartsOrWaitsForTheBrowser(t *testing.T) {
 	<-probed
 
 	// After the probe has answered, the cached verdict is the answer, and a browser that failed is not available.
-	if BrowserAvailableNow() || StatusFormatAvailable(Format{Tool: ToolBrowser}) {
+	if BrowserAvailableNow() || FormatAvailableNow(Format{Tool: ToolBrowser}) {
 		t.Error("a browser whose probe failed is reported available")
 	}
 	browserPath = func() string { return "" }

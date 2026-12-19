@@ -19,7 +19,7 @@ func TestTheStatusRouteDoesNotCallTheBlockingBrowserQuestion(t *testing.T) {
 			t.Errorf("auth.go calls %s: on a cold cache that starts a real browser inside the page-load route", bad)
 		}
 	}
-	if !strings.Contains(src, "pdfops.BrowserAvailableNow()") || !strings.Contains(src, "pdfops.StatusFormatAvailable(") {
+	if !strings.Contains(src, "pdfops.BrowserAvailableNow()") || !strings.Contains(src, "pdfops.FormatAvailableNow(") {
 		t.Error("auth.go no longer reads the non-blocking answers")
 	}
 }

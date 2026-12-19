@@ -50,6 +50,26 @@ var htmlKeepAttr = map[string]bool{
 
 const maxDataImage = 8 << 20 // one embedded picture, decoded
 
+// The parse caps (/pending 969). The parser holds the whole tree, about 350 bytes for each tag (measured on 100,000
+// `<p>`), and refuses nesting past 512 itself. A page is held to the whole-package figure, and to a tag count read
+// as its `<` bytes: the largest of 4,000 saved pages on the build machine has 151,604 and of 32 books 5,816.
+// Variables so a test can lower them.
+var (
+	htmlPageBytes = packageAllBytes
+	htmlPageTags  = 1_000_000
+)
+
+// ErrPageTooBig: a web page past the parse caps. It IS an ErrPackageTooBig to every refusal list (`Is`), with its
+// own sentence.
+var ErrPageTooBig error = pageTooBig{}
+
+type pageTooBig struct{}
+
+func (pageTooBig) Error() string {
+	return "that web page is too large for Nib to open: it is over 96 MiB or holds more than a million elements"
+}
+func (pageTooBig) Is(target error) bool { return target == ErrPackageTooBig }
+
 // maxDataImagesAll bounds all embedded pictures together; a variable so a test can lower it.
 var maxDataImagesAll = 64 << 20
 
@@ -150,6 +170,9 @@ func sanitizeHTML(data []byte) ([]byte, htmlStats, error) {
 // cannot. It is the ONLY way a picture that is not already a data URL survives, and it never touches a path.
 func sanitizeHTMLWith(data []byte, resolve func(src string) (string, bool)) ([]byte, htmlStats, error) {
 	var st htmlStats
+	if len(data) > htmlPageBytes || bytes.Count(data, []byte("<")) > htmlPageTags {
+		return nil, st, ErrPageTooBig
+	}
 	doc, err := html.Parse(bytes.NewReader(data))
 	if err != nil {
 		return nil, st, err

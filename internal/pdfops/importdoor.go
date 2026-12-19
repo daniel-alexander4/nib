@@ -205,7 +205,9 @@ func Import(ctx context.Context, src io.ReaderAt, size int64, name string, o Imp
 	if f.Family != FamilyText && f.Key != "markdown" && optionsNeedMarkdown("."+f.Key, o.Markdown) && !f.Image {
 		return nil, ErrOptionsNeedMarkdown
 	}
-	if f.Tool != ToolNone && !FormatAvailable(f) {
+	// Asked without starting a browser (/pending 969): before the gate a browser format is "found, and no verdict
+	// against it"; the render probe itself runs inside the converter, under the gate and on the import's context.
+	if f.Tool != ToolNone && !FormatAvailableNow(f) {
 		return nil, unavailableToolFor(f)
 	}
 

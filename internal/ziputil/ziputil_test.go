@@ -90,16 +90,16 @@ func TestReadIsCappedOnTheRealStreamAndCountsTowardTheTotal(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := a.Read(a.Files()[0], 99); !errors.Is(err, ErrTooLarge) || !strings.Contains(err.Error(), "99") {
-		t.Fatalf("one byte past a member's own cap: %v", err)
+	if _, err := a.Read(a.Files()[0], 99); !errors.Is(err, ErrTooLarge) || !strings.Contains(err.Error(), "99") || errors.Is(err, ErrSpent) {
+		t.Fatalf("one byte past a member's own cap: %v (not ErrSpent: the budget is not gone)", err)
 	}
 	b, err := a.Read(a.Files()[0], 100)
 	if err != nil || len(b) != 100 {
 		t.Fatalf("at the cap: %v len %d", err, len(b))
 	}
 	a.lim.DecodedBytes = 150
-	if _, err := a.Read(a.Files()[1], 100); !errors.Is(err, ErrTooLarge) {
-		t.Fatalf("two reads each under their cap, together over the total: %v", err)
+	if _, err := a.Read(a.Files()[1], 100); !errors.Is(err, ErrTooLarge) || !errors.Is(err, ErrSpent) {
+		t.Fatalf("two reads each under their cap, together over the total: %v, want ErrSpent (an ErrTooLarge)", err)
 	}
 }
 

@@ -76,9 +76,9 @@ func BrowserAvailableNow() bool {
 	return true // not asked yet
 }
 
-// StatusFormatAvailable is FormatAvailable for the status route: the same answer for every tool, except that a
-// browser's is BrowserAvailableNow and never starts one.
-func StatusFormatAvailable(f Format) bool {
+// FormatAvailableNow is FormatAvailable for a caller that must not start a browser — the status route, and the
+// import door before its gate: the same answer for every tool, except that a browser's is BrowserAvailableNow.
+func FormatAvailableNow(f Format) bool {
 	if f.Tool == ToolBrowser {
 		return BrowserAvailableNow()
 	}
@@ -176,6 +176,9 @@ func convertPageToPDF(ctx context.Context, data []byte, resolve func(string) (st
 		return nil, err
 	}
 	doc, _, err := sanitizeHTMLWith(data, resolve)
+	if errors.Is(err, ErrPageTooBig) {
+		return nil, err
+	}
 	if err != nil {
 		return nil, fmt.Errorf("%w: %v", ErrHTMLUnreadable, err)
 	}

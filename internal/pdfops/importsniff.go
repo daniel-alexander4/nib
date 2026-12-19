@@ -207,7 +207,11 @@ func classify(head []byte, name string) (Format, error) {
 // OpenDocument file a `mimetype` member naming its own type. Returns ErrArchiveRefused or
 // ErrExtensionDisagrees; a corrupt directory is ErrNotADocument-like "could not be read".
 func inspectPackage(r io.ReaderAt, size int64, f Format) error {
-	a, err := ziputil.Open(r, size, packageLimits)
+	lim := packageLimits
+	if f.Key == "epub" {
+		lim = epubLimits
+	}
+	a, err := ziputil.Open(r, size, lim)
 	if err != nil {
 		return packageRefusal(err, f)
 	}
@@ -226,6 +230,14 @@ func inspectPackage(r io.ReaderAt, size int64, f Format) error {
 	}
 	return nil
 }
+
+// epubLimits are packageLimits for the one package Nib reads members of BY NAME itself (an EPUB), so a name a path
+// would misread is refused, as ziputil's TolerateUnsafeNames asks (/pending 969; none of 32 local books has one).
+var epubLimits = func() ziputil.Limits {
+	l := packageLimits
+	l.TolerateUnsafeNames = false
+	return l
+}()
 
 // packageLimits are D14's archive caps for a document package a converter reads by itself.
 var packageLimits = ziputil.Limits{

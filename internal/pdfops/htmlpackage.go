@@ -56,7 +56,10 @@ type packagePictures struct {
 // add keeps one picture under its names and reports whether it did: an empty, oversize, unsupported or SVG one is
 // refused, and a caller that counts what it did not import counts it (/pending 944 c).
 func (p *packagePictures) add(names []string, typ string, body []byte) bool {
-	if len(body) == 0 || len(body) > maxDataImage || p.total+len(body) > packageAllBytes {
+	// Counted as the final pass counts a data URL (`DecodedLen` of its base64), against the same figure, so a
+	// picture kept here is not dropped there unsaid (/pending 969).
+	n := base64.StdEncoding.DecodedLen(base64.StdEncoding.EncodedLen(len(body)))
+	if len(body) == 0 || n > maxDataImage || p.total+n > maxDataImagesAll {
 		return false
 	}
 	// The type is decided by the bytes, never by what the part says it is.
@@ -73,7 +76,7 @@ func (p *packagePictures) add(names []string, typ string, body []byte) bool {
 	if !dataImageTypeOK(mt) {
 		return false
 	}
-	p.total += len(body)
+	p.total += n
 	u := "data:" + mt + ";base64," + base64.StdEncoding.EncodeToString(body)
 	for _, n := range names {
 		if n != "" {
@@ -311,21 +314,31 @@ func epubToHTML(data []byte) ([]byte, error) {
 
 // epubToHTMLCounted is epubToHTML with the count of chapters it could not read.
 func epubToHTMLCounted(data []byte) (page []byte, skipped int, err error) {
-	a, err := ziputil.Open(bytes.NewReader(data), int64(len(data)), packageLimits)
+	a, err := ziputil.Open(bytes.NewReader(data), int64(len(data)), epubLimits)
 	if err != nil {
 		return nil, 0, ErrPackageTooBig
 	}
 	members := map[string]int{}
 	files := a.Files()
 	for i, f := range files {
-		members[path.Clean(f.Name)] = i // `./OEBPS/x.xhtml` and `OEBPS//x.xhtml` are the member the manifest names
+		clean := path.Clean(f.Name) // `./OEBPS/x.xhtml` and `OEBPS//x.xhtml` are the member the manifest names
+		if _, two := members[clean]; two {
+			return nil, 0, ErrPackageUnreadable // two members a name reads as one: which is the chapter is the reader's guess
+		}
+		members[clean] = i
 	}
+	// spent is ziputil's running budget gone: every later read fails too, so the book is refused rather than made
+	// of what was read before it (/pending 969). One member that is missing, damaged or over its own cap is skipped.
+	spent := false
 	read := func(name string, max int64) ([]byte, bool) {
 		i, ok := members[name]
 		if !ok {
 			return nil, false
 		}
 		b, err := a.Read(files[i], max)
+		if errors.Is(err, ziputil.ErrSpent) {
+			spent = true
+		}
 		return b, err == nil
 	}
 	cbytes, ok := read("META-INF/container.xml", 1<<20)
@@ -358,13 +371,19 @@ func epubToHTMLCounted(data []byte) (page []byte, skipped int, err error) {
 	}
 	byID := map[string]string{}
 	pics := &packagePictures{byName: map[string]string{}}
+	tried := map[string]bool{} // a picture is read once whatever the manifest repeats, and counts as a part when tried
 	for _, it := range opf.Manifest {
-		byID[it.ID] = href(opfDir, it.Href)
-		if strings.HasPrefix(it.Type, "image/") && it.Type != "image/svg+xml" && len(pics.byName) < packageParts {
-			if b, ok := read(href(opfDir, it.Href), packagePartBytes); ok {
-				pics.add([]string{href(opfDir, it.Href)}, it.Type, b)
+		name := href(opfDir, it.Href)
+		byID[it.ID] = name
+		if strings.HasPrefix(it.Type, "image/") && it.Type != "image/svg+xml" && !tried[name] && len(tried) < packageParts {
+			tried[name] = true
+			if b, ok := read(name, packagePartBytes); ok {
+				pics.add([]string{name}, it.Type, b)
 			}
 		}
+	}
+	if spent {
+		return nil, 0, ErrPackageTooBig
 	}
 	var heads, bodies bytes.Buffer
 	n := 0
@@ -383,6 +402,9 @@ func epubToHTMLCounted(data []byte) (page []byte, skipped int, err error) {
 		}
 		seen[name] = true
 		b, ok := read(name, packagePartBytes)
+		if spent {
+			return nil, 0, ErrPackageTooBig
+		}
 		if !ok {
 			skipped++ // missing from the archive, or over the part cap
 			continue

@@ -30,6 +30,10 @@ var (
 	ErrTooManyEntries = errors.New("the archive declares too many parts")
 	// ErrTooLarge: members sum past the caller's decoded-bytes cap, or one member reads past its own.
 	ErrTooLarge = errors.New("the archive expands too far")
+	// ErrSpent: the bytes read through Read, together, passed Limits.DecodedBytes. It IS an ErrTooLarge; a caller
+	// that skips one member it could not read refuses the archive on this one, because every later Read fails too
+	// and a short document would be made of what was read before it (/pending 969).
+	ErrSpent = fmt.Errorf("%w: its parts, read together", ErrTooLarge)
 	// ErrRatio: a large expansion at a ratio no honest archive has.
 	ErrRatio = errors.New("the archive expands at a ratio no real document has")
 	// ErrDuplicate: two members with one name — which one a reader takes depends on the reader.
@@ -151,7 +155,7 @@ func (a *Archive) Read(f *zip.File, max int64) ([]byte, error) {
 	}
 	a.spent += uint64(len(b))
 	if a.spent > a.lim.DecodedBytes {
-		return nil, fmt.Errorf("%w: more than %d MiB read", ErrTooLarge, a.lim.DecodedBytes>>20)
+		return nil, fmt.Errorf("%w: more than %d MiB read", ErrSpent, a.lim.DecodedBytes>>20)
 	}
 	return b, nil
 }

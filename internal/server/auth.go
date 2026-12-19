@@ -311,7 +311,7 @@ func formatViews() []formatView {
 	for _, f := range pdfops.Formats() {
 		ok, seen := avail[f.Tool]
 		if !seen {
-			ok = pdfops.StatusFormatAvailable(f)
+			ok = pdfops.FormatAvailableNow(f)
 			avail[f.Tool] = ok
 		}
 		v := formatView{Key: f.Key, Label: f.Label, MIME: f.MIME, Available: ok, Image: f.Image, Tool: f.Tool.Short(), Kind: f.Kind, ToolKey: f.Tool.Key()}
