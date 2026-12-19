@@ -14,6 +14,7 @@ import (
 	"image"
 	"image/png"
 	"math/big"
+	"nib/internal/testtool"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -530,7 +531,7 @@ func TestContinuousPagenum(t *testing.T) {
 // content. Callers gate on exec.LookPath("pdftotext") and skip when it's absent.
 func pdfText(t *testing.T, path string) string {
 	t.Helper()
-	out, err := exec.Command("pdftotext", "-enc", "UTF-8", path, "-").Output()
+	out, err := testtool.Command(t, "pdftotext", "-enc", "UTF-8", path, "-").Output()
 	if err != nil {
 		t.Fatalf("pdftotext %s: %v", path, err)
 	}

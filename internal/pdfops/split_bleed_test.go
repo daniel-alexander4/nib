@@ -5,6 +5,7 @@ import (
 	"image"
 	"image/color"
 	"image/png"
+	"nib/internal/testtool"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -77,7 +78,7 @@ func TestSplitPageNoBleed(t *testing.T) {
 	if err := os.WriteFile(src, out, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := exec.Command("pdftoppm", "-png", "-r", "36", src, filepath.Join(dir, "page")).Run(); err != nil {
+	if err := testtool.Command(t, "pdftoppm", "-png", "-r", "36", src, filepath.Join(dir, "page")).Run(); err != nil {
 		t.Fatalf("pdftoppm: %v", err)
 	}
 
@@ -117,7 +118,7 @@ func renderPDF(t *testing.T, pdf []byte, tag string) []image.Image {
 	if err := os.WriteFile(src, pdf, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := exec.Command("pdftoppm", "-png", "-r", "36", src, filepath.Join(dir, tag)).Run(); err != nil {
+	if err := testtool.Command(t, "pdftoppm", "-png", "-r", "36", src, filepath.Join(dir, tag)).Run(); err != nil {
 		t.Fatalf("pdftoppm: %v", err)
 	}
 	files, _ := filepath.Glob(filepath.Join(dir, tag+"-*.png"))

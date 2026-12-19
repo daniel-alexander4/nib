@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log"
 	"math"
+	"nib/internal/testtool"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -211,7 +212,7 @@ func TestAnotherProgramReadsTheWordAtItsScannedWidth(t *testing.T) {
 	if err := os.WriteFile(path, out, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	xml, err := exec.Command("pdftotext", "-bbox", path, "-").Output()
+	xml, err := testtool.Command(t, "pdftotext", "-bbox", path, "-").Output()
 	if err != nil {
 		t.Fatalf("pdftotext: %v", err)
 	}
@@ -445,7 +446,7 @@ func TestARightToLeftWordIsSetWhereItsLettersAre(t *testing.T) {
 			if err := os.WriteFile(path, out, 0o600); err != nil {
 				t.Fatal(err)
 			}
-			txt, err := exec.Command("pdftotext", path, "-").Output()
+			txt, err := testtool.Command(t, "pdftotext", path, "-").Output()
 			if err != nil {
 				t.Fatalf("pdftotext: %v", err)
 			}

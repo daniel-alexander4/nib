@@ -1,6 +1,7 @@
 package pdfops
 
 import (
+	"nib/internal/testtool"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -48,7 +49,7 @@ func TestPdfcpuStillCannotFillAFieldSetInAnEmbeddedFace(t *testing.T) {
 		if err := os.WriteFile(p, filled, 0o600); err != nil {
 			t.Fatal(err)
 		}
-		txt, err := exec.Command("pdftotext", p, "-").Output()
+		txt, err := testtool.Command(t, "pdftotext", p, "-").Output()
 		if err != nil {
 			t.Fatalf("pdftotext: %v", err)
 		}

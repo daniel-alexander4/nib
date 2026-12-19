@@ -6,6 +6,7 @@ import (
 	"image"
 	"image/color"
 	"image/png"
+	"nib/internal/testtool"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -206,7 +207,7 @@ func TestTheStampIsSTILLONTHEPAGEAfterTheAutoStateIsRemoved(t *testing.T) {
 		if err := os.WriteFile(p, pdf, 0o600); err != nil {
 			t.Fatal(err)
 		}
-		if out, err := exec.Command("pdftoppm", "-png", "-r", "36", "-singlefile", p, filepath.Join(dir, "page")).CombinedOutput(); err != nil {
+		if out, err := testtool.Command(t, "pdftoppm", "-png", "-r", "36", "-singlefile", p, filepath.Join(dir, "page")).CombinedOutput(); err != nil {
 			t.Fatalf("%s: pdftoppm: %v\n%s", label, err, out)
 		}
 		f, err := os.Open(filepath.Join(dir, "page.png"))

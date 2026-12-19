@@ -442,6 +442,7 @@ func dumpDrawingPage(dir, sha string, page int, data []byte, dp drawingPage) err
 		return err
 	}
 	pg := strconv.Itoa(page)
+	//testtool:exempt — the NIB_DRAWINGGROUP_DUMP instrument, run by hand, holds no testing.TB.
 	if out, err := exec.Command("pdftoppm", "-r", "72", "-f", pg, "-l", pg, "-png", "-singlefile", in, filepath.Join(tmp, "p")).CombinedOutput(); err != nil {
 		return fmt.Errorf("pdftoppm: %v: %s", err, out)
 	}

@@ -1,6 +1,7 @@
 package pdfops
 
 import (
+	"nib/internal/testtool"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -137,7 +138,7 @@ func pdfToText(t *testing.T, pdf []byte) string {
 	if err := os.WriteFile(src, pdf, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	out, err := exec.Command("pdftotext", "-enc", "UTF-8", src, "-").Output()
+	out, err := testtool.Command(t, "pdftotext", "-enc", "UTF-8", src, "-").Output()
 	if err != nil {
 		t.Fatalf("pdftotext: %v", err)
 	}

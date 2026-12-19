@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"nib/internal/testtool"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -156,7 +157,7 @@ func TestTheLeakFixtureLeaksWithoutTheConfinement(t *testing.T) {
 	ran := filepath.Join(dir, "ran")
 	mustWrite(t, secret, "s3cret")
 	mustWrite(t, filepath.Join(dir, "in.ps"), leakProgram(secret, ran))
-	cmd := exec.Command(ghostscriptPath(), "-dNOSAFER", "-dBATCH", "-dNOPAUSE", "-dQUIET", "-sDEVICE=nullpage", filepath.Join(dir, "in.ps"))
+	cmd := testtool.Command(t, ghostscriptPath(), "-dNOSAFER", "-dBATCH", "-dNOPAUSE", "-dQUIET", "-sDEVICE=nullpage", filepath.Join(dir, "in.ps"))
 	out, err := cmd.Output()
 	if err != nil {
 		t.Fatalf("control run: %v", err)

@@ -3,8 +3,8 @@ package pdfops
 import (
 	"bytes"
 	"context"
+	"nib/internal/testtool"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -43,7 +43,7 @@ func gsToCMYK(t *testing.T, pdf []byte) []byte {
 	if err := os.WriteFile(in, pdf, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	cmd := exec.Command(ghostscriptPath(), "-dBATCH", "-dNOPAUSE", "-dQUIET",
+	cmd := testtool.Command(t, ghostscriptPath(), "-dBATCH", "-dNOPAUSE", "-dQUIET",
 		"-sColorConversionStrategy=CMYK", "-dProcessColorModel=/DeviceCMYK",
 		"-sDEVICE=pdfwrite", "-sOutputFile="+out, in)
 	if err := cmd.Run(); err != nil {

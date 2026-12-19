@@ -4,8 +4,8 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"nib/internal/testtool"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -448,7 +448,7 @@ func richTaggedFixture(t *testing.T) []byte {
 	// Through `fileURL`, not `"file://"+path`, for the reason that helper states: the bare
 	// concatenation is right only for an absolute POSIX path, and these two harnesses were the
 	// last places still doing it after production stopped (/pending 542).
-	cmd := exec.Command(libreOfficePath(), "-env:UserInstallation="+fileURL(filepath.ToSlash(filepath.Join(dir, "prof"))),
+	cmd := testtool.Command(t, libreOfficePath(), "-env:UserInstallation="+fileURL(filepath.ToSlash(filepath.Join(dir, "prof"))),
 		"--headless", "--convert-to", "pdf", in, "--outdir", dir)
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Skipf("SKIP (not a pass): LibreOffice could not build the fixture: %v\n%s", err, out)

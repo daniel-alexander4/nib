@@ -1,6 +1,7 @@
 package p2p
 
 import (
+	"nib/internal/testtool"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -42,7 +43,7 @@ func extractedPageText(t *testing.T, pdf []byte, page int) string {
 		t.Fatal(err)
 	}
 	p := strconv.Itoa(page)
-	out, err := exec.Command("pdftotext", "-f", p, "-l", p, in, "-").Output()
+	out, err := testtool.Command(t, "pdftotext", "-f", p, "-l", p, in, "-").Output()
 	if err != nil {
 		t.Fatalf("pdftotext page %d: %v", page, err)
 	}

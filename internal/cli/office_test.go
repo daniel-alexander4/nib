@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"nib/internal/testtool"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -50,7 +51,7 @@ func TestTheUnprintableWarningIsAskedOfMarkdownOnly(t *testing.T) {
 	}
 	src := filepath.Join(dir, "vertrag.txt")
 	mustWrite(t, src, []byte("Der Vertrag über die Lieferung von Büromöbeln.\n"))
-	cmd := exec.Command(soffice, "-env:UserInstallation=file://"+filepath.Join(dir, "prof"),
+	cmd := testtool.Command(t, soffice, "-env:UserInstallation=file://"+filepath.Join(dir, "prof"),
 		"--headless", "--convert-to", "odt", src, "--outdir", dir)
 	if o, err := cmd.CombinedOutput(); err != nil {
 		t.Skipf("SKIP (not a pass): LibreOffice could not produce the fixture: %v\n%s", err, o)

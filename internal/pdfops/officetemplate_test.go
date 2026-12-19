@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"nib/internal/testtool"
 	"os/exec"
 	"strings"
 	"testing"
@@ -281,7 +282,7 @@ func TestAFilledDOCXPrintsItsValuesThroughLibreOffice(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cmd := exec.Command(txt, "-", "-")
+	cmd := testtool.Command(t, txt, "-", "-")
 	cmd.Stdin = bytes.NewReader(pdf)
 	out, err := cmd.Output()
 	if err != nil || !strings.Contains(string(out), "Dear Ana Zed,") {
@@ -302,7 +303,7 @@ func TestAFilledODTPrintsItsValuesThroughLibreOffice(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cmd := exec.Command(txt, "-", "-")
+	cmd := testtool.Command(t, txt, "-", "-")
 	cmd.Stdin = bytes.NewReader(pdf)
 	out, err := cmd.Output()
 	if err != nil || !strings.Contains(string(out), "Dear Ana Zed, ok") {
