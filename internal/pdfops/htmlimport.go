@@ -228,15 +228,62 @@ func renderDocument(ctx context.Context, chromium string, doc []byte) ([]byte, e
 	return pdf, nil
 }
 
-// isMHTML: a MIME message that holds a saved page — `MIME-Version` in the first 2 KB and `multipart/related`
-// in the head. A mail message (`.eml`, S05) is multipart/mixed or alternative and is not claimed here.
+// isMHTML: a MIME message that holds a saved page — `MIME-Version` in the first 2 KB, a TOP-LEVEL
+// Content-Type of `multipart/related`, and none of the headers only mail carries (To, Cc, Message-ID,
+// Received, Return-Path). A browser's saved page (Blink: `From: <Saved by Blink>`,
+// `Snapshot-Content-Location`) and Word's single-file page have none of them. An HTML email with a picture
+// in its body is also multipart/related, nested or at the top, and was claimed here and refused for its
+// `.eml` name (/pending 962: 238 of 8,612 real messages on the build machine; none under this rule).
 func isMHTML(head []byte) bool {
 	if bytes.IndexByte(head, 0) >= 0 {
 		return false
 	}
 	l := bytes.ToLower(head)
-	i := bytes.Index(l, []byte("mime-version:"))
-	return i >= 0 && i < 2048 && bytes.Contains(l, []byte("multipart/related"))
+	if i := bytes.Index(l, []byte("mime-version:")); i < 0 || i >= 2048 {
+		return false
+	}
+	hdr := topHeaders(l)
+	if !strings.HasPrefix(hdr["content-type"], "multipart/related") {
+		return false
+	}
+	for _, mailOnly := range []string{"to", "cc", "message-id", "received", "return-path"} {
+		if _, ok := hdr[mailOnly]; ok {
+			return false
+		}
+	}
+	return true
+}
+
+// topHeaders reads the header block that opens a lower-cased MIME head: each field's first value, folded
+// lines joined. It stops at the blank line or the end of the head.
+func topHeaders(l []byte) map[string]string {
+	t := strings.ReplaceAll(string(l), "\r\n", "\n")
+	if end := strings.Index(t, "\n\n"); end >= 0 {
+		t = t[:end]
+	}
+	out := map[string]string{}
+	last := ""
+	for _, ln := range strings.Split(t, "\n") {
+		if ln != "" && (ln[0] == ' ' || ln[0] == '\t') {
+			if last != "" {
+				out[last] += " " + strings.TrimSpace(ln)
+			}
+			continue
+		}
+		name, v, ok := strings.Cut(ln, ":")
+		if !ok {
+			last = ""
+			continue
+		}
+		name = strings.TrimSpace(name)
+		if _, seen := out[name]; !seen {
+			out[name] = strings.TrimSpace(v)
+			last = name
+		} else {
+			last = ""
+		}
+	}
+	return out
 }
 
 // isHTML reports whether the head of a file is a web page: after a byte-order mark and white space it

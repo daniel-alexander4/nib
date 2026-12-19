@@ -101,6 +101,31 @@ func TestSniffAnMHTMLMessageAndNotAMailMessage(t *testing.T) {
 	if isMHTML(mail) {
 		t.Error("a mixed mail message was claimed as a saved page")
 	}
+	// /pending 962: an HTML email with a picture in its body, the shape Outlook and Gmail send — related
+	// nested in mixed, and related at the top. Both are mail, read as mail.
+	nested := []byte("From: a@example.org\r\nTo: b@example.org\r\nDate: Sat, 07 Nov 2026 10:15:00 -0800\r\n" +
+		"Subject: s\r\nMessage-ID: <m@example.org>\r\nMIME-Version: 1.0\r\nContent-Type: multipart/mixed; boundary=\"m\"\r\n\r\n" +
+		"--m\r\nContent-Type: multipart/related; boundary=\"r\"\r\n\r\n--r\r\nContent-Type: text/html\r\n\r\n<p><img src=\"cid:c\"></p>\r\n--r--\r\n--m--\r\n")
+	top := []byte("From: a@example.org\r\nTo: b@example.org\r\nMIME-Version: 1.0\r\n" +
+		"Content-Type: multipart/related;\r\n\tboundary=\"r\"\r\n\r\n--r\r\nContent-Type: text/html\r\n\r\n<p><img src=\"cid:c\"></p>\r\n--r--\r\n")
+	for name, m := range map[string][]byte{"related inside mixed": nested, "related at the top": top} {
+		if isMHTML(m) {
+			t.Errorf("an email with a picture in its body (%s) was claimed as a saved page", name)
+		}
+		if f, err := classify(m, "message.eml"); err != nil || f.Key != "eml" {
+			t.Errorf("an email with a picture in its body (%s), named .eml: %v, %v", name, f.Key, err)
+		}
+	}
+	// The TOP-LEVEL type decides, not a nested one: no mail header, related only inside mixed.
+	if isMHTML([]byte("MIME-Version: 1.0\r\nContent-Type: multipart/mixed; boundary=\"m\"\r\n\r\n--m\r\nContent-Type: multipart/related; boundary=\"r\"\r\n\r\n")) {
+		t.Error("a message whose related part is nested inside mixed was claimed as a saved page")
+	}
+	// A saved page as Blink writes it stays one, with Date and Subject (mail has them too).
+	blink := []byte("From: <Saved by Blink>\r\nSnapshot-Content-Location: https://example.org/\r\nSubject: p\r\n" +
+		"Date: Sat, 7 Nov 2026 10:00:00 -0000\r\nMIME-Version: 1.0\r\nContent-Type: multipart/related;\r\n\ttype=\"text/html\";\r\n\tboundary=\"b\"\r\n\r\n--b\r\n")
+	if !isMHTML(blink) {
+		t.Error("a page saved by Blink is not recognised")
+	}
 	if f, err := classify(mhtml(t), "page.mht"); err != nil || f.Key != "mhtml" {
 		t.Errorf("classify = %v, %v", f.Key, err)
 	}
