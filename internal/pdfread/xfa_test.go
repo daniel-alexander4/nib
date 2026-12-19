@@ -351,3 +351,47 @@ func rebuildWithObject(t *testing.T, pdf []byte, old, repl string) []byte {
 	fmt.Fprintf(&b, "trailer\n<< /Size %d /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n", len(offs)+1, xref)
 	return b.Bytes()
 }
+
+// TestAnXFAAnswerTheBoundCutOffIsDynamic — /pending 968, ADR-238. The scan stops at maxXFAPacketScan, and it used
+// to answer "static" there, so a dynamic form behind a large template lost its packet on write: the loss ADR-145
+// refuses. The statement lives in the configuration packet, so a named `config` is read alone and settles it
+// whatever else the form holds; with no packet named `config`, a scan the bound stopped does not know, and
+// unknown refuses as dynamic.
+func TestAnXFAAnswerTheBoundCutOffIsDynamic(t *testing.T) {
+	config := func(v string) string {
+		return `<config xmlns="http://www.xfa.org/schema/xci/2.6/"><acrobat><acrobat7><dynamicRender>` + v + `</dynamicRender></acrobat7></acrobat></config>`
+	}
+	// Past the bound once decoded, a few kilobytes as stored: the size a template with embedded pictures reaches.
+	big := `<template xmlns="http://www.xfa.org/schema/xfa-template/2.5/">` + strings.Repeat(" ", 17<<20) + `</template>`
+	const oneStream = "<< /Type /Catalog /Pages 2 0 R /AcroForm << /XFA 4 0 R >> >>"
+	const packets = "<< /Type /Catalog /Pages 2 0 R /AcroForm << /XFA [(preamble) 4 0 R (template) 5 0 R (config) 6 0 R (postamble) 7 0 R] >> >>"
+	const unnamed = "<< /Type /Catalog /Pages 2 0 R /AcroForm << /XFA [(preamble) 4 0 R (template) 5 0 R (datasets) 6 0 R (postamble) 7 0 R] >> >>"
+	open, closing := plainStream(`<xdp:xdp xmlns:xdp="http://ns.adobe.com/xdp/">`), plainStream(`</xdp:xdp>`)
+	for _, c := range []struct {
+		name string
+		pdf  []byte
+		want string
+	}{
+		{"one stream past the bound, saying nothing before it", xfaFileOf(oneStream, flateStream(`<xdp:xdp xmlns:xdp="http://ns.adobe.com/xdp/">`+big+config("forbidden")+`</xdp:xdp>`)), pdfread.XFADynamic},
+		{"packets with no configuration, the template past the bound", xfaFileOf(unnamed, open, flateStream(big), plainStream(`<datasets/>`), closing), pdfread.XFADynamic},
+		{"a named configuration saying forbidden settles it, whatever the template's size", xfaFileOf(packets, open, flateStream(big), flateStream(config("forbidden")), closing), pdfread.XFAStatic},
+		{"a named configuration saying required, after a template past the bound", xfaFileOf(packets, open, flateStream(big), flateStream(config("required")), closing), pdfread.XFADynamic},
+		{"a named configuration itself past the bound", xfaFileOf(packets, open, plainStream(`<template/>`), flateStream(`<config>`+strings.Repeat(" ", 17<<20)+`</config>`), closing), pdfread.XFADynamic},
+		{"one small stream saying nothing is still static", xfaFileOf(oneStream, plainStream(`<xdp:xdp xmlns:xdp="http://ns.adobe.com/xdp/"><template/></xdp:xdp>`)), pdfread.XFAStatic},
+	} {
+		got, err := pdfread.ReadXFA(c.pdf)
+		if err != nil || got != c.want {
+			t.Errorf("%s: read as %q (%v), want %q", c.name, got, err, c.want)
+			continue
+		}
+		ctx, err := pdfread.ReadOptimized(c.pdf, model.NewDefaultConfiguration())
+		if err != nil {
+			t.Errorf("%s: the document does not read: %v", c.name, err)
+			continue
+		}
+		_, werr := pdfread.Write(ctx)
+		if refused := errors.Is(werr, pdfread.ErrDynamicXFA); refused != (c.want == pdfread.XFADynamic) {
+			t.Errorf("%s: Write = %v, want refused %v", c.name, werr, c.want == pdfread.XFADynamic)
+		}
+	}
+}

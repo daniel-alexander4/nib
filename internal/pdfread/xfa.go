@@ -109,30 +109,57 @@ const maxXFAPacketScan = 16 << 20
 // o is one stream or an array of name and stream pairs. `ctx.Dereference` and a COPY of each stream to decode:
 // this runs before the validator, which must find every object as the file wrote it (ADR-116). A stream that
 // does not decode says nothing.
+//
+// **An answer the bound cut off is "dynamic" (/pending 968, ADR-238).** The statement lives in the configuration
+// packet (`<config>`), so where the array names one, that packet alone is read and its answer is the answer: a
+// template or data packet of any size does not matter. Where none is named (one whole stream, or packets with no
+// `config` name), every stream is read within `maxXFAPacketScan`, and a scan the bound stops before it finds the
+// statement does not know. Unknown refuses as dynamic rather than writing the form away: a static form behind
+// more than 16 MiB of unnamed XFA is then refused, which is the declared cost.
 func xfaAsksForDynamicRender(ctx *model.Context, o types.Object) bool {
 	o, err := ctx.Dereference(o)
 	if err != nil || o == nil {
 		return false
 	}
-	var streams []types.Object
+	var all, configs []types.StreamDict
 	switch v := o.(type) {
 	case types.StreamDict:
-		streams = []types.Object{v}
+		all = []types.StreamDict{v}
 	case types.Array:
-		streams = v
+		name := ""
+		for _, e := range v {
+			r, err := ctx.Dereference(e)
+			if err != nil {
+				continue
+			}
+			if sd, ok := r.(types.StreamDict); ok {
+				all = append(all, sd)
+				if name == "config" {
+					configs = append(configs, sd)
+				}
+				name = ""
+				continue
+			}
+			if s, err := types.StringOrHexLiteral(r); err == nil && s != nil {
+				name = *s // a packet's name, for the stream after it
+			}
+		}
 	}
+	if len(configs) > 0 {
+		dynamic, known := xfaScanForDynamicRender(configs)
+		return dynamic || !known
+	}
+	dynamic, known := xfaScanForDynamicRender(all)
+	return dynamic || !known
+}
+
+// xfaScanForDynamicRender decodes streams within maxXFAPacketScan in all and looks for the configuration's
+// statement. known is false when the bound stopped the scan before the statement was found.
+func xfaScanForDynamicRender(streams []types.StreamDict) (dynamic, known bool) {
 	left := maxXFAPacketScan
-	for _, e := range streams {
-		r, err := ctx.Dereference(e)
-		if err != nil {
-			continue
-		}
-		sd, ok := r.(types.StreamDict)
-		if !ok {
-			continue // a packet's name
-		}
+	for _, sd := range streams {
 		if len(sd.Raw) > left {
-			return false
+			return false, false
 		}
 		cp := sd
 		cp.Content = nil
@@ -140,19 +167,19 @@ func xfaAsksForDynamicRender(ctx *model.Context, o types.Object) bool {
 		// larger before decoding does (code-review v2.56.0 W5 — a flate bomb here ran on every validated read).
 		if err := DecodeWithin(&cp, int64(left)); err != nil {
 			if errors.Is(err, ErrDecodeLimit) {
-				return false
+				return false, false
 			}
 			continue
 		}
 		if len(cp.Content) > left {
-			return false
+			return false, false
 		}
 		left -= len(cp.Content)
 		if dynamicRenderRequired.Match(cp.Content) {
-			return true
+			return true, true
 		}
 	}
-	return false
+	return false, true
 }
 
 // rememberXFA records against ctx what xfaIn read before validation. Nothing is stored for a document with no XFA,
