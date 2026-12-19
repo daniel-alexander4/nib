@@ -240,6 +240,13 @@ func TestEveryVectorIsKeptOutByTheDoorAndFiresWithoutIt(t *testing.T) {
 			// the door, unsanitised: the page exactly as the stranger wrote it, through the origin alone.
 			before = hits.Load()
 			pdf, err := renderDocument(context.Background(), chromium, []byte(page))
+			if err != nil && hits.Load() == before {
+				// One retry, said in the log (/pending 955): on a loaded machine the browser has exited with no
+				// output for this page and rendered it at once alone. Only where nothing reached the canary — a
+				// failed render that leaked is judged below as it stands.
+				t.Logf("the door's first render failed (%v); rendering once more", err)
+				pdf, err = renderDocument(context.Background(), chromium, []byte(page))
+			}
 			if err != nil {
 				t.Fatalf("the door could not render the hostile page: %v", err)
 			}

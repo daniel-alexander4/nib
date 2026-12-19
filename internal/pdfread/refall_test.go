@@ -196,8 +196,10 @@ func TestTheFreeReferencePassLetsPdfcpuSkipItsOwnRecursion(t *testing.T) {
 		if err != nil {
 			t.Fatalf("optimizing a 300,000-link chain under an ignored key: %v", err)
 		}
-	case <-time.After(60 * time.Second):
-		t.Fatal("optimizing a 300,000-link chain did not return")
+	// Not the assertion: without the pass the process dies of a stack overflow, it does not hang. This only
+	// names a hang, so it is generous — 16 s alone, and a 60 s bound failed on a loaded machine (/pending 955).
+	case <-time.After(10 * time.Minute):
+		t.Fatal("optimizing a 1,600,000-link chain did not return")
 	}
 }
 
