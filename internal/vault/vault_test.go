@@ -331,10 +331,10 @@ func TestMigrateFromPasswordVault(t *testing.T) {
 	}
 
 	pub, keyPath := newKey(t)
-	if _, err := Migrate(dir, "wrongpw", pub, keyPath); !errors.Is(err, ErrWrongPassword) {
+	if _, err := Migrate(dir, "wrongpw", fixedKey(pub, keyPath)); !errors.Is(err, ErrWrongPassword) {
 		t.Errorf("migrate wrong password: err = %v, want ErrWrongPassword", err)
 	}
-	if _, err := Migrate(dir, "oldpw", pub, keyPath); err != nil {
+	if _, err := Migrate(dir, "oldpw", fixedKey(pub, keyPath)); err != nil {
 		t.Fatalf("migrate: %v", err)
 	}
 	if NeedsMigration(dir) {
@@ -789,7 +789,7 @@ func TestAVaultFromANewerNibIsRefusedAtEveryDoor(t *testing.T) {
 
 	const want = "written by a newer version"
 	t.Run("Migrate", func(t *testing.T) {
-		if _, err := Migrate(dir, "hunter2", "ssh-ed25519 AAAA test", ""); err == nil ||
+		if _, err := Migrate(dir, "hunter2", fixedKey("ssh-ed25519 AAAA test", "")); err == nil ||
 			!strings.Contains(err.Error(), want) {
 			t.Fatalf("Migrate returned %v — it decrypts and then REWRITES the file through "+
 				"newSealed+Save, so a version it does not understand is lost here", err)
@@ -936,7 +936,7 @@ func TestAFailedMigrateHandsBackNoVault(t *testing.T) {
 
 	pub, keyPath := newKey(t)
 	done := withFailingWrite(t)
-	v, err := Migrate(dir, "oldpw", pub, keyPath)
+	v, err := Migrate(dir, "oldpw", fixedKey(pub, keyPath))
 	writes := done()
 
 	if writes != 1 {
@@ -973,4 +973,9 @@ func TestAFailedMigrateHandsBackNoVault(t *testing.T) {
 		t.Error("after a failed migration the vault no longer reports needing one, so the user " +
 			"is offered no way back to the password they still have")
 	}
+}
+
+// fixedKey is a Migrate key preparation that hands back a key already made.
+func fixedKey(pubLine, keyPath string) func() (string, string, error) {
+	return func() (string, string, error) { return pubLine, keyPath, nil }
 }

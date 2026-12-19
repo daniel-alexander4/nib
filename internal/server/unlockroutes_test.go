@@ -8,6 +8,7 @@ import (
 	"crypto/rand"
 	"encoding/json"
 	"encoding/pem"
+	"errors"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -140,7 +141,19 @@ func TestAPasswordVaultMigratesThroughTheRoute(t *testing.T) {
 	if !vault.NeedsMigration(configDir) {
 		t.Fatal("a wrong password re-keyed the vault")
 	}
-	code, st := postAuthJSON(t, c, ts.URL+"/api/ssh/migrate", enrollRequest{Mode: "use", KeyPath: keyPath, Password: "old secret"})
+	// /pending 1026: the refused attempt prepared no key, so the same choice can be made again.
+	if _, err := os.Stat(keyPath); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("a migration refused for a wrong password left a key at %s (%v)", keyPath, err)
+	}
+	// The right password and a key that cannot be prepared: the key's refusal, and nothing written.
+	missing := filepath.Join(t.TempDir(), "no_such_key")
+	if code, _ := postAuthJSON(t, c, ts.URL+"/api/ssh/migrate", enrollRequest{Mode: "use", KeyPath: missing, Password: "old secret"}); code != http.StatusBadRequest {
+		t.Errorf("a migration naming a key that is not there answered %d, want 400 (could not prepare key)", code)
+	}
+	if !vault.NeedsMigration(configDir) {
+		t.Fatal("a migration whose key could not be prepared re-keyed the vault")
+	}
+	code, st := postAuthJSON(t, c, ts.URL+"/api/ssh/migrate", enrollRequest{Mode: "create", KeyPath: keyPath, Password: "old secret"})
 	if code != http.StatusOK || st.State != "ready" {
 		t.Fatalf("the right password answered %d with state %q, want 200 and ready", code, st.State)
 	}

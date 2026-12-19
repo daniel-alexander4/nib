@@ -509,13 +509,15 @@ func (s *Server) handleMigrate(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	pubLine, keyPath, err := resolveKey(req.Mode, req.KeyPath)
-	if err != nil {
-		writeKeyPrepError(w, keyPath, err)
-		return
-	}
-	if _, err := vault.Migrate(s.configDir, req.Password, pubLine, keyPath); err != nil {
+	// The key is prepared inside Migrate, after the password has opened the vault (/pending 1026):
+	// prepared here, a "create" migration refused for a wrong password left its new key on disk
+	// and the retry was refused as "a key already exists".
+	key := func() (string, string, error) { return resolveKey(req.Mode, req.KeyPath) }
+	var prep *vault.KeyPrepError
+	if _, err := vault.Migrate(s.configDir, req.Password, key); err != nil {
 		switch {
+		case errors.As(err, &prep):
+			writeKeyPrepError(w, prep.Path, prep.Err)
 		case errors.Is(err, vault.ErrWrongPassword):
 			httpError(w, http.StatusUnauthorized, "wrong password")
 		default:

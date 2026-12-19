@@ -783,8 +783,10 @@ func openSSH(dir string, passphrase []byte) (*Vault, error) {
 }
 
 // Migrate converts an old password vault to an SSH-sealed one: it decrypts with
-// the old password and re-keys to the given SSH key.
-func Migrate(dir, password, pubLine, keyPath string) (*Vault, error) {
+// the old password and re-keys to the SSH key prepareKey answers. prepareKey runs only
+// after the password has opened the vault, so a wrong password prepares no key; its
+// failure is a *KeyPrepError and writes nothing.
+func Migrate(dir, password string, prepareKey func() (pubLine, keyPath string, err error)) (*Vault, error) {
 	// Read, re-keyed and written back under the cross-process lock, as OpenSSHAt is (ADR-154): two
 	// processes migrating at once each sealed a different content key, and the one whose rename
 	// came first held a key that opened nothing. The second now reads a vault already migrated.
@@ -818,6 +820,14 @@ func Migrate(dir, password, pubLine, keyPath string) (*Vault, error) {
 	if err != nil {
 		return nil, fmt.Errorf("corrupt vault contents: %w", err)
 	}
+	// The key is prepared only now that the password has opened the vault (/pending 1026). Asked
+	// first, a "create a key" migration generated the key and then failed on a wrong password,
+	// leaving a key the user never got to use at the path, so the retry was refused as
+	// "a key already exists".
+	pubLine, keyPath, err := prepareKey()
+	if err != nil {
+		return nil, &KeyPrepError{Path: keyPath, Err: err}
+	}
 	v, err := newSealed(Path(dir), pubLine, keyPath, c)
 	if err != nil {
 		return nil, err
@@ -845,6 +855,17 @@ func Migrate(dir, password, pubLine, keyPath string) (*Vault, error) {
 	}
 	return v, nil
 }
+
+// KeyPrepError is Migrate's answer when the key the vault was to be sealed to could not be
+// prepared: the password was right and nothing was written. Path is the key's location as the
+// preparation resolved it, for the refusal's words.
+type KeyPrepError struct {
+	Path string
+	Err  error
+}
+
+func (e *KeyPrepError) Error() string { return "could not prepare key: " + e.Err.Error() }
+func (e *KeyPrepError) Unwrap() error { return e.Err }
 
 // errUndecryptable is what a vault answers when a key it is sealed to was found and unwrapped its
 // slot, and the contents still did not decrypt: the file is damaged, and no key fixes that.
