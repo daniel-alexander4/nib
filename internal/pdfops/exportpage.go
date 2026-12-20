@@ -243,6 +243,7 @@ func exportPagesIn(cctx context.Context, ctx *model.Context, pdf []byte, pages [
 		if err != nil {
 			return nil, err
 		}
+		pr.releaseGlyphs()
 		reads = append(reads, pr)
 		for _, f := range ep.Figures {
 			if f.Placeholder == "" {
@@ -278,6 +279,36 @@ type pageRead struct {
 	l     pageLayout
 	sp    displaySpace
 	links PageLinkSet
+}
+
+// releaseGlyphs drops the glyphs of every run the page's layout keeps, when the page has no links (/pending 1020).
+// Every page's layout is held until the proposer has read them all (`proposeFromLayouts`), and the glyphs were most of
+// it: about 0.8 MB a page at the read's peak. Once the page is read only `linkPieces` reads a run's glyphs, through
+// `block`, and only to cut a run where a link begins or ends — so a page with a link keeps them.
+func (pr *pageRead) releaseGlyphs() {
+	if len(pr.links.Links) > 0 {
+		return
+	}
+	strip := func(ls []textLine) {
+		for i := range ls {
+			for j := range ls[i].runs {
+				ls[i].runs[j].glyphs = nil
+			}
+		}
+	}
+	for i := range pr.l.paragraphs {
+		strip(pr.l.paragraphs[i].lines)
+	}
+	for _, t := range pr.l.tables {
+		for _, row := range t.cells {
+			for _, c := range row {
+				strip(c)
+			}
+		}
+	}
+	for i := range pr.l.loose {
+		pr.l.loose[i].glyphs = nil
+	}
 }
 
 // block adds the proposed element el to ep as an ExportBlock, joined to the layout by position and box.
