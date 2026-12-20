@@ -13,6 +13,7 @@ import (
 	"sync"
 	"sync/atomic"
 
+	"nib/internal/browserrender"
 	"nib/internal/gate"
 	"nib/mdpdf"
 )
@@ -394,55 +395,86 @@ func missingToolFor(f Format) error {
 	return ErrNotADocument
 }
 
+// RefusalKind is how a caller answers an import refusal; the server maps each kind to one status (`refusalStatus`).
+type RefusalKind int
+
+const (
+	RefusedTooLarge      RefusalKind = iota + 1 // the source, or what it converts to, is past a cap
+	RefusedUnsupported                          // the bytes are not a document Nib opens this way
+	RefusedUnprocessable                        // a kind Nib opens, that this file or this machine's tool cannot read
+	RefusedBusy                                 // Nib cannot take it now: the queue is full or Nib is shutting down
+	RefusedBadRequest                           // the request itself: the file moved under the read
+)
+
+// RefusalKinds is every kind, for the server's census of its statuses.
+var RefusalKinds = []RefusalKind{RefusedTooLarge, RefusedUnsupported, RefusedUnprocessable, RefusedBusy, RefusedBadRequest}
+
+// importRefusals is the ONE list of the errors an import refuses with (ADR-009, /pending 1031): each sentinel's counter
+// label, how a caller answers it, and whether a native producer returns it as it stands rather than as a
+// ConversionError. Rows are asked in order and the first that `errors.Is` answers; a sentinel that `Is` another is
+// never listed (`ErrPageTooBig` reads as `ErrPackageTooBig`'s row, ADR-241). A missing helper, a cancel and a timeout
+// are not sentinels of the door and are answered beside the table. `TestEveryImportSentinelIsInTheRefusalTable` holds
+// every exported error of the import files to a row or a named exemption.
+var importRefusals = []struct {
+	err    error
+	cause  string
+	kind   RefusalKind
+	native bool
+}{
+	{ErrNotAPDF, "not-a-pdf", RefusedUnsupported, false},
+	{ErrFormatNotAllowed, "format-not-allowed", RefusedUnsupported, false},
+	{ErrSeveralPages, "several-pages", RefusedUnsupported, false},
+	{ErrImportTooLarge, "cap:input-bytes", RefusedTooLarge, false},
+	{ErrConvertedTooLarge, "cap:input-bytes", RefusedTooLarge, true},
+	{ErrConverterOverMemory, "cap:memory", RefusedUnprocessable, false},
+	{ErrArchiveRefused, "cap:archive", RefusedUnsupported, true},
+	{ErrPackageNamesOutside, "names-outside", RefusedUnsupported, true},
+	{ErrImagePixels, "cap:pixels", RefusedUnsupported, true},
+	{ErrTooManyPages, "cap:pages", RefusedTooLarge, true},
+	{ErrTextTooLong, "cap:text", RefusedTooLarge, true},
+	{ErrCSVTooLong, "cap:text", RefusedTooLarge, true},
+	{ErrCSVTooWide, "cap:text", RefusedTooLarge, true},
+	{ErrCSVTooManyCells, "cap:text", RefusedTooLarge, true},
+	{ErrCSVUnreadable, "unreadable", RefusedUnsupported, true},
+	{ErrNoPages, "no-pages", RefusedUnsupported, true},
+	{ErrGhostscriptTooOld, "tool-unsafe", RefusedUnprocessable, true},
+	{ErrGhostscriptNotConfined, "tool-unsafe", RefusedUnprocessable, true},
+	{ErrPackageTooBig, "cap:archive", RefusedUnprocessable, true},
+	{ErrPostScriptUnreadable, "unreadable", RefusedUnprocessable, true},
+	{ErrHEIFUnreadable, "unreadable", RefusedUnprocessable, true},
+	{ErrHTMLUnreadable, "unreadable", RefusedUnprocessable, true},
+	{ErrPackageUnreadable, "unreadable", RefusedUnprocessable, true},
+	{ErrHEIFCannotRead, "tool-cannot-read", RefusedUnprocessable, true},
+	{ErrBrowserCannotRender, "tool-cannot-read", RefusedUnprocessable, true},
+	{ErrTIFFCompression, "tiff-compression", RefusedUnsupported, true},
+	{ErrExtensionDisagrees, "extension-disagrees", RefusedUnsupported, false},
+	{ErrNotText, "not-text", RefusedUnsupported, false},
+	{ErrCorruptDocument, "unreadable", RefusedUnsupported, true},
+	{ErrNotADocument, "unsupported", RefusedUnsupported, false},
+	{ErrMsgNotSupported, "unsupported", RefusedUnprocessable, true},
+	{gate.ErrQueueFull, "queue-full", RefusedBusy, false},
+	{ErrShuttingDown, "shutting-down", RefusedBusy, false},
+	{browserrender.ErrNotServed, "unreadable", RefusedUnprocessable, false},
+	{ErrSourceChanged, "source-changed", RefusedBadRequest, false},
+}
+
+// ImportRefusal answers err from the table: its counter label and how a caller answers it. ok is false for an error
+// the table does not name (a missing helper, a cancel, a timeout, a conversion that failed).
+func ImportRefusal(err error) (cause string, kind RefusalKind, ok bool) {
+	for _, r := range importRefusals {
+		if errors.Is(err, r.err) {
+			return r.cause, r.kind, true
+		}
+	}
+	return "", 0, false
+}
+
 // refusalCause is the counter label for a refusal.
 func refusalCause(err error) string {
+	if cause, _, ok := ImportRefusal(err); ok {
+		return cause
+	}
 	switch {
-	case errors.Is(err, ErrNotAPDF):
-		return "not-a-pdf"
-	case errors.Is(err, ErrFormatNotAllowed):
-		return "format-not-allowed"
-	case errors.Is(err, ErrSeveralPages):
-		return "several-pages"
-	case errors.Is(err, ErrImportTooLarge), errors.Is(err, ErrConvertedTooLarge):
-		return "cap:input-bytes"
-	case errors.Is(err, ErrConverterOverMemory):
-		return "cap:memory"
-	case errors.Is(err, ErrArchiveRefused):
-		return "cap:archive"
-	case errors.Is(err, ErrPackageNamesOutside):
-		return "names-outside"
-	case errors.Is(err, ErrImagePixels):
-		return "cap:pixels"
-	case errors.Is(err, ErrTooManyPages):
-		return "cap:pages"
-	case errors.Is(err, ErrTextTooLong), errors.Is(err, ErrCSVTooLong), errors.Is(err, ErrCSVTooWide), errors.Is(err, ErrCSVTooManyCells):
-		return "cap:text"
-	case errors.Is(err, ErrCSVUnreadable):
-		return "unreadable"
-	case errors.Is(err, ErrNoPages):
-		return "no-pages"
-	case errors.Is(err, ErrGhostscriptTooOld), errors.Is(err, ErrGhostscriptNotConfined):
-		return "tool-unsafe"
-	case errors.Is(err, ErrPackageTooBig):
-		return "cap:archive"
-	case errors.Is(err, ErrPostScriptUnreadable), errors.Is(err, ErrHEIFUnreadable), errors.Is(err, ErrHTMLUnreadable), errors.Is(err, ErrPackageUnreadable):
-		return "unreadable"
-	case errors.Is(err, ErrHEIFCannotRead), errors.Is(err, ErrBrowserCannotRender):
-		return "tool-cannot-read"
-	case errors.Is(err, ErrTIFFCompression):
-		return "tiff-compression"
-	case errors.Is(err, ErrExtensionDisagrees):
-		return "extension-disagrees"
-	case errors.Is(err, ErrNotText):
-		return "not-text"
-	case errors.Is(err, ErrCorruptDocument):
-		return "unreadable"
-	case errors.Is(err, ErrNotADocument), errors.Is(err, ErrMsgNotSupported):
-		return "unsupported"
-	case errors.Is(err, gate.ErrQueueFull):
-		return "queue-full"
-	case errors.Is(err, ErrShuttingDown):
-		return "shutting-down"
 	case errors.Is(err, context.Canceled):
 		return "cancelled"
 	case errors.Is(err, context.DeadlineExceeded):
@@ -503,9 +535,9 @@ func ImportCountKeys() []string {
 // isNativeRefusal reports whether err is a native producer REFUSING a file by a named cap or rule, which a caller
 // maps itself, as opposed to a conversion that failed (ConversionError).
 func isNativeRefusal(err error) bool {
-	for _, t := range []error{ErrTextTooLong, ErrCSVTooLong, ErrCSVTooWide, ErrCSVTooManyCells, ErrCSVUnreadable, ErrImagePixels, ErrTooManyPages, ErrNoPages, ErrTIFFCompression, ErrArchiveRefused, ErrPackageNamesOutside, ErrCorruptDocument, ErrConvertedTooLarge, ErrGhostscriptTooOld, ErrGhostscriptNotConfined, ErrPostScriptUnreadable, ErrHEIFCannotRead, ErrHEIFUnreadable, ErrBrowserCannotRender, ErrHTMLUnreadable, ErrPackageTooBig, ErrPackageUnreadable, ErrMsgNotSupported} {
-		if errors.Is(err, t) {
-			return true
+	for _, r := range importRefusals {
+		if errors.Is(err, r.err) {
+			return r.native
 		}
 	}
 	return false

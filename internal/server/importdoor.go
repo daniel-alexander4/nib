@@ -6,13 +6,11 @@ import (
 	"io"
 	"io/fs"
 	"net/http"
-	"nib/internal/browserrender"
 	"os"
 	"path/filepath"
 	"syscall"
 	"time"
 
-	"nib/internal/gate"
 	"nib/internal/pdfops"
 )
 
@@ -70,25 +68,17 @@ func withLanguage(o pdfops.ImportOptions, lang string, chosen bool) pdfops.Impor
 func importRefusal(err error) (status int, msg string) {
 	var room roomError
 	var conv *pdfops.ConversionError
-	switch {
-	case errors.As(err, &room):
+	if errors.As(err, &room) {
 		return http.StatusConflict, room.Error()
-	case errors.Is(err, pdfops.ErrImportTooLarge), errors.Is(err, pdfops.ErrConvertedTooLarge), errors.Is(err, pdfops.ErrTooManyPages),
-		errors.Is(err, pdfops.ErrTextTooLong), errors.Is(err, pdfops.ErrCSVTooLong), errors.Is(err, pdfops.ErrCSVTooWide), errors.Is(err, pdfops.ErrCSVTooManyCells):
-		return http.StatusRequestEntityTooLarge, err.Error()
-	case errors.Is(err, pdfops.ErrConverterOverMemory), errors.Is(err, pdfops.ErrGhostscriptTooOld), errors.Is(err, pdfops.ErrGhostscriptNotConfined), errors.Is(err, pdfops.ErrPostScriptUnreadable), errors.Is(err, pdfops.ErrHEIFCannotRead), errors.Is(err, pdfops.ErrHEIFUnreadable), errors.Is(err, pdfops.ErrBrowserCannotRender), errors.Is(err, pdfops.ErrHTMLUnreadable), errors.Is(err, browserrender.ErrNotServed), errors.Is(err, pdfops.ErrPackageTooBig), errors.Is(err, pdfops.ErrPackageUnreadable), errors.Is(err, pdfops.ErrMsgNotSupported):
-		return http.StatusUnprocessableEntity, err.Error()
-	case errors.Is(err, gate.ErrQueueFull), errors.Is(err, pdfops.ErrShuttingDown):
-		return http.StatusServiceUnavailable, err.Error()
+	}
+	if _, kind, ok := pdfops.ImportRefusal(err); ok {
+		return refusalStatus[kind], err.Error()
+	}
+	switch {
 	case errors.Is(err, context.DeadlineExceeded):
 		return http.StatusGatewayTimeout, "that document took too long to convert"
 	case errors.Is(err, context.Canceled):
 		return http.StatusRequestTimeout, "the conversion was cancelled"
-	case errors.Is(err, pdfops.ErrNotADocument), errors.Is(err, pdfops.ErrCorruptDocument), errors.Is(err, pdfops.ErrNotText), errors.Is(err, pdfops.ErrNotAPDF),
-		errors.Is(err, pdfops.ErrExtensionDisagrees), errors.Is(err, pdfops.ErrArchiveRefused), errors.Is(err, pdfops.ErrPackageNamesOutside),
-		errors.Is(err, pdfops.ErrNoPages), errors.Is(err, pdfops.ErrTIFFCompression), errors.Is(err, pdfops.ErrImagePixels), errors.Is(err, pdfops.ErrCSVUnreadable),
-		errors.Is(err, pdfops.ErrFormatNotAllowed), errors.Is(err, pdfops.ErrSeveralPages):
-		return http.StatusUnsupportedMediaType, err.Error()
 	}
 	if tool, ok := pdfops.MissingToolFor(err); ok {
 		// 503 `missing-tool`, as an export answers one (/pending 1001): the request was fine, the machine lacks a helper.
@@ -98,6 +88,16 @@ func importRefusal(err error) (status int, msg string) {
 		return http.StatusUnsupportedMediaType, err.Error()
 	}
 	return http.StatusBadRequest, err.Error()
+}
+
+// refusalStatus is the status for each kind of import refusal (pdfops' table, /pending 1031). 409 is never one: a 409
+// tells the window its document is gone (ADR-004).
+var refusalStatus = map[pdfops.RefusalKind]int{
+	pdfops.RefusedTooLarge:      http.StatusRequestEntityTooLarge,
+	pdfops.RefusedUnsupported:   http.StatusUnsupportedMediaType,
+	pdfops.RefusedUnprocessable: http.StatusUnprocessableEntity,
+	pdfops.RefusedBusy:          http.StatusServiceUnavailable,
+	pdfops.RefusedBadRequest:    http.StatusBadRequest,
 }
 
 // importOrRefuse runs Import and, on a refusal, answers it. ok is false when it did.
