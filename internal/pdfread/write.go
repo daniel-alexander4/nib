@@ -3,6 +3,7 @@ package pdfread
 import (
 	"bytes"
 	"context"
+	"log"
 	"reflect"
 	"runtime"
 	"sync"
@@ -87,8 +88,9 @@ type lostFont struct {
 }
 
 // pageLoss is a lostFont as one page inherits or holds it. pdfcpu's optimize pass gives every page a `/Resources`
-// of its own, built new (`optimizeResourceDicts`, optimize.go:1592): the nil entry is copied into a dictionary no
-// read saw, so the page's entry is found again from the page, whose own dictionary the pass keeps.
+// of its own, built new (`optimizeResourceDicts` → `ConsolidatePageResources`, v0.16.2 optimize.go:1788 and
+// model/xreftable.go:2630-2647, a clone of the inherited attributes set as the page's entry): the nil entry is copied
+// into a dictionary no read saw, so the page's entry is found again from the page, whose own dictionary the pass keeps.
 type pageLoss struct {
 	page types.Dict
 	lostFont
@@ -225,7 +227,10 @@ func objectAt(ctx *model.Context, objNr int, path []any) types.Object {
 // ADR-129). Where a dictionary shows either, the bytes are parsed a second time, unvalidated, and each of its
 // entries compared with what the file wrote at the same place — a `null` the document wrote itself, and two
 // names the document bound to one font, are told apart from a loss there.
-func rememberValidatorLosses(ctx *model.Context, pdf []byte) {
+//
+// The second parse is read with the caller's passwords (/pending 993): with a default configuration a document only
+// a password opens is not re-read, and its losses were never remembered. A second parse that still fails is logged.
+func rememberValidatorLosses(ctx *model.Context, pdf []byte, conf *model.Configuration) {
 	type suspect struct {
 		objNr int
 		path  []any
@@ -248,8 +253,13 @@ func rememberValidatorLosses(ctx *model.Context, pdf []byte) {
 	if len(suspects) == 0 {
 		return
 	}
-	written, err := api.ReadContext(context.Background(), bytes.NewReader(pdf), model.NewDefaultConfiguration())
+	again := model.NewDefaultConfiguration()
+	if conf != nil {
+		again.UserPW, again.OwnerPW = conf.UserPW, conf.OwnerPW
+	}
+	written, err := api.ReadContext(context.Background(), bytes.NewReader(pdf), again)
 	if err != nil {
+		log.Printf("pdfread: %d font dictionaries the validator changed were not checked against the file, so no font it took is put back: %v", len(suspects), err)
 		return
 	}
 	var lost []lostFont

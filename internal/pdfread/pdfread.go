@@ -78,7 +78,7 @@ func validated(pdf []byte, conf *model.Configuration, aside func(*model.Context)
 	// What the validator CHANGES rather than refuses is remembered, for the write to put back (`write.go`, ADR-129).
 	err = nameValidatorRefusal(api.ValidateContext(context.Background(), ctx))
 	if err == nil {
-		rememberValidatorLosses(ctx, pdf)
+		rememberValidatorLosses(ctx, pdf, conf)
 		rememberAssociatedFiles(ctx)
 		rememberXFA(ctx, xfa)
 		rememberNameTrees(ctx, trees)

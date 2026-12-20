@@ -1308,6 +1308,13 @@ func (s *Server) handleSave(w http.ResponseWriter, r *http.Request) {
 			httpError(w, http.StatusConflict, err.Error())
 			return
 		}
+		// The one door for a signature erased whole (/pending 455), asked here too (/pending 993): these bytes are
+		// installed without `commitMutation`. pdf.js saves incrementally, so a signed document's save keeps its
+		// signature; a save that would not is refused, with no way through, before the file is touched.
+		if err := s.refuseSignatureErasure(doc, data, false); err != nil {
+			httpError(w, http.StatusConflict, err.Error())
+			return
+		}
 		// Edited bytes — pdf.js form fills and annotations reach the server ONLY here, through no
 		// operation of nib's — lose a PDF/UA identification nib cannot verify survived the edit
 		// (`/pending 492`). Before the write, so the file and the document agree. An unchanged save is
