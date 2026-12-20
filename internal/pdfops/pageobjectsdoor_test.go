@@ -164,6 +164,15 @@ func TestEveryPageObjectEditRoutesThroughTheDoorInsidePdfops(t *testing.T) {
 			t.Errorf("%s is named in pictureCutters but no longer both reads a picture's span and writes a page: drop it", site)
 		}
 	}
+	// And nothing inside pdfops calls the door itself (/pending 979): the root guard matches callers of the NAME
+	// `EditPageObjects` outside `internal/objedit`, so an exported pdfops wrapper around it would carry an edit past
+	// both halves, unrefused for a signed or ceremony document.
+	for id, obj := range info.Uses {
+		if fn, ok := obj.(*types.Func); ok && fn.Name() == "EditPageObjects" && fn.Pkg() != nil && fn.Pkg().Path() == "nib/internal/pdfops" {
+			t.Errorf("%s calls EditPageObjects inside pdfops: a wrapper there escapes the root door guard — call it from "+
+				"internal/objedit alone", fset.Position(id.Pos()))
+		}
+	}
 }
 
 // exportData maps each dependency of the package in dir to its compiled export data, as `go list -export` reports it.

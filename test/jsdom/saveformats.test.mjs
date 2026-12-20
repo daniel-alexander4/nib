@@ -958,6 +958,40 @@ test('Without pdftocairo a picture format says its formulas will be text and lin
   docFactsBy = null;
 });
 
+// /pending 1004: the FIRST read (md) had no guard, no still-working line and no cancel — a second press started a second
+// whole read. Now a second press, or Escape, aborts it and opens no dialog; after the delay it says it is still reading.
+test('Document as…\'s first read says it is still reading, and a second press or Escape stops it', async () => {
+  await open('first.pdf');
+  for (const stop of ['press', 'Escape']) {
+    let release; docGate = new Promise((r) => { release = r; });
+    const before = requests('/api/export/document').length;
+    $('exportDocBtn').click();
+    await settle();
+    const sig = docSignals.md;
+    assert.ok(sig, 'stimulus: the first read carried no AbortSignal');
+    assert.equal(requests('/api/export/document').length, before + 1, 'stimulus: the first read was not asked');
+    assert.doesNotMatch(toastText(), /Still reading/, 'it said still reading at once');
+    await new Promise((r) => setTimeout(r, 3200));
+    assert.match(toastText(), /Still reading the document/, 'no still-reading line after the delay');
+    if (stop === 'press') $('exportDocBtn').click();
+    else doc.dispatchEvent(new h.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    await settle();
+    assert.equal(sig.aborted, true, stop + ' did not abort the first read');
+    assert.equal(requests('/api/export/document').length, before + 1, stop + ' started another whole read');
+    release();
+    docGate = null;
+    await settle();
+    assert.equal($('saveAsModal').hidden, true, 'a stopped read still opened the save dialog (' + stop + ')');
+    assert.match(toastText(), /Export stopped/);
+  }
+  // And the next press reads again: the hold was let go.
+  $('exportDocBtn').click();
+  await settle();
+  assert.equal($('saveAsModal').hidden, false, 'after a stopped read, Document as… opened nothing');
+  $('saveAsCancel').click();
+  await settle();
+});
+
 test('A long export says it is still working, and closing the dialog aborts its request', async () => {
   await open('long.pdf'); // in front again: the last test's link left Settings showing
   let release; formatGate = new Promise((r) => { release = r; });

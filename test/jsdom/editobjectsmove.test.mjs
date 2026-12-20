@@ -62,6 +62,7 @@ const pageDiv = () => pageDivs[pageDivs.length - 1];
 const $ = (id) => doc.getElementById(id);
 const outlines = () => (pageDiv() ? [...pageDiv().querySelectorAll('.obj-outline')] : []);
 const notice = () => ($('objectNotice').hidden ? '' : $('objectNoticeText').textContent);
+const objectNoticeClear = () => { $('objectNoticeText').textContent = ''; };
 const key = (el, k, mods = {}) => el.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true, ...mods }));
 const ptr = (el, type, x, y, mods = {}) => el.dispatchEvent(new win.MouseEvent(type, { bubbles: true, cancelable: true, clientX: x, clientY: y, button: 0, ...mods }));
 const near = (got, want, what) => got.forEach((v, i) => assert.ok(Math.abs(v - want[i]) < 1e-9, `${what}: ${JSON.stringify(got)}, want ${JSON.stringify(want)}`));
@@ -289,6 +290,14 @@ test('an edit while another is in flight says so, and is not sent', async () => 
   key(b, 'Delete');
   await settle();
   assert.match(notice(), /^Nib is still making the last change/, `a second edit in flight says "${notice()}"`);
+  // A drag and a Shift+arrow nudge said nothing, and were dropped (/pending 979): now each says so, and neither is sent.
+  for (const [what, act] of [['a drag', () => { ptr(b, 'pointerdown', 150, 150); ptr(b, 'pointermove', 250, 150); ptr(b, 'pointerup', 250, 150); }],
+    ['a Shift+arrow nudge', () => key(b, 'ArrowRight', { shiftKey: true })]]) {
+    objectNoticeClear();
+    act();
+    await settle();
+    assert.match(notice(), /^Nib is still making the last change/, `${what} while an edit is in flight says "${notice()}"`);
+  }
   release();
   await settleMore();
   assert.equal(posts.length, sent + 1, `two edits sent ${posts.length - sent} requests`);

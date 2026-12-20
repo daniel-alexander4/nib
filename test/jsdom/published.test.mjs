@@ -35,6 +35,11 @@
 // actually shipped. A stronger check would need to follow the value from its fetch, and
 // that is a different tool; saying so is better than letting the next reader assume it.
 //
+// **What it does not scan, declared (/pending 979):** a route that answers a `pdfops` type as it stands. The packages
+// are `internal/server`, `internal/instance` and `internal/exportdoc`; `GET /api/page/objects` answers
+// `pdfops.PageObjects`, whose `placeSpan`, `qDepth`, `mcid` and `formsNotRead` no window code reads — they are
+// `nib objects --json`'s, a command line reader this scan does not look in.
+//
 // Pure source scan: no boot(), so this file is cheap and has no DOM ceiling to declare.
 import test from 'node:test';
 import assert from 'node:assert/strict';
