@@ -1110,3 +1110,5 @@ home today.
   — extends ADR-146: `/api/save?baseRev=` through `parseBaseRev`, 409 `errSaveMoved` before the file is written, a commit during the write keeps its change; the window asks (`serverRevOf`) and on Yes names the revision it was told about.
 - [ADR-243](243-a-pdf20-standard-font-naming-macroman-is-spelled-out-too.md) — **A PDF 2.0 standard font naming MacRomanEncoding is spelled out too, every code**
   — extends ADR-240: a Latin standard face whose `/Encoding` or `/BaseEncoding` is `MacRomanEncoding` gets a base-less `/Differences` of every code of `pdfread.MacRomanEncoding` (Annex D, the fifteen TrueType-only symbols `.notdef`) then its own; MacExpert stays refused by pdfcpu.
+- [ADR-244](244-a-gap-between-two-letters-of-a-script-without-spaces-is-no-word-boundary.md) — **A gap between two letters of a script written without spaces is no word boundary**
+  — extends ADR-227: `show()` writes no in-run space between two letters of Han/Hiragana/Katakana/Bopomofo/Thai/Lao/Khmer/Myanmar (`withoutSpacesBoth`); Korean and CJK beside Latin keep the boundary; `separatesWords` unchanged.

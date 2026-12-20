@@ -1628,8 +1628,10 @@ func (w *runWalker) show(tm *runMatrix, tlm runMatrix, gs runGState, pieces []tj
 			// A vertical run advances down the page and the gap is measured along it: no boundary is read there. The
 			// boundary is between the glyphs whatever the next one reads as: a glyph with no text after a word gap still
 			// begins the next word (its kern is spent on it, so asking only of a readable glyph lost the space).
+			// Nor between two letters of a script written without spaces (ADR-244, /pending 989): CJK set with inter-character
+			// justification as `TJ` adjustments reaches the word gap with no word there.
 			before := len(text) > 0 && !run.vertical && separatesWords(pendingKern*scale, run.size) &&
-				!endsInSpace(text) && !startsWithSpace(s)
+				!endsInSpace(text) && !startsWithSpace(s) && !(ok && withoutSpacesBoth(text, s))
 			if before {
 				text = append(text, ' ')
 			}
@@ -1856,3 +1858,17 @@ func splitCodes(f *runFont, b []byte) [][]byte {
 // fakes weight. The ONE answer — the page map and the export both ask it (ADR-009; /pending 941 #10: the export read
 // the font alone and set a faked-bold word in plain).
 func (r textRun) drawsBold() bool { return r.bold || r.state.tr == 2 }
+
+// withoutSpacesBoth says the last letter of text and the first of next both belong to a script written without
+// spaces between its words, so a gap between them is justification, never a word boundary (/pending 989).
+func withoutSpacesBoth(text []byte, next string) bool {
+	l, _ := utf8.DecodeLastRune(text)
+	r, _ := utf8.DecodeRuneInString(next)
+	return writtenWithoutSpaces(l) && writtenWithoutSpaces(r)
+}
+
+// writtenWithoutSpaces is a letter of Chinese, Japanese, Thai, Lao, Khmer or Myanmar (Korean is written with spaces).
+func writtenWithoutSpaces(r rune) bool {
+	return unicode.In(r, unicode.Han, unicode.Hiragana, unicode.Katakana, unicode.Bopomofo,
+		unicode.Thai, unicode.Lao, unicode.Khmer, unicode.Myanmar)
+}
