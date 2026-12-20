@@ -300,6 +300,20 @@ const maxStandInWidths = 1 << 16
 // indirect reference not (its target is a starting point of its own), nesting bounded by maxAsideNesting.
 func entriesTheValidatorRefuses(ctx *model.Context) []asideEntry {
 	var found []asideEntry
+	// Every stand-in is a slice of ONE zero-filled array, cut to the length each font needs (/pending 972): an
+	// array per font was 1 MiB at the cap, and 500 such fonts in a 73 KB file allocated 505 MiB. The validator only
+	// reads a stand-in and each is taken back after it; the three-index cut makes an append copy rather than write
+	// into its neighbour's.
+	var zeros types.Array
+	standIn := func(n int) types.Array {
+		if zeros == nil {
+			zeros = make(types.Array, maxStandInWidths)
+			for i := range zeros {
+				zeros[i] = types.Integer(0)
+			}
+		}
+		return zeros[:n:n]
+	}
 	intOf := func(o types.Object) (int, bool) { return contextInt(ctx, o) }
 	nameIs := func(o types.Object, want ...string) bool { return contextNameIs(ctx, o, want...) }
 	check := func(v types.Dict) {
@@ -309,11 +323,7 @@ func entriesTheValidatorRefuses(ctx *model.Context) []asideEntry {
 				if lc, ok := intOf(v["LastChar"]); ok && lc >= fc && lc-fc+1 <= maxStandInWidths {
 					if r, err := ctx.Dereference(v["Widths"]); err == nil {
 						if a, isArr := r.(types.Array); isArr && len(a) != lc-fc+1 {
-							stand := make(types.Array, lc-fc+1)
-							for i := range stand {
-								stand[i] = types.Integer(0)
-							}
-							found = append(found, asideEntry{dict: v, key: "Widths", val: v["Widths"], with: stand})
+							found = append(found, asideEntry{dict: v, key: "Widths", val: v["Widths"], with: standIn(lc - fc + 1)})
 						}
 					}
 				}

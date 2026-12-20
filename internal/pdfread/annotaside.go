@@ -1,6 +1,8 @@
 package pdfread
 
 import (
+	"reflect"
+
 	"github.com/pdfcpu/pdfcpu/pkg/pdfcpu/model"
 	"github.com/pdfcpu/pdfcpu/pkg/pdfcpu/types"
 )
@@ -233,26 +235,62 @@ type asideAnnot struct {
 // could not resolve (`validateAnnotationsArray`). So an entry goes back in front of the first entry that followed
 // it in the document's own array and is still there, and at the end when none is — the order the document wrote,
 // among what survived.
+//
+// Built in one pass (/pending 972): the search for each entry across every later entry and every survivor, with an
+// insert by copy, was cubic — 1,000 set-aside entries ahead of 1,000 dropped references took 3 s.
 func putBackAnnots(original, validated types.Array, aside []asideAnnot) types.Array {
-	out := append(types.Array{}, validated...)
-	for _, a := range aside {
-		at := len(out)
-	find:
-		for _, later := range original[a.at+1:] {
-			lr, ok := later.(types.IndirectRef)
-			if !ok {
-				continue
-			}
-			for i, o := range out {
-				if r, ok := o.(types.IndirectRef); ok && r == lr {
-					at = i
-					break find
-				}
+	// Where each surviving entry first stands: a reference by itself, a direct dictionary by its identity — the
+	// validator keeps the element it was given (`cleanAnnotsArr = append(cleanAnnotsArr, v)`), so a direct annotation
+	// anchors an entry set aside before it as a reference does (/pending 1006).
+	pos := make(map[annotKey]int, len(validated))
+	for i, o := range validated {
+		if k, ok := annotKeyOf(o); ok {
+			if _, seen := pos[k]; !seen {
+				pos[k] = i
 			}
 		}
-		out = append(out, nil)
-		copy(out[at+1:], out[at:])
-		out[at] = a.entry
 	}
-	return out
+	// next[i]: where the first entry of the document's own array from i on that survived stands; the end when none.
+	next := make([]int, len(original)+1)
+	next[len(original)] = len(validated)
+	for i := len(original) - 1; i >= 0; i-- {
+		next[i] = next[i+1]
+		if k, ok := annotKeyOf(original[i]); ok {
+			if p, in := pos[k]; in {
+				next[i] = p
+			}
+		}
+	}
+	before := make([][]types.Object, len(validated)+1)
+	for _, a := range aside {
+		at := len(validated)
+		if a.at+1 <= len(original) {
+			at = next[a.at+1]
+		}
+		before[at] = append(before[at], a.entry)
+	}
+	out := make(types.Array, 0, len(validated)+len(aside))
+	for i, o := range validated {
+		out = append(out, before[i]...)
+		out = append(out, o)
+	}
+	return append(out, before[len(validated)]...)
+}
+
+// annotKey names one entry of an `/Annots` array: a reference, or a direct dictionary's identity.
+type annotKey struct {
+	ref  types.IndirectRef
+	dict uintptr
+}
+
+func annotKeyOf(o types.Object) (annotKey, bool) {
+	switch v := o.(type) {
+	case types.IndirectRef:
+		return annotKey{ref: v}, true
+	case types.Dict:
+		if v != nil {
+			return annotKey{dict: reflect.ValueOf(v).Pointer()}, true
+		}
+	}
+	return annotKey{}, false
 }
