@@ -228,24 +228,19 @@ func TestTheProposerDoesNotSeeTheCarveOut(t *testing.T) {
 	}
 }
 
-// TestTheFixturePageNumberStandsAloneAndNoCellRows: the carve-out leaves the page number a paragraph of its own (it had
-// joined a cell-rows stretch, the reason P02.S01's acceptance re-checks it) and cellRowsOf finds no stretch on the page.
-// The page number is not a RUNNING footer, before the carve-out or after it: `runningLinesOf` reads only a cluster set
-// apart from the body, and a centred number under a one-column body is in the body's cluster (`columnsOf`).
-func TestTheFixturePageNumberStandsAloneAndNoCellRows(t *testing.T) {
+// TestTheFixturePageNumberStandsAlone: the carve-out leaves the page number a paragraph of its own (it had joined a
+// cell-rows stretch, the reason P02.S01's acceptance re-checks it). **Not checked here** (/pending 999): that the page
+// forms no cell-rows stretch — this fixture forms none with or without the carve-out (measured: 31 lines, 0 stretches
+// either way), so a clause asking it could not fail. The page number is not a RUNNING footer, before the carve-out or
+// after it: `runningLinesOf` reads only a cluster set apart from the body, and a centred number under a one-column body
+// is in the body's cluster (`columnsOf`).
+func TestTheFixturePageNumberStandsAlone(t *testing.T) {
 	l, _ := exportLayoutOf(t, texFixture(t, "unicode.pdf"))
 	if len(l.formulas) != 8 {
 		t.Fatalf("stimulus: %d formulas", len(l.formulas))
 	}
-	var lines []textLine
-	for _, p := range l.paragraphs {
-		lines = append(lines, p.lines...)
-	}
 	if last := l.paragraphs[len(l.paragraphs)-1]; last.text() != "1" || len(last.lines) != 1 {
 		t.Errorf("the last paragraph is %q, want the page number alone", last.text())
-	}
-	if st, _ := cellRowsOf(lines); len(st) != 0 {
-		t.Errorf("cellRowsOf found %d stretches on the fixture page", len(st))
 	}
 	if l.columns != 1 {
 		t.Errorf("%d columns, want 1", l.columns)
