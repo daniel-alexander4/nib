@@ -5,6 +5,8 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"sort"
+	"strings"
 	"sync"
 )
 
@@ -67,9 +69,9 @@ func runnable(path string) bool {
 // Windows lives in `gs\gs10.03.1\bin`, which no fixed string can name. A literal path is a
 // glob matching itself, so both kinds go through one loop.
 //
-// Selection among several matches is LEXICAL, not a version comparison. Any working install
-// is acceptable here and the common case is exactly one; ranking them would be a version
-// parser nothing needs.
+// Among several matches the HIGHEST VERSION wins (`newestFirst`), never the first by name: a lexical
+// order puts `gs10.02.1` before `gs10.04.0` and `gs9.27` before `gs9.56`, so it ran the older of
+// two installs — one that is refused too old, or one with a known flaw (/pending 1000).
 func lookTool(names []string, candidates []string) string {
 	for _, name := range names {
 		if p, err := exec.LookPath(name); err == nil {
@@ -83,6 +85,7 @@ func lookTool(names []string, candidates []string) string {
 			// literal in our own lists — so the guard is a test over the lists, not a log line.
 			continue
 		}
+		newestFirst(matches)
 		for _, m := range matches {
 			if runnable(m) {
 				return m
@@ -90,6 +93,48 @@ func lookTool(names []string, candidates []string) string {
 		}
 	}
 	return ""
+}
+
+// newestFirst orders paths so the one naming the highest version comes first: compared a run of
+// digits at a time as a NUMBER and everything else as text, so `gs10.04.0` > `gs10.02.1` > `gs9.56`.
+func newestFirst(paths []string) {
+	sort.SliceStable(paths, func(i, j int) bool { return versionLess(paths[j], paths[i]) })
+}
+
+// versionLess is a < b with every run of digits read as a number.
+func versionLess(a, b string) bool {
+	for a != "" && b != "" {
+		da, db := isDigit(a[0]), isDigit(b[0])
+		if da && db {
+			na, ra := leadingRun(a, isDigit)
+			nb, rb := leadingRun(b, isDigit)
+			na, nb = strings.TrimLeft(na, "0"), strings.TrimLeft(nb, "0")
+			if len(na) != len(nb) {
+				return len(na) < len(nb)
+			}
+			if na != nb {
+				return na < nb
+			}
+			a, b = ra, rb
+			continue
+		}
+		if a[0] != b[0] {
+			return a[0] < b[0]
+		}
+		a, b = a[1:], b[1:]
+	}
+	return len(a) < len(b)
+}
+
+func isDigit(c byte) bool { return '0' <= c && c <= '9' }
+
+// leadingRun splits s after its leading bytes for which in holds.
+func leadingRun(s string, in func(byte) bool) (string, string) {
+	i := 0
+	for i < len(s) && in(s[i]) {
+		i++
+	}
+	return s[:i], s[i:]
 }
 
 // toolCache caches a FOUND path for as long as it stays runnable and re-probes an empty answer
