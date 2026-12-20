@@ -4,14 +4,16 @@ import (
 	"errors"
 	"os"
 	"time"
+
+	"nib/internal/filelock"
 )
 
 // The vault's cross-process lock (ADR-154).
 //
 // Every write of the vault file is a read of it, a change, and a rename over it, and a second Nib
 // process on the same config directory does the same from its own copy. This lock is what makes the
-// three one step BETWEEN processes; v.mu makes them one step inside a process. Order is always v.mu
-// first, then this.
+// three one step BETWEEN processes; v.mu makes them one step inside a process. Order is always this
+// first, then v.mu (ADR-239).
 //
 // **It is the kernel's lock on an open file, never the file's presence.** `vault.nib.lock` is
 // created once and never removed (removing it would let two processes each lock a different file
@@ -84,3 +86,9 @@ func (l *fileLock) release() {
 	l.f.Close()
 	l.f = nil
 }
+
+// tryLock and unlock are `internal/filelock`'s — the one primitive (ADR-009) — under the names this package uses. One
+// file for every platform: the two build-tagged siblings that held them were the same (/pending 976).
+func tryLock(f *os.File) (got bool, err error) { return filelock.Try(f) }
+
+func unlock(f *os.File) { filelock.Unlock(f) }

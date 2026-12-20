@@ -301,7 +301,9 @@ test('every listed site captures its document before awaiting and never reads th
 //
 // Weaker than SITES on purpose: it does not ask for `const owner = view;`, because most async bodies
 // never touch a document. What it cannot see: a live read reached through a helper not in LIVE_READS,
-// and a body whose header line does not end in `{` (none today — the floor below would not notice one).
+// and a body whose header line does not end in `{` (none today — the floor below would not notice one). The body is cut
+// by counting braces, not by reading tokens: a `{` or `}` inside a string, a template or a regular expression counts,
+// so such a body is cut short (later reads unseen) or run on into the next function (/pending 976).
 const LIVE_BY_DESIGN = {
   'async function openSessionInit() {': 'opens a dialog whose Go acts on the ACTIVE document, and words it for that one — "the document that is open NOW"',
   'async function reconcileWithServer() {': 'a session question, not a document operation: it compares the server\'s tab set with whatever is on screen when it answers',

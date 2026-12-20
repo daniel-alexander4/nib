@@ -113,7 +113,7 @@ func (c *contacts) state(ap netip.AddrPort) contact {
 //
 // The table is the library's, and what it holds is the library's decision — every node not yet
 // BAD. Three readers act on it: the cache save writes nodes down for the next run to start
-// from, `SeedSample` ships them to an invitation's recipient as bootstrap addresses, and
+// from, `SeedSample` lists them for `nib rendezvous`'s diagnostic (no invitation carries seeds, ADR-152), and
 // `probeTargets` asks them what our public address is and publishes the answer. The save
 // applied this rule and the other two read the table raw, so a node that had only ever sent US
 // a query could be handed to a stranger as a seed, or be asked where we are and believed.

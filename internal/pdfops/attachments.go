@@ -433,7 +433,7 @@ const CeremonyRecordName = "nib-ceremony.json"
 //
 // # What it covers, and the exclusion list that outlived its own truth
 //
-// **Covered (rule 6):** page count; per page the content stream (joined at token boundaries), the
+// **Covered (rule 8, which is rule 6's axes with a font's subset tag left out):** page count; per page the content stream (joined at token boundaries), the
 // EFFECTIVE MediaBox/CropBox/Rotate and resources — inherited through the page tree — with EVERY kind
 // of resource the page binds followed to its streams (fonts, XObjects, graphics states and their soft
 // masks, patterns, shadings, colour spaces, /Properties, /ProcSet, and any kind not named here),
@@ -448,8 +448,8 @@ const CeremonyRecordName = "nib-ceremony.json"
 // signature rewrites /AcroForm by design); outlines, page labels, named destinations and viewer
 // preferences (navigation, not content); the structure tree (accessibility, not what is drawn).
 // The AcroForm's /XFA is the one of these that can change what some readers DRAW; it is not covered, and
-// no ceremony is convened over a document that carries one (ADR-145). Rule 5, still computed for the records written under it, follows a
-// page's resources into /Font and /XObject only.
+// no ceremony is convened over a document that carries one (ADR-145). Rule 5, retired with rule 6 (`ContentDigestRuleRetired`),
+// followed a page's resources into /Font and /XObject only.
 //
 // This comment used to carry an exclusion list reading "annotations, form field values,
 // attachments, and metadata", justified by "tamper-evidence for everything else is what the
@@ -551,14 +551,12 @@ func digestWithMemo(ctx *model.Context, sc *streamMemo, st *digestStats) (string
 }
 
 // digestRule is the digest under rule `version`, which its callers have already checked is readable
-// (ContentDigestRuleReadable: the current rule only since rule 7, D1 / P02.S08). The `version >= 6` argument to
+// (ContentDigestRuleReadable: rules 8 and 7, D1 / P02.S08, /pending 927). The `version >= 6` argument to
 // hashEffectivePage is therefore always true; its `everyKind == false` arm is rule 5's and is dead code kept for a
 // later cleanup (ADR-174 Consequences), not a rule this build computes.
 func digestRule(ctx *model.Context, sc *streamMemo, st *digestStats, version int) (string, error) {
 	h := sha256.New()
-	if sc != nil {
-		sc.stripFontTags = version >= 8
-	}
+	sc.stripFontTags = version >= 8 // every caller hands a memo (digestReadContext, digestWithMemo's tests)
 	// Every field is length-prefixed through these two helpers — see hashChunk. The first
 	// draft wrote the resource kind and name unprefixed, which is injective by luck rather
 	// than by construction (C3).

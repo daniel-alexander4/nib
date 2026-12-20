@@ -204,8 +204,8 @@ func classify(head []byte, name string) (Format, error) {
 
 // inspectPackage reads a document package's central directory only (no member is decompressed) and holds
 // it to the archive caps and to its name: a `.docx` carries `word/`, a `.xlsx` `xl/`, a `.pptx` `ppt/`, an
-// OpenDocument file a `mimetype` member naming its own type. Returns ErrArchiveRefused or
-// ErrExtensionDisagrees; a corrupt directory is ErrNotADocument-like "could not be read".
+// OpenDocument file or an EPUB a `mimetype` member naming its own type. Returns ErrArchiveRefused or
+// ErrExtensionDisagrees; a directory that does not read is ErrCorruptDocument ("could not be read as a package").
 func inspectPackage(r io.ReaderAt, size int64, f Format) error {
 	lim := packageLimits
 	if f.Key == "epub" {

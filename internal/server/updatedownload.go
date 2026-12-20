@@ -201,10 +201,7 @@ func (d *downloadState) progress(done int64) {
 		d.changedLocked()
 		return
 	}
-	pct := 0
-	if d.ev.Total > 0 {
-		pct = int(done * 100 / d.ev.Total)
-	}
+	pct := int(done * 100 / d.ev.Total) // Total > 0: the unknown-size case returned above
 	if pct == d.ev.Percent {
 		return // the throttle: no frame, no aria-live churn
 	}

@@ -50,7 +50,7 @@ const (
 // it as `if tool, ok := MissingToolFor(err); ok { … }` and keeps its existing fallback for
 // everything else.
 //
-// This is the routing ADR-009 asks for: adding a third optional tool means adding a sentinel
+// This is the routing ADR-009 asks for: adding another optional tool means adding a sentinel
 // and an arm HERE, and `TestEveryMissingToolRefusalGoesThroughOneDoor` fails any site that
 // classifies a sentinel itself instead.
 func MissingToolFor(err error) (MissingTool, bool) {

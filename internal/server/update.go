@@ -15,10 +15,12 @@ import (
 )
 
 // Update check. Nib never sends document data — the UI runs this once at startup
-// (unless NIB_NO_UPDATE_CHECK is set) and from "Check for updates…". It compares
-// the running version to the newest GitHub release and, when one is newer, links
-// the release asset matching this machine's OS/arch. It downloads nothing on its
-// own and replaces nothing.
+// (when the Updates switch is on and NIB_NO_UPDATE_CHECK is not set) and from
+// "Check for updates…". It compares the running version to the newest GitHub
+// release and, when one is newer, names the release asset matching this machine's
+// OS/arch; across the digest flag day it also sends a count of open ceremonies
+// (ADR-175). The download is `updatedownload.go`'s, only when the user asks for it
+// (ADR-102); nothing here downloads or replaces anything.
 
 // githubLatestURL is GitHub's "latest release" API for Nib. A package var so
 // tests can point it at a stub.

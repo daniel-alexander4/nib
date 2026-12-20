@@ -124,7 +124,9 @@ func TestEveryV013CitationHasARestatementsRow(t *testing.T) {
 }
 
 // TestRestatementRowsPointAtRealLines — a row whose site has moved or vanished describes nothing. The verdict is one of
-// the four D7 names.
+// the four D7 names. Every row's file and line must exist; only a version-token row's line is read for what it says
+// (it must still name v0.13) — a file-line or behaviour row whose line has drifted to other code is not caught here
+// (declared, /pending 976).
 func TestRestatementRowsPointAtRealLines(t *testing.T) {
 	root := filepath.Join("..", "..")
 	open := 0

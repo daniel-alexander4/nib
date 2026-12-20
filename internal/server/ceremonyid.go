@@ -863,7 +863,7 @@ func (c *ceremonyID) checkArrival(pdf []byte, now time.Time, telling *session) e
 	// and the signatures are what bind a party to bytes afterwards; the signature-stable digest
 	// that would change it was refused on a measured price. (`/pending 358`, closed 2026-09-04.)
 	//
-	// **MEASURED, and it is why this is `DocumentHash` and not `CheckDocument`.** On a 4.4 MB
+	// **MEASURED, and it is why this is `DocumentHashFor` and not `CheckDocument`.** On a 4.4 MB
 	// document: `CheckDocument` 13.8 s, `DocumentHash` alone 8.7 s, `CheckRecord` alone 4.8 s — and
 	// `CheckRecord` has already run at the top of this function, so `CheckDocument` re-verified the
 	// convener signature for nothing. Comparing the digest against the `rec` already in hand is the

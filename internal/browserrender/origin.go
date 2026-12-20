@@ -136,10 +136,10 @@ func (o *Origin) HostRule() string {
 // Served reports whether the document went out whole to the one request.
 func (o *Origin) Served() bool { return o.served.Load() }
 
-// Refused counts requests answered 404.
+// Refused counts requests answered 404. Only the tests read it: nothing reports it (declared, /pending 976).
 func (o *Origin) Refused() int64 { return o.refused.Load() }
 
-// Port is the listener's port (for the census and tests).
+// Port is the listener's port, for the tests.
 func (o *Origin) Port() int { return o.port }
 
 func (o *Origin) deny(w http.ResponseWriter) {

@@ -17,8 +17,8 @@
 //     producer that calls another (an email whose body goes through the browser) would deadlock at
 //     width 2. Nothing in this package knows who holds a slot, so the rule is `pdfops`' and its
 //     census holds it.
-//   - **The queue depth is its own atomic**, read for the "N files waiting" refusal and the window's
-//     progress, and it counts only the waiting.
+//   - **The queue depth is its own atomic**, and it counts only the waiting. `Queued` reads it for the
+//     tests alone: the refusal names no count and the window shows no queue (declared, /pending 976).
 package gate
 
 import (
@@ -30,7 +30,7 @@ import (
 )
 
 // ErrQueueFull is a run refused because the queue behind the slots is full. A named refusal: it is
-// idempotent (nothing was started, nothing is left behind) and the caller says how many are waiting.
+// idempotent (nothing was started, nothing is left behind).
 var ErrQueueFull = errors.New("too many conversions are waiting; try fewer files at once")
 
 // Gate admits at most width runs at once and queues at most maxQueue behind them.

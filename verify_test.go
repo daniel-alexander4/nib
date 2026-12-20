@@ -830,8 +830,6 @@ func TestNoBuildTaggedSiblingIsAStub(t *testing.T) {
 		// The vault's cross-process lock (ADR-154): the kernel's own on both, never a marker file.
 		// The primitive itself is `internal/filelock`'s since ADR-185 (the temp door shares it); the vault's
 		// siblings delegate to it.
-		"internal/vault/filelock_other.go":      "filelock.Try",
-		"internal/vault/filelock_windows.go":    "filelock.Try",
 		"internal/filelock/filelock_other.go":   "unix.Flock",
 		"internal/filelock/filelock_windows.go": "windows.LockFileEx",
 		// A converter's memory ceiling (ADR-185): Linux sums the group's resident set from /proc and lowers its
