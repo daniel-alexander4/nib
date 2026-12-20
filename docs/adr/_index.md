@@ -1114,3 +1114,5 @@ home today.
   — extends ADR-227: `show()` writes no in-run space between two letters of Han/Hiragana/Katakana/Bopomofo/Thai/Lao/Khmer/Myanmar (`withoutSpacesBoth`); Korean and CJK beside Latin keep the boundary; `separatesWords` unchanged.
 - [ADR-245](245-a-tree-is-judged-over-the-pages-an-element-crosses.md) — **A tree is judged over the pages an element crosses, and a table anchored in a paragraph is a table**
   — `treePagesOf` is the one answer: a page's own words, or a run of up to `treeWindowPages` (8) pages agreeing as a union; a carried page is not `nothing-read`; `tablesIn`/`textBetween` lift an outermost Table out of a paragraph-like element.
+- [ADR-246](246-a-picture-that-moves-takes-the-boxes-that-say-where-it-is.md) — **A picture that moves or is replaced takes the boxes that say where it is**
+  — supersedes ADR-221 §1's "a move writes no structure" in part: `carryBBoxes` maps the Figure's Layout `/BBox` (through `withOwnedAttribute`, copy-on-write) and a one-piece artifact opener's inline `/BBox` from the old user box to the new

@@ -355,6 +355,13 @@ func setTableAttribute(ctx *model.Context, e *structElem, key string, value type
 // result is a new value: the Table attribute object is copied, and every other entry is kept as it was
 // written, references included.
 func withTableAttribute(ctx *model.Context, attrs types.Object, key string, value types.Object) types.Object {
+	return withOwnedAttribute(ctx, attrs, "Table", key, value)
+}
+
+// withOwnedAttribute is attrs with key set to value in every attribute object whose `/O` is owner, copied, or one
+// added where none is (a nil value removes the key) — the one copy-on-write attribute writer: the Table attributes
+// through withTableAttribute (ADR-119), a Layout `/BBox` through carryLayoutBBox (ADR-246).
+func withOwnedAttribute(ctx *model.Context, attrs types.Object, owner, key string, value types.Object) types.Object {
 	var entries types.Array
 	if attrs != nil {
 		if o, err := ctx.Dereference(attrs); err == nil && o != nil {
@@ -371,7 +378,7 @@ func withTableAttribute(ctx *model.Context, attrs types.Object, key string, valu
 		if err != nil || d == nil {
 			continue
 		}
-		if owner := d.NameEntry("O"); owner == nil || *owner != "Table" {
+		if o := d.NameEntry("O"); o == nil || *o != owner {
 			continue
 		}
 		cp := types.Dict{}
@@ -387,7 +394,7 @@ func withTableAttribute(ctx *model.Context, attrs types.Object, key string, valu
 		found = true
 	}
 	if !found && value != nil {
-		entries = append(entries, types.Dict{"O": types.Name("Table"), key: value})
+		entries = append(entries, types.Dict{"O": types.Name(owner), key: value})
 	}
 	switch len(entries) {
 	case 0:

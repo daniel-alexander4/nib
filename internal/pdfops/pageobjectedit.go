@@ -887,6 +887,7 @@ func removeOnPage(ctx *model.Context, tree *structTree, treeErr error, pg pdfrea
 				return pageRemoval{}, false, RefuseObject(WhyUnreadableBox, nr, e.Ordinal, nil)
 			}
 			edit.Replace(im.place.start, im.place.end, cm)
+			carryBBoxes(ctx, edit, src, pr, im, tagging[e.Ordinal].owner, target)
 			moved[e.Ordinal] = target
 			plan.movedAnswers = append(plan.movedAnswers, MovedObject{Page: nr, Object: ObjectPicture, Ordinal: e.Ordinal,
 				LinksOver: linksInside(ctx, pg.Dict, im.box)})
@@ -938,6 +939,7 @@ func removeOnPage(ctx *model.Context, tree *structTree, treeErr error, pg pdfrea
 			if cm != nil {
 				edit.Replace(im.place.start, im.place.end, cm)
 			}
+			carryBBoxes(ctx, edit, src, pr, im, t.owner, box)
 			op := doOperator(name)
 			edit.Replace(o.span.start, o.span.end, op)
 			names = append(names, newName{name, l.ref})
