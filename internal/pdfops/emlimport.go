@@ -162,20 +162,29 @@ func emlToHTML(data []byte) (page []byte, resolve func(string) (string, bool), d
 		return nil, nil, 0, err
 	}
 	pics := &packagePictures{byName: map[string]string{}}
-	var htmlBody, textBody []byte
-	haveHTML, haveText := false, false
+	// The text is every text part, one rendering of each: two parts of one multipart/alternative are one text (the
+	// HTML taken where there is one), and a part outside it is a text of its own — a footer, an inline .txt — joined
+	// after the first, never dropped uncounted (/pending 1002).
+	var texts []mimePart
+	inText := map[int]int{} // an alternative's number → its index in texts
+	unreadRest := false
 	for _, p := range parts {
 		switch {
+		case p.typ == mimeUnreadRest:
+			unreadRest = true
 		case p.disp == "attachment" || !emlDecode(p.typ, p.disp):
 			dropped++
-		case p.typ == "text/html":
-			if !haveHTML {
-				htmlBody, haveHTML = p.body, true
+		case p.typ == "text/html" || p.typ == "text/plain":
+			if i, seen := inText[p.alt]; seen && p.alt != 0 {
+				if p.typ == "text/html" && texts[i].typ != "text/html" {
+					texts[i] = p
+				}
+				continue
 			}
-		case p.typ == "text/plain":
-			if !haveText {
-				textBody, haveText = p.body, true
+			if p.alt != 0 {
+				inText[p.alt] = len(texts)
 			}
+			texts = append(texts, p)
 		case strings.HasPrefix(p.typ, "image/"):
 			if p.cid == "" {
 				dropped++ // a picture nothing can name is an attachment
@@ -204,20 +213,30 @@ func emlToHTML(data []byte) (page []byte, resolve func(string) (string, bool), d
 	}
 	head.WriteString("</table>")
 
-	var styles, body []byte
-	switch {
-	case haveHTML:
-		out, _, serr := sanitizeHTMLWith(htmlBody, pics.resolver(""))
-		if serr != nil {
-			return nil, nil, 0, fmt.Errorf("%w: %v", ErrHTMLUnreadable, serr)
+	var body []byte
+	for i, p := range texts {
+		if i > 0 {
+			body = append(body, "<hr>"...)
 		}
-		// The message's own style sheets are dropped: they share the page with Nib's header table, and a
-		// rule such as `table{display:none}` would hide it or put a forged one in its place (P04 review).
-		_, body = splitOwnDocument(out)
-	case haveText:
-		body = []byte(`<pre style="white-space:pre-wrap;font-family:monospace">` + html.EscapeString(mailText2(textBody)) + `</pre>`)
-	default:
+		switch p.typ {
+		case "text/html":
+			out, _, serr := sanitizeHTMLWith(p.body, pics.resolver(""))
+			if serr != nil {
+				return nil, nil, 0, fmt.Errorf("%w: %v", ErrHTMLUnreadable, serr)
+			}
+			// The message's own style sheets are dropped: they share the page with Nib's header table, and a
+			// rule such as `table{display:none}` would hide it or put a forged one in its place (P04 review).
+			_, b := splitOwnDocument(out)
+			body = append(body, b...)
+		default:
+			body = append(body, `<pre style="white-space:pre-wrap;font-family:monospace">`+html.EscapeString(mailText2(p.body))+`</pre>`...)
+		}
+	}
+	if len(texts) == 0 {
 		body = []byte("<p>(This message has no text.)</p>")
+	}
+	if unreadRest {
+		body = append(body, "<p><i>The rest of this message could not be read.</i></p>"...)
 	}
 	var note string
 	switch {
@@ -226,7 +245,7 @@ func emlToHTML(data []byte) (page []byte, resolve func(string) (string, bool), d
 	case dropped > 1:
 		note = fmt.Sprintf("<p><i>%d attachments were not imported.</i></p>", dropped)
 	}
-	page = []byte("<!doctype html><html><head><meta charset=utf-8>" + string(styles) + "</head><body>" + head.String() + "<hr>" + string(body) + note + "</body></html>")
+	page = []byte("<!doctype html><html><head><meta charset=utf-8></head><body>" + head.String() + "<hr>" + string(body) + note + "</body></html>")
 	return page, nil, dropped, nil
 }
 

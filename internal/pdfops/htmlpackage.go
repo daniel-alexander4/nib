@@ -131,7 +131,14 @@ type mimePart struct {
 	cid      string
 	disp     string // the Content-Disposition media type, lower-cased ("attachment", "inline" or "")
 	body     []byte
+	// alt names the multipart/alternative the part is one rendering of (0: none), so two renderings of one text are
+	// told apart from two texts.
+	alt int
 }
+
+// mimeUnreadRest is the part a damaged multipart tail leaves in the list: the walk stopped there, and what followed
+// was not read (/pending 1002). Its readers say so; it carries nothing.
+const mimeUnreadRest = "x-nib/unread-rest"
 
 func decodePart(r io.Reader, cte string) ([]byte, error) {
 	switch strings.ToLower(strings.TrimSpace(cte)) {
@@ -170,6 +177,12 @@ func (s *stripSpace) Read(p []byte) (int, error) {
 // decodeIf, when not nil, is asked before a leaf part is decoded: a part it refuses is recorded with no body
 // (mail attachments are counted and never read — Y8).
 func walkMIME(h func(string) string, body io.Reader, depth int, parts *[]mimePart, total *int, decodeIf func(typ, disp string) bool) error {
+	alts := 0
+	return walkMIMEIn(h, body, depth, 0, &alts, parts, total, decodeIf)
+}
+
+// walkMIMEIn is walkMIME inside alternative alt (0: none); alts counts the alternatives met, naming each.
+func walkMIMEIn(h func(string) string, body io.Reader, depth, alt int, alts *int, parts *[]mimePart, total *int, decodeIf func(typ, disp string) bool) error {
 	typ, params, err := mime.ParseMediaType(h("Content-Type"))
 	if err != nil {
 		typ = "text/plain"
@@ -178,6 +191,11 @@ func walkMIME(h func(string) string, body io.Reader, depth int, parts *[]mimePar
 		if depth >= packageDepth || params["boundary"] == "" {
 			return ErrPackageTooBig
 		}
+		inner := alt
+		if typ == "multipart/alternative" {
+			*alts++
+			inner = *alts
+		}
 		mr := multipart.NewReader(body, params["boundary"])
 		for {
 			p, err := mr.NextRawPart()
@@ -185,12 +203,14 @@ func walkMIME(h func(string) string, body io.Reader, depth int, parts *[]mimePar
 				return nil
 			}
 			if err != nil {
-				return nil // a damaged tail ends the walk; what was read stays
+				// A damaged tail ends the walk; what was read stays, and the list says the rest was not read.
+				*parts = append(*parts, mimePart{typ: mimeUnreadRest, alt: inner})
+				return nil
 			}
 			if len(*parts) >= packageParts {
 				return ErrPackageTooBig
 			}
-			if err := walkMIME(func(k string) string { return p.Header.Get(k) }, p, depth+1, parts, total, decodeIf); err != nil {
+			if err := walkMIMEIn(func(k string) string { return p.Header.Get(k) }, p, depth+1, inner, alts, parts, total, decodeIf); err != nil {
 				return err
 			}
 		}
@@ -198,7 +218,7 @@ func walkMIME(h func(string) string, body io.Reader, depth int, parts *[]mimePar
 	disp, _, _ := mime.ParseMediaType(h("Content-Disposition"))
 	disp = strings.ToLower(disp)
 	if decodeIf != nil && !decodeIf(typ, disp) {
-		*parts = append(*parts, mimePart{typ: typ, disp: disp, cid: strings.Trim(strings.TrimSpace(h("Content-ID")), "<>")})
+		*parts = append(*parts, mimePart{typ: typ, disp: disp, cid: strings.Trim(strings.TrimSpace(h("Content-ID")), "<>"), alt: alt})
 		return nil
 	}
 	data, err := decodePart(body, h("Content-Transfer-Encoding"))
@@ -209,7 +229,7 @@ func walkMIME(h func(string) string, body io.Reader, depth int, parts *[]mimePar
 		// One damaged leaf (a base64 body with a bad character) is a part with no body, not a message nobody can
 		// print: the page and the other pictures stay (/pending 944 b).
 		*parts = append(*parts, mimePart{typ: typ, location: strings.TrimSpace(h("Content-Location")), disp: disp,
-			cid: strings.Trim(strings.TrimSpace(h("Content-ID")), "<>")})
+			cid: strings.Trim(strings.TrimSpace(h("Content-ID")), "<>"), alt: alt})
 		return nil
 	}
 	if *total += len(data); *total > packageAllBytes {
@@ -236,6 +256,7 @@ func walkMIME(h func(string) string, body io.Reader, depth int, parts *[]mimePar
 		cid:      strings.Trim(strings.TrimSpace(h("Content-ID")), "<>"),
 		disp:     disp,
 		body:     data,
+		alt:      alt,
 	})
 	return nil
 }
