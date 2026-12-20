@@ -294,12 +294,15 @@ func TestTheShippedListsRotAlarmSurvivesAnInvitationRescue(t *testing.T) {
 
 	st := n.rz.Stats()
 	// STIMULUS: the retry ran and the seeds actually produced a table. Without both, the
-	// assertion below is about a run where nothing happened.
+	// assertion below is about a run where nothing happened — and both are forced here (a
+	// loopback cache that answers nothing keeps the shipped list out of attempt one, and the
+	// fake seed answers), so a run without them is a broken test, never a machine to skip on
+	// (/pending 974).
 	if !st.InvitationSeedsTried {
-		t.Skip("the retry did not run here; nothing to attribute")
+		t.Fatal("the retry did not run although the cache is dead — the stimulus this test is about did not happen")
 	}
 	if st.Nodes == 0 {
-		t.Skip("the invitation seed produced no table; nothing to attribute")
+		t.Fatal("the invitation seed produced no table although it answers — the stimulus did not happen")
 	}
 
 	if st.Bootstrapped != 0 {

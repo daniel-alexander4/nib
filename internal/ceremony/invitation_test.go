@@ -416,8 +416,10 @@ func TestTheConvenerCheckIsNotOptIn(t *testing.T) {
 	// convener — the loudest wrong answer this function can give.
 	upper := inv
 	upper.ConvenerFingerprint = strings.ToUpper(inv.ConvenerFingerprint)
+	// A fixed property of the fixture: a fingerprint with no letter in it makes this half say nothing, so it fails
+	// rather than skips (/pending 974).
 	if upper.ConvenerFingerprint == inv.ConvenerFingerprint {
-		t.Skip("the fixture fingerprint has no letters to upper-case")
+		t.Fatal("the fixture fingerprint has no letters to upper-case, so this half tests nothing")
 	}
 	if err := upper.MatchesRecord(rec); err != nil {
 		t.Errorf("the same fingerprint in upper-case hex was reported as a different "+

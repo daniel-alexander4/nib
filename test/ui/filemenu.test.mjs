@@ -153,13 +153,14 @@ test('Close all appears beside the tabs at two documents, is reached after them,
 
   // A narrow window: the button keeps its width and the tabs keep most of the row.
   await page.setViewportSize({ width: 360, height: 700 });
-  await page.waitForTimeout(200);
+  // Measured once the window IS that wide (/pending 974), not after a fixed wait for it.
+  await page.waitForFunction(() => window.innerWidth === 360);
   const narrow = await page.evaluate(() => {
     const r = (e) => e.getBoundingClientRect();
     return { strip: Math.round(r(document.getElementById('tabstrip')).width), all: Math.round(r(document.getElementById('closeAllBtn')).width), row: Math.round(r(document.getElementById('tabrow')).width) };
   });
   await page.setViewportSize({ width: 1280, height: 900 });
-  await page.waitForTimeout(200);
+  await page.waitForFunction(() => window.innerWidth === 1280);
   assert.ok(narrow.all > 0 && narrow.strip >= narrow.row / 2,
     `at 360px wide the tabs have ${narrow.strip}px of a ${narrow.row}px row beside a ${narrow.all}px Close all`);
 

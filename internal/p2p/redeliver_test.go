@@ -105,8 +105,10 @@ func TestReDelivererMissRunsAFreshExchange(t *testing.T) {
 	in1 := signAsInitiator(t, aCert, aKey, bFP)
 	in2 := signAsInitiator(t, aCert, aKey, bFP) // a second, distinct signed document (fresh nonce/time)
 
+	// Two signings carry a fresh nonce and time each, so identical bytes are a broken fixture, not a machine to skip
+	// on (/pending 974).
 	if bytes.Equal(in1, in2) {
-		t.Skip("the two inbounds are byte-identical; cannot distinguish a miss")
+		t.Fatal("the two inbounds are byte-identical, so a miss cannot be told from a hit")
 	}
 	calls := 0
 	conf := countingConfirmer{intent: "I accept", n: &calls}

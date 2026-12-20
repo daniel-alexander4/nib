@@ -166,7 +166,11 @@ test('a signed document is refused: the dialog says why before any request, and 
   // Either outcome ends the wait, so a gate that fails is reported by the assertions below rather than as a timeout.
   await page.waitForFunction(() => /document is signed/.test(document.getElementById('toast')?.textContent ?? '')
     || !document.getElementById('reflowModal').hidden);
-  await page.waitForTimeout(500); // a request the gate failed to stop would be in flight by now
+  // A fence, not a wait (/pending 974): the page's requests are reported in the order it makes them, so once a
+  // request made after the click is seen, one the gate failed to stop would have been seen before it.
+  const fence = page.waitForRequest((r) => r.url().includes('/reflow-fence'));
+  await page.evaluate(() => { fetch('/reflow-fence').catch(() => {}); });
+  await fence;
   page.off('request', onRequest);
   const modalHidden = await page.$eval('#reflowModal', (m) => m.hidden);
   if (!modalHidden) await page.click('#reflowCancel');
