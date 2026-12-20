@@ -300,9 +300,10 @@ func (pr pageRead) block(ep *ExportPage, el proposedElement) {
 			return
 		}
 	default:
-		unstyled := 0
-		b.Paragraph = exportParagraph(pr.sp, pr.links, el.lines, el.running, &unstyled)
-		ep.UnstyledLines += unstyled
+		// Not counted: these are the lines `exportPageIn` already counted as the page's paragraphs, and a block is
+		// another view of them (/pending 994 — every unstyled line was counted twice).
+		var again int
+		b.Paragraph = exportParagraph(pr.sp, pr.links, el.lines, el.running, &again)
 	}
 	ep.Blocks = append(ep.Blocks, b)
 }

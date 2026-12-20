@@ -325,6 +325,10 @@ func sum(m map[string]int) (n int) {
 }
 
 // FactsOf projects the reader's Report onto the facts: the ONE Report → Facts conversion (a census holds it).
+//
+// Two of the Report's counts are deliberately not facts (/pending 994): `UnstyledLines` (a line's words are all
+// written, only its bold or italic is not) and `SkippedImages` (pictures the read leaves out on purpose — artifacts and
+// marks too small to be a figure). Neither is something the reader of the export is missing.
 func FactsOf(rep docmodel.Report, signed bool, unapplied int) Facts {
 	m := rep.Formulas
 	f := Facts{
