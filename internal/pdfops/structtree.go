@@ -132,6 +132,10 @@ type structTree struct {
 	// so the walk that finds it runs once per tree rather than once per annotation.
 	keyFloor      int
 	keyFloorKnown bool
+	// mcidFloor is, per page, one past the highest `/MCID` the page's own content marks, read once per tree by
+	// `nextMCID` (/pending 971). Every MCID a writer then hands out comes from there, so it is below the row's
+	// length when the next one is asked for.
+	mcidFloor map[int]int
 }
 
 // treePage is one resolved page: its dictionary and the reference an element's `/Pg` names.

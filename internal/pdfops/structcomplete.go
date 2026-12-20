@@ -520,6 +520,17 @@ func carryIsComplete(pdf []byte) bool {
 // makes a doubly-drawn form a structural problem rather than a repeated picture. Each `BDC`'s property
 // list is read through `bdcMCID`, so one NAMED in res's `/Properties` counts (/pending 644).
 func carriesMCID(xt *model.XRefTable, res types.Dict, src []byte) bool {
+	found := false
+	eachContentMCID(xt, res, src, func(int) bool {
+		found = true
+		return false
+	})
+	return found
+}
+
+// eachContentMCID calls see with every `/MCID` a content stream marks, in order, until see answers false — the one
+// walk `carriesMCID` and the MCID allocator (`nextMCID`) share. A `BDC`'s property list is read through `bdcMCID`.
+func eachContentMCID(xt *model.XRefTable, res types.Dict, src []byte, see func(mcid int) bool) {
 	toks := contentstream.Tokenize(src)
 	start := -1 // the first operand token since the last operator
 	for i, tk := range toks {
@@ -538,11 +549,12 @@ func carriesMCID(xt *model.XRefTable, res types.Dict, src []byte) bool {
 			for tag < i && toks[tag].Kind == contentstream.Whitespace {
 				tag++
 			}
-			if tag+1 < i && bdcMCID(xt, res, toks[tag+1:i], src) >= 0 {
-				return true
+			if tag+1 < i {
+				if m := bdcMCID(xt, res, toks[tag+1:i], src); m >= 0 && !see(m) {
+					return
+				}
 			}
 		}
 		start = -1
 	}
-	return false
 }

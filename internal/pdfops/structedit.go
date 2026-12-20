@@ -169,10 +169,19 @@ var structEditKinds = map[string]editKind{
 	"promote": editPromote, "rolemap": editRoleMap,
 }
 
+// maxStructureEdits bounds one batch (/pending 971): every edit but `alt` reads the tree again after it, and one read of
+// a 35,000-element tree is 0.22 s (`structeditreads_test.go`), so the route's 8 MiB body — some 200,000 edits — was
+// hours of one request. The window sends one element's edits at a time; the command line may send more.
+const maxStructureEdits = 1000
+
 // EditStructure applies edits, in order and as one batch, to pdf's existing structure tree. An element
 // the tree does not have — or a document that has no tree any more — is ErrTagsStale; an edit that is
 // malformed on its own terms is ErrTagsReview.
 func EditStructure(pdf []byte, edits []StructureEdit) ([]byte, error) {
+	if len(edits) > maxStructureEdits {
+		return nil, fmt.Errorf("%w: %d edits in one batch, past the %d Nib applies at once — send them in smaller batches",
+			ErrTagsReview, len(edits), maxStructureEdits)
+	}
 	internal := make([]structEdit, len(edits))
 	for i, e := range edits {
 		k, ok := structEditKinds[e.Kind]

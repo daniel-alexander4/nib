@@ -212,6 +212,7 @@ func artifactUncoveredDrawings(ctx *model.Context, pg pdfread.Page) error {
 	if attrs != nil {
 		res = attrs.Resources
 	}
+	// The drawn forms are left to the claim door, which counts what they draw and refuses (/pending 971).
 	drawings, _ := uncoveredDrawingSpans(ctx.XRefTable, res, src, imageXObjectNames(ctx, res))
 	if len(drawings) == 0 {
 		return nil

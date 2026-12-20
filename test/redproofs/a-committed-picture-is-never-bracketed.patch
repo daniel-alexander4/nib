@@ -1,10 +1,10 @@
 diff --git a/internal/pdfops/tagcommit.go b/internal/pdfops/tagcommit.go
 --- a/internal/pdfops/tagcommit.go
 +++ b/internal/pdfops/tagcommit.go
-@@ -175,7 +175,7 @@
- 			pages[pg].res = res
- 			pages[pg].drawings, pages[pg].figured = map[int]opSpan{}, map[int]bool{}
+@@ -178,7 +178,7 @@
  			pages[pg].brackets = drawingBrackets{src: src}
+ 			// The drawn forms are not bracketed here (a form may be drawn twice) and need not be: the claim door
+ 			// counts what they draw (`uncoveredDrawings` → `countDrawings`) and refuses the claim (/pending 971).
 -			drawings, _ := uncoveredDrawingSpans(ctx.XRefTable, res, src, pages[pg].images)
 +			drawings, _ := uncoveredDrawingSpans(ctx.XRefTable, res, src, nil)
  			for _, sp := range drawings {

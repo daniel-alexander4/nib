@@ -23,6 +23,10 @@ import (
 // ErrScanNoFeeder: a document feeder was asked for and the scanner names no source that is one.
 var ErrScanNoFeeder = errors.New("this scanner has no document feeder")
 
+// ErrScanPageUnreadable: the tool left a page file that is empty or cannot be read. The scan is refused whole, as a
+// jam is: a stack with a page missing, said nowhere, is the worse answer (/pending 971).
+var ErrScanPageUnreadable = errors.New("the scanner left a page Nib could not read, so the scan was not kept; scan again")
+
 // ErrScanNoPages: the tool ran and wrote no page.
 var ErrScanNoPages = errors.New("the scanner produced no page")
 
@@ -247,7 +251,7 @@ func scanOnce(ctx context.Context, tool string, o ScanOptions) ([][]byte, error)
 		}
 		b, rerr := os.ReadFile(f)
 		if rerr != nil || len(b) == 0 {
-			continue
+			return nil, ErrScanPageUnreadable
 		}
 		pages = append(pages, b)
 	}

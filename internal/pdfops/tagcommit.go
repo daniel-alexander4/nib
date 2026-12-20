@@ -176,6 +176,8 @@ func commitProposal(pdf []byte, elements []proposedElement, alsoPages ...int) ([
 			pages[pg].res = res
 			pages[pg].drawings, pages[pg].figured = map[int]opSpan{}, map[int]bool{}
 			pages[pg].brackets = drawingBrackets{src: src}
+			// The drawn forms are not bracketed here (a form may be drawn twice) and need not be: the claim door
+			// counts what they draw (`uncoveredDrawings` → `countDrawings`) and refuses the claim (/pending 971).
 			drawings, _ := uncoveredDrawingSpans(ctx.XRefTable, res, src, pages[pg].images)
 			for _, sp := range drawings {
 				pages[pg].drawings[sp.end] = sp

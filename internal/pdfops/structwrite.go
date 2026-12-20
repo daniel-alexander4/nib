@@ -1,9 +1,12 @@
 package pdfops
 
 import (
+	"errors"
 	"fmt"
 	"math"
 	"reflect"
+
+	"nib/internal/pdfread"
 
 	"github.com/pdfcpu/pdfcpu/pkg/pdfcpu/model"
 	"github.com/pdfcpu/pdfcpu/pkg/pdfcpu/types"
@@ -62,12 +65,14 @@ func addMarkedElementUnder(ctx *model.Context, tree *structTree, pageNr int, str
 		return 0, nil, err
 	}
 
-	// The page's key, created if the page has none; the MCID is the next free slot of that key's array.
+	// The page's key, created if the page has none; the MCID is the next one neither the row nor the content uses.
 	key, slots, err := pageRow(ctx, tree, pageDict, pageNr)
 	if err != nil {
 		return 0, nil, err
 	}
-	mcid = slots
+	if mcid, err = tree.nextMCID(ctx, pageNr, pageDict, slots); err != nil {
+		return 0, nil, err
+	}
 
 	// Build the element. `/P` is the parent the caller named, or the tree root when it named none.
 	//
@@ -111,6 +116,45 @@ func addMarkedElementUnder(ctx *model.Context, tree *structTree, pageNr int, str
 	}
 	return mcid, ref, nil
 }
+
+// nextMCID is the MCID a new marked-content sequence on page pageNr takes: past every slot of its row (slots) AND past
+// every `/MCID` the page's own content already marks (/pending 971). An MCID the content carries with no slot — a
+// row a producer or an earlier edit left short, a tree removed with its brackets left behind — was otherwise given
+// out a second time, and two sequences under one MCID are one element to every reader. The content is read once per
+// page per tree (`mcidFloor`). An MCID past `maxPageMCID` is refused rather than padded to: the row is an array
+// indexed by MCID, so a content stream naming MCID 2,000,000,000 would make one.
+func (t *structTree) nextMCID(ctx *model.Context, pageNr int, pageDict types.Dict, slots int) (int, error) {
+	floor, known := t.mcidFloor[pageNr]
+	if !known {
+		// A page with no `/Contents` marks nothing: its floor is 0, not a refusal (a carry onto a blank page).
+		src, err := pdfread.PageContent(ctx, pageDict, pageNr)
+		if err != nil && !errors.Is(err, model.ErrNoContent) {
+			return 0, err
+		}
+		var res types.Dict
+		if pg := t.walkedPage(ctx, pageNr); pg.Attrs != nil {
+			res = pg.Attrs.Resources
+		}
+		eachContentMCID(ctx.XRefTable, res, src, func(m int) bool {
+			floor = max(floor, m+1)
+			return true
+		})
+		if t.mcidFloor == nil {
+			t.mcidFloor = map[int]int{}
+		}
+		t.mcidFloor[pageNr] = floor
+	}
+	next := max(slots, floor)
+	if next > maxPageMCID {
+		return 0, fmt.Errorf("pdfops: page %d already marks content up to MCID %d, past the %d Nib numbers a page's "+
+			"content to", pageNr, next-1, maxPageMCID)
+	}
+	return next, nil
+}
+
+// maxPageMCID is the highest MCID a writer gives a page's content: the row is padded to it, so it bounds what one
+// page's `/ParentTree` array can be made to hold. `promoteMaxSlot`'s figure, for the same reason.
+const maxPageMCID = promoteMaxSlot
 
 // pageRow is page pageNr's `/ParentTree` key and how many slots its row has — the key allocated and set as the page's
 // `/StructParents` when the page has none (a row of no slots, which the first `setParentTreeSlot` creates). It is the one
@@ -683,12 +727,20 @@ func addMCIDTo(ctx *model.Context, tree *structTree, pageNr int, elem types.Indi
 	if err != nil {
 		return 0, err
 	}
-	key, ok, _ := structParentsOf(ctx.XRefTable, pageDict)
-	if !ok {
+	if _, ok, _ := structParentsOf(ctx.XRefTable, pageDict); !ok {
 		return 0, fmt.Errorf("pdfops: page %d has no /StructParents, so it owns no ParentTree "+
 			"entry to add a marked-content id to", pageNr)
 	}
-	mcid, _ := parentTreeKey(ctx, tree, key)
+	// Through the one reading of a page's row (/pending 971): a row that is a single element is refused there, where
+	// reading its length here took it as an empty row.
+	key, slots, err := pageRow(ctx, tree, pageDict, pageNr)
+	if err != nil {
+		return 0, err
+	}
+	mcid, err := tree.nextMCID(ctx, pageNr, pageDict, slots)
+	if err != nil {
+		return 0, err
+	}
 
 	e, found := ctx.XRefTable.FindTableEntryForIndRef(&elem)
 	if !found || e == nil || e.Object == nil {
