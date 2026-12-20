@@ -192,22 +192,38 @@ const maxOutlineItems = 100000
 // destinationAnchors reads every destination that scrolls to a position on the page whose object number is page: the
 // outline, the open action, every link annotation on every page, and the named destinations — which a URL's `#name` can
 // reach from outside the document, so they count whether or not anything inside it points at them.
+//
+// A walk that did not finish — the /Dests tree would not read, or an action chain or the outline ran past its bound — is
+// a destination that could be anywhere on the page (`everywhere`), so a move refuses rather than leave one behind
+// (/pending 1003, ADR-071).
 func destinationAnchors(ctx *model.Context, page int) []pageAnchor {
 	var out []pageAnchor
-	for _, arr := range destinationArrays(ctx, page) {
+	arrs, complete := destinationArraysOf(ctx, page)
+	for _, arr := range arrs {
 		if box, ok := destinationBox(ctx.XRefTable, arr, page); ok {
 			out = append(out, pageAnchor{anchorDestination, box})
 		}
+	}
+	if !complete {
+		out = append(out, pageAnchor{anchorDestination, everywhere})
 	}
 	return out
 }
 
 // destinationArrays is every destination array that names page, each ONCE: one array shared by a link, a bookmark and a
-// name is one destination, and a mover that visited it three times would move it three times.
+// name is one destination, and a mover that visited it three times would move it three times. A mover reads this; an
+// incomplete walk was refused already, by the anchors' `everywhere` (`destinationAnchors`, `pushDown`).
 func destinationArrays(ctx *model.Context, page int) []types.Array {
+	arrs, _ := destinationArraysOf(ctx, page)
+	return arrs
+}
+
+// destinationArraysOf is destinationArrays and whether the walk read everything (destinationObjects' complete).
+func destinationArraysOf(ctx *model.Context, page int) (_ []types.Array, complete bool) {
 	var out []types.Array
 	seen := map[*types.Object]bool{}
-	for _, d := range destinationObjects(ctx) {
+	dests, complete := destinationObjects(ctx)
+	for _, d := range dests {
 		arr, ok := destinationArray(ctx.XRefTable, d)
 		if !ok || len(arr) < 2 {
 			continue
@@ -221,7 +237,7 @@ func destinationArrays(ctx *model.Context, page int) []types.Array {
 		seen[&arr[0]] = true
 		out = append(out, arr)
 	}
-	return out
+	return out, complete
 }
 
 // maxActions bounds one walk of an action and its `/Next` chain: a chain is a linked structure the file writes, and a loop in
@@ -233,14 +249,19 @@ const maxActions = 10000
 // annotation's `/A` or `/AA` (a widget's button is as much a link as a link is) — and the GoTo actions in the catalog's and
 // every page's `/AA`. An action's `/Next` is followed: a GoTo chained after a JavaScript or a sound is still a GoTo (P07
 // phase-close review: only the first action of a link or bookmark was read, and a widget's GoTo stayed where the text left).
-func destinationObjects(ctx *model.Context) []types.Object {
+//
+// complete is false when the walk did not read everything: an action chain or the outline stopped at its bound with more
+// to read, or the /Dests tree answered an error.
+func destinationObjects(ctx *model.Context) (_ []types.Object, complete bool) {
 	xt := ctx.XRefTable
 	var dests []types.Object
+	complete = true
 	// fromAction reads action a and every action its `/Next` chains, each once and bounded.
 	fromAction := func(a types.Object) {
 		seen := map[int]bool{}
 		queue := []types.Object{a}
-		for n := 0; len(queue) > 0 && n < maxActions; n++ {
+		n := 0
+		for ; len(queue) > 0 && n < maxActions; n++ {
 			o := queue[0]
 			queue = queue[1:]
 			if ir, ok := o.(types.IndirectRef); ok {
@@ -268,6 +289,9 @@ func destinationObjects(ctx *model.Context) []types.Object {
 				queue = append(queue, next)
 			}
 		}
+		if len(queue) > 0 {
+			complete = false // stopped at its bound with actions left
+		}
 	}
 	// fromTriggers reads an additional-actions dictionary: every trigger's action.
 	fromTriggers := func(aa types.Object) {
@@ -288,7 +312,8 @@ func destinationObjects(ctx *model.Context) []types.Object {
 			// Every item once: an item reached twice by reference is a loop the file wrote, and the walk is bounded.
 			seen := map[int]bool{}
 			stack := []types.Object{ol["First"]}
-			for n := 0; len(stack) > 0 && n < maxOutlineItems; n++ {
+			n := 0
+			for ; len(stack) > 0 && n < maxOutlineItems; n++ {
 				o := stack[len(stack)-1]
 				stack = stack[:len(stack)-1]
 				if ir, ok := o.(types.IndirectRef); ok {
@@ -312,6 +337,9 @@ func destinationObjects(ctx *model.Context) []types.Object {
 					}
 				}
 			}
+			if len(stack) > 0 {
+				complete = false // stopped at its bound with items left
+			}
 		}
 		if old := derefDict(xt, root["Dests"]); old != nil {
 			for _, v := range old {
@@ -320,10 +348,12 @@ func destinationObjects(ctx *model.Context) []types.Object {
 		}
 	}
 	if node := xt.Names["Dests"]; node != nil {
-		_ = node.Process(context.Background(), xt, func(_ *model.XRefTable, _ string, v *types.Object) error {
+		if err := node.Process(context.Background(), xt, func(_ *model.XRefTable, _ string, v *types.Object) error {
 			dests = append(dests, *v)
 			return nil
-		})
+		}); err != nil {
+			complete = false
+		}
 	}
 	for _, p := range pdfread.Pages(ctx) {
 		if p.Err != nil || p.Dict == nil {
@@ -343,7 +373,7 @@ func destinationObjects(ctx *model.Context) []types.Object {
 			fromTriggers(d["AA"])
 		}
 	}
-	return dests
+	return dests, complete
 }
 
 // destinationArray resolves a destination to its array: the array itself, a dictionary carrying one under /D, or a name
