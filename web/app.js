@@ -1003,7 +1003,7 @@ async function startDownload(d) {
     dlShownText = '';
   };
   try {
-    const res = await apiFetch('/api/update/download', { method: 'POST' });
+    const res = await apiFetch('/api/update/download', { method: 'POST', unpinned: true });
     if (!res.ok) {
       refuse(await errText(res, 'Could not start the download.'));
       // 412 is "that file is already in the folder": the sentence names both, and the server
@@ -1120,13 +1120,13 @@ async function runUpdateCheck(auto) {
 els.dlCancel.onclick = async () => {
   els.downloadModal.hidden = true;
   try {
-    await apiFetch('/api/update/download/cancel', { method: 'POST' });
+    await apiFetch('/api/update/download/cancel', { method: 'POST', unpinned: true });
   } catch { /* the dialog is closed either way; the server stops on its own context */ }
 };
 
 els.dlReveal.onclick = async () => {
   try {
-    const res = await apiFetch('/api/update/reveal', { method: 'POST' });
+    const res = await apiFetch('/api/update/reveal', { method: 'POST', unpinned: true });
     if (!res.ok) toast(await errText(res, 'Could not open that folder.'));
   } catch { toast('Could not open that folder.'); }
 };

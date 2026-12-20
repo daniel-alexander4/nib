@@ -292,7 +292,7 @@ func (s *Server) handleAssemble(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded) && r.Context().Err() != nil:
 			return // the caller went away
-		case errors.Is(err, pdfops.ErrImagePixels), errors.Is(err, pdfops.ErrTooManyPages):
+		case errors.Is(err, pdfops.ErrImagePixels), errors.Is(err, pdfops.ErrPageImagesTooLarge), errors.Is(err, pdfops.ErrTooManyPages):
 			httpError(w, http.StatusRequestEntityTooLarge, err.Error())
 		case errors.Is(err, pdfops.ErrOnePageFormat), errors.Is(err, pdfops.ErrNoPages), errors.Is(err, pdfops.ErrPageImageUnreadable):
 			httpError(w, http.StatusBadRequest, err.Error())

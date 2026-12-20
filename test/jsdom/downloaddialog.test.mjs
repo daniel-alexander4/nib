@@ -26,6 +26,7 @@ import { boot } from './boot.mjs';
 
 let posted = [];
 let startStatus = 200;
+let docsAsked = 0;
 let settings = [];
 let settingsRefusal = '';
 let status = {
@@ -41,6 +42,7 @@ const refusal = (code, error) => new Response(JSON.stringify({ error }),
 
 const h = await boot({
   routes: {
+    '/api/docs': () => { docsAsked++; return { docs: [], activeId: '' }; },
     '/api/status': () => status,
     '/api/update/check': {
       current: '1.0.0', latest: '2.0.0', updateAvailable: true,
@@ -301,3 +303,20 @@ test('a typed folder is sent to the server, and its refusal is shown beside the 
   assert.equal(boxError().hidden, true, 'the old refusal is still showing');
   assert.equal(line(), `Updates download to ${FOLDER} — Chrome’s download folder.`);
 });
+
+// /pending 1001 (2): a 409 from an update route is the route's own refusal ("a download is already running"), not
+// "that document is gone", so it must not set off apiFetch's tab reconcile — the update calls are `unpinned`.
+test('an update route\'s 409 is said in the popup and reconciles no tabs', async () => {
+  push({ status: 'failed', problem: 'reset' });
+  await settle();
+  startStatus = 409;
+  docsAsked = 0;
+  posted = [];
+  await clickPill();
+  await settle();
+  startStatus = 200;
+  assert.equal(posted.length, 1, 'clicking the pill sent no download request');
+  assert.equal(docsAsked, 0, `a 409 from /api/update/download asked /api/docs ${docsAsked} time(s) — it reconciled the tabs`);
+  assert.equal(posted[0].headers?.['X-Nib-Doc'], undefined, 'the update request names a document');
+});
+

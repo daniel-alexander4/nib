@@ -52,8 +52,7 @@ func (s *Server) handleCombine(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 		default:
-			status, msg := importRefusal(err)
-			httpError(w, status, fh.Filename+": "+msg)
+			writeImportRefusal(w, err, fh.Filename+": ")
 			return
 		}
 		// The byte cap is asked as each document is made, not once at the install: every conversion is held until

@@ -141,7 +141,7 @@ func packOnePage(ctx context.Context, format PageImageFormat, data []byte) (Page
 	// before the page is decoded or a byte is written, so a page whose file would pass the cap is refused there.
 	if format == PageImagesBMP {
 		if cfg, err := png.DecodeConfig(bytes.NewReader(data)); err == nil && bmpSize(cfg.Width, cfg.Height) > onePageLimit {
-			return PageImageResult{}, fmt.Errorf("%w: the BMP would pass %d MiB", ErrImagePixels, maxConvertedBytes>>20)
+			return PageImageResult{}, fmt.Errorf("%w: the BMP would pass %d MiB", ErrPageImagesTooLarge, maxConvertedBytes>>20)
 		}
 	}
 	img, err := decodePage(j, data)
@@ -179,7 +179,7 @@ var onePageLimit = int64(maxConvertedBytes)
 
 // boundedWriter is the single-picture writers' sink: every write observes the context and the output cap, so an
 // encoder that writes as it goes stops on a cancelled request and on a file past maxConvertedBytes instead of filling
-// memory. The refusal is the TIFF writer's (ErrImagePixels); a cancel is the context's own error.
+// memory. The refusal is the TIFF writer's (ErrPageImagesTooLarge); a cancel is the context's own error.
 type boundedWriter struct {
 	ctx   context.Context
 	limit int64
@@ -191,14 +191,18 @@ func (w *boundedWriter) Write(p []byte) (int, error) {
 		return 0, err
 	}
 	if int64(w.buf.Len())+int64(len(p)) > w.limit {
-		return 0, fmt.Errorf("%w: the picture passed %d MiB", ErrImagePixels, maxConvertedBytes>>20)
+		return 0, fmt.Errorf("%w: the picture passed %d MiB", ErrPageImagesTooLarge, maxConvertedBytes>>20)
 	}
 	return w.buf.Write(p)
 }
 
+// ErrPageImagesTooLarge is an export's own byte cap on the pictures it writes (/pending 1001): it was ErrImagePixels,
+// an import's sentinel, whose sentence says what Nib OPENS.
+var ErrPageImagesTooLarge = errors.New("those pictures would be larger than Nib writes")
+
 func finishOne(buf *boundedWriter, err error, name, mime string) (PageImageResult, error) {
 	switch {
-	case errors.Is(err, ErrImagePixels), errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
+	case errors.Is(err, ErrPageImagesTooLarge), errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
 		return PageImageResult{}, err // the cap's own sentence, and the context's error as it is
 	case err != nil:
 		return PageImageResult{}, fmt.Errorf("pdfops: could not write the picture: %w", err)
@@ -280,7 +284,7 @@ func packPageTIFF(ctx context.Context, pngs [][]byte, widthsPt []float64) (PageI
 			counts = append(counts, uint32(raw.Len()))
 			out.Write(raw.Bytes())
 			if out.Len() > maxConvertedBytes {
-				return PageImageResult{}, fmt.Errorf("%w: the TIFF passed %d MiB", ErrImagePixels, maxConvertedBytes>>20)
+				return PageImageResult{}, fmt.Errorf("%w: the TIFF passed %d MiB", ErrPageImagesTooLarge, maxConvertedBytes>>20)
 			}
 		}
 		align(&out)

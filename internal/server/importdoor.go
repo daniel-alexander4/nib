@@ -91,7 +91,8 @@ func importRefusal(err error) (status int, msg string) {
 		return http.StatusUnsupportedMediaType, err.Error()
 	}
 	if tool, ok := pdfops.MissingToolFor(err); ok {
-		return http.StatusBadRequest, "Nib " + tool.NotFound() + ", so it cannot convert this document."
+		// 503 `missing-tool`, as an export answers one (/pending 1001): the request was fine, the machine lacks a helper.
+		return http.StatusServiceUnavailable, "Nib " + tool.NotFound() + ", so it cannot convert this document."
 	}
 	if errors.As(err, &conv) && conv.Image {
 		return http.StatusUnsupportedMediaType, err.Error()
@@ -103,11 +104,21 @@ func importRefusal(err error) (status int, msg string) {
 func (s *Server) importOrRefuse(w http.ResponseWriter, ctx context.Context, src io.ReaderAt, size int64, name string, o pdfops.ImportOptions) (*pdfops.ImportResult, bool) {
 	res, err := pdfops.Import(ctx, src, size, name, o)
 	if err != nil {
-		status, msg := importRefusal(err)
-		httpError(w, status, msg)
+		writeImportRefusal(w, err, "")
 		return nil, false
 	}
 	return res, true
+}
+
+// writeImportRefusal answers an Import error: importRefusal's status and sentence, prefixed, with `cause: missing-tool`
+// where the refusal is a missing helper — the cause an export's refusal carries for the same fact (/pending 1001).
+func writeImportRefusal(w http.ResponseWriter, err error, prefix string) {
+	status, msg := importRefusal(err)
+	if _, ok := pdfops.MissingToolFor(err); ok {
+		writeJSONStatus(w, status, map[string]string{"error": prefix + msg, "cause": "missing-tool"})
+		return
+	}
+	httpError(w, status, prefix+msg)
 }
 
 // openRefusal is the answer to an open that failed (/pending 946 I9). A path that names nothing openable — missing, a

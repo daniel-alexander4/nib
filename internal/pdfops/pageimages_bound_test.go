@@ -36,8 +36,8 @@ func TestTheSinkStopsOnACancelAndOnAFilePastTheCap(t *testing.T) {
 	if _, err := w.Write([]byte("12345")); err != nil {
 		t.Fatalf("a write inside the cap: %v", err)
 	}
-	if _, err := w.Write([]byte("678901")); !errors.Is(err, ErrImagePixels) {
-		t.Errorf("a write that takes the file to 11 bytes against a cap of 10: %v, want ErrImagePixels", err)
+	if _, err := w.Write([]byte("678901")); !errors.Is(err, ErrPageImagesTooLarge) {
+		t.Errorf("a write that takes the file to 11 bytes against a cap of 10: %v, want ErrPageImagesTooLarge", err)
 	}
 	if _, err := w.Write([]byte("6789")); err != nil || w.buf.Len() != 9 {
 		t.Errorf("a refused write must leave the file as it was and the next fitting one land: len %d, err %v", w.buf.Len(), err)
@@ -53,8 +53,8 @@ func TestAGIFPastTheOutputCapIsRefusedNotTruncated(t *testing.T) {
 	onePageLimit = 100
 	t.Cleanup(func() { onePageLimit = old })
 	res, err := EncodePageImages(context.Background(), PageImagesGIF, [][]byte{pagePNG(t, 1, 200, 200)}, nil)
-	if !errors.Is(err, ErrImagePixels) || res.Data != nil {
-		t.Errorf("a GIF past the cap: %d bytes, err %v — want the TIFF's refusal (ErrImagePixels) and no bytes", len(res.Data), err)
+	if !errors.Is(err, ErrPageImagesTooLarge) || res.Data != nil {
+		t.Errorf("a GIF past the cap: %d bytes, err %v — want the TIFF's refusal (ErrPageImagesTooLarge) and no bytes", len(res.Data), err)
 	}
 	onePageLimit = old
 	if res, err := EncodePageImages(context.Background(), PageImagesGIF, [][]byte{pagePNG(t, 1, 200, 200)}, nil); err != nil || len(res.Data) <= 100 {
@@ -83,8 +83,8 @@ func TestABMPIsRefusedFromItsHeaderBeforeThePageIsDecoded(t *testing.T) {
 	t.Cleanup(func() { onePageLimit = old })
 	// The PNG is a header with no pixels: a refusal that came from the decoder would be ErrPageImageUnreadable.
 	_, err := EncodePageImages(context.Background(), PageImagesBMP, [][]byte{headerOnlyPNG(200, 200)}, nil)
-	if !errors.Is(err, ErrImagePixels) {
-		t.Errorf("a BMP whose size is known from the header to pass the cap: %v, want ErrImagePixels before any decode", err)
+	if !errors.Is(err, ErrPageImagesTooLarge) {
+		t.Errorf("a BMP whose size is known from the header to pass the cap: %v, want ErrPageImagesTooLarge before any decode", err)
 	}
 }
 
