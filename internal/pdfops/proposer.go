@@ -119,66 +119,125 @@ func proposeStructure(ctx *model.Context) (proposal, error) {
 
 // proposeFromLayouts is the rule, over layouts already read.
 func proposeFromLayouts(layouts []pageLayout) proposal {
-	out := proposal{unsupported: map[int]string{}}
-	out.bodySize = bodySizeOf(layouts)
-	levels := headingLevels(layouts, out.bodySize)
+	d := newDocProposer()
+	for _, l := range layouts {
+		d.add(l)
+	}
+	return d.finish()
+}
 
-	lists, inList := 0, false
-	for i, l := range layouts {
-		page := i + 1
-		if l.noText {
-			out.noText = append(out.noText, page)
-			continue
+// docProposer is the rule a page at a time (/pending 1032): `add` proposes each page as it is read, and `finish` decides
+// the only roles that wait on the whole document — whether a heading-shaped piece is a heading, and its level — from the
+// body size of every page. Nothing else of one page reads another: a list's count is carried in page order, and the
+// running lines are each page's own (`runningLinesOf`). So a caller may build a page's blocks after `add` and let its
+// layout go; an element whose role is "" is one `finish` names, H<n> or P.
+type docProposer struct {
+	out    proposal
+	chars  map[float64]int // characters by rounded run size, every page: the body size
+	lists  int
+	inList bool
+	pages  int
+	open   []openRole
+}
+
+// openRole is a heading-shaped piece (no list label, not a formula, at most maxHeadingLines lines) and the size of its
+// first line.
+type openRole struct {
+	el   int
+	size float64
+}
+
+func newDocProposer() *docProposer {
+	return &docProposer{out: proposal{unsupported: map[int]string{}}, chars: map[float64]int{}}
+}
+
+// add proposes layout l as the next page; its elements are appended to d.out.elements.
+func (d *docProposer) add(l pageLayout) {
+	d.pages++
+	page := d.pages
+	countBodyChars(d.chars, l)
+	if l.noText {
+		d.out.noText = append(d.out.noText, page)
+		return
+	}
+	if l.unsupported != "" {
+		d.out.unsupported[page] = l.unsupported
+	}
+	blocks := pageBlocks(l)
+	emit := func(b pageBlock) {
+		if b.table == nil {
+			d.out.elements = append(d.out.elements, proposedElement{role: figureRole, parent: -1, page: page, list: -1,
+				box: b.figure.box, boxed: true, figure: b.figure.span})
+			return
 		}
-		if l.unsupported != "" {
-			out.unsupported[page] = l.unsupported
+		at := len(d.out.elements)
+		d.out.elements = appendTable(d.out.elements, page, *b.table)
+		d.out.elements[at].tableIdx = b.tIdx + 1
+		d.inList = false
+	}
+	for pi, par := range l.paragraphs {
+		for len(blocks) > 0 && blocks[0].before <= pi {
+			emit(blocks[0])
+			blocks = blocks[1:]
 		}
-		blocks := pageBlocks(l)
-		emit := func(b pageBlock) {
-			if b.table == nil {
-				out.elements = append(out.elements, proposedElement{role: figureRole, parent: -1, page: page, list: -1,
-					box: b.figure.box, boxed: true, figure: b.figure.span})
-				return
-			}
-			at := len(out.elements)
-			out.elements = appendTable(out.elements, page, *b.table)
-			out.elements[at].tableIdx = b.tIdx + 1
-			inList = false
-		}
-		for pi, par := range l.paragraphs {
-			for len(blocks) > 0 && blocks[0].before <= pi {
-				emit(blocks[0])
-				blocks = blocks[1:]
-			}
-			for _, piece := range splitAtListMarkers(par) {
-				first := piece.lines[0]
-				el := proposedElement{page: page, column: piece.column, text: piece.text(), lines: piece.lines, list: -1, parent: -1, running: par.running}
-				switch m := listMarker(first); {
-				case formulaPiece(piece):
-					// A display formula (the export reader's carve-out; the tag proposer's layouts hold none).
-					inList = false
-					el.role = formulaRole
-				case m != "":
-					if !inList {
-						lists++
-						inList = true
-					}
-					el.role, el.marker, el.list = "LI", m, lists-1
-				case isHeadingPiece(piece, out.bodySize):
-					inList = false
-					el.role = fmt.Sprintf("H%d", levels[roundHalf(first.size)])
-				default:
-					inList = false
-					el.role = "P"
+		for _, piece := range splitAtListMarkers(par) {
+			first := piece.lines[0]
+			el := proposedElement{page: page, column: piece.column, text: piece.text(), lines: piece.lines, list: -1, parent: -1, running: par.running}
+			switch m := listMarker(first); {
+			case formulaPiece(piece):
+				// A display formula (the export reader's carve-out; the tag proposer's layouts hold none).
+				d.inList = false
+				el.role = formulaRole
+			case m != "":
+				if !d.inList {
+					d.lists++
+					d.inList = true
 				}
-				out.elements = append(out.elements, el)
+				el.role, el.marker, el.list = "LI", m, d.lists-1
+			case len(piece.lines) <= maxHeadingLines:
+				// A heading or a paragraph, by the body size of every page (`finish`).
+				d.inList = false
+				d.open = append(d.open, openRole{el: len(d.out.elements), size: roundHalf(first.size)})
+			default:
+				d.inList = false
+				el.role = "P"
 			}
-		}
-		for _, b := range blocks {
-			emit(b)
+			d.out.elements = append(d.out.elements, el)
 		}
 	}
-	return out
+	for _, b := range blocks {
+		emit(b)
+	}
+}
+
+// finish decides the roles `add` left open and returns the proposal. A heading is a piece at least headingScale times the
+// body size (`headingSize`); its level numbers the distinct heading sizes, largest first, from 1 to 6.
+func (d *docProposer) finish() proposal {
+	d.out.bodySize = bodySize(d.chars)
+	body := d.out.bodySize
+	seen := map[float64]bool{}
+	for _, o := range d.open {
+		if headingSize(o.size, body) {
+			seen[o.size] = true
+		}
+	}
+	sizes := make([]float64, 0, len(seen))
+	for s := range seen {
+		sizes = append(sizes, s)
+	}
+	sort.Sort(sort.Reverse(sort.Float64Slice(sizes)))
+	levels := map[float64]int{}
+	for i, s := range sizes {
+		levels[s] = min(i+1, 6)
+	}
+	for _, o := range d.open {
+		if headingSize(o.size, body) {
+			d.out.elements[o.el].role = fmt.Sprintf("H%d", levels[o.size])
+		} else {
+			d.out.elements[o.el].role = "P"
+		}
+	}
+	return d.out
 }
 
 // figureRole is the role of the one proposed element that is a picture (ADR-122).
@@ -300,30 +359,31 @@ func headerScope(el proposedElement) string {
 
 func roundHalf(x float64) float64 { return math.Round(x*2) / 2 }
 
-// bodySizeOf is the size carrying the most characters across the document.
-func bodySizeOf(layouts []pageLayout) float64 {
-	chars := map[float64]int{}
-	for _, l := range layouts {
-		count := func(lines []textLine) {
-			for _, ln := range lines {
-				for _, r := range ln.runs {
-					chars[roundHalf(r.size)] += len([]rune(strings.Join(strings.Fields(r.text), "")))
-				}
-			}
-		}
-		for _, par := range l.paragraphs {
-			count(par.lines)
-		}
-		// A table's text counts as it did when it was proposed as paragraphs: a document that is mostly table
-		// has the table's size as its body, and its introduction is not a heading for being larger.
-		for _, t := range l.tables {
-			for _, row := range t.cells {
-				for _, cell := range row {
-					count(cell)
-				}
+// countBodyChars adds layout l's characters to chars, by rounded run size: what `bodySize` reads.
+func countBodyChars(chars map[float64]int, l pageLayout) {
+	count := func(lines []textLine) {
+		for _, ln := range lines {
+			for _, r := range ln.runs {
+				chars[roundHalf(r.size)] += len([]rune(strings.Join(strings.Fields(r.text), "")))
 			}
 		}
 	}
+	for _, par := range l.paragraphs {
+		count(par.lines)
+	}
+	// A table's text counts as it did when it was proposed as paragraphs: a document that is mostly table
+	// has the table's size as its body, and its introduction is not a heading for being larger.
+	for _, t := range l.tables {
+		for _, row := range t.cells {
+			for _, cell := range row {
+				count(cell)
+			}
+		}
+	}
+}
+
+// bodySize is the size carrying the most characters across the document, the smaller on a tie.
+func bodySize(chars map[float64]int) float64 {
 	best, most := 0.0, -1
 	for size, n := range chars {
 		if n > most || (n == most && size < best) {
@@ -333,36 +393,10 @@ func bodySizeOf(layouts []pageLayout) float64 {
 	return best
 }
 
-func isHeadingPiece(p textParagraph, body float64) bool {
-	return body > 0 && len(p.lines) <= maxHeadingLines && roundHalf(p.lines[0].size) >= body*headingScale
-}
-
-// headingLevels numbers the distinct heading sizes, largest first, from 1 to 6.
-//
-// It reads the PIECES `proposeFromLayouts` classifies, by that function's own tests (/pending 653). Read from
-// whole paragraphs, a long paragraph whose first piece was a heading had no level, the lookup answered 0, and
-// the role "H0" made `CommitTags` refuse the whole proposal.
-func headingLevels(layouts []pageLayout, body float64) map[float64]int {
-	seen := map[float64]bool{}
-	for _, l := range layouts {
-		for _, par := range l.paragraphs {
-			for _, piece := range splitAtListMarkers(par) {
-				if listMarker(piece.lines[0]) == "" && !formulaPiece(piece) && isHeadingPiece(piece, body) {
-					seen[roundHalf(piece.lines[0].size)] = true
-				}
-			}
-		}
-	}
-	sizes := make([]float64, 0, len(seen))
-	for s := range seen {
-		sizes = append(sizes, s)
-	}
-	sort.Sort(sort.Reverse(sort.Float64Slice(sizes)))
-	out := map[float64]int{}
-	for i, s := range sizes {
-		out[s] = min(i+1, 6)
-	}
-	return out
+// headingSize says a heading-shaped piece whose first line is size (rounded) is a heading in a document of body size
+// body: at least headingScale times it.
+func headingSize(size, body float64) bool {
+	return body > 0 && size >= body*headingScale
 }
 
 // splitAtListMarkers starts a new piece at every line, after the first, that begins with a list label.

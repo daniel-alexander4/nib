@@ -229,8 +229,14 @@ func exportPagesIn(cctx context.Context, ctx *model.Context, pdf []byte, pages [
 	}
 	budget := newFormWalkBudget(len(pages))
 	var out []ExportPage
-	var reads []pageRead
 	var withPictures []int
+	// The roles are the proposer's, over the document's pages together: a heading's level is set against the body size
+	// of them all (ADR-122's rule). Every other role is the page's own, so each page is proposed and its blocks built as
+	// it is read, and its layout goes with it (/pending 1032); `finish` then names the roles that waited on the whole
+	// document. A proposed element's lines are the layout's runs, so they are let go once the block is built.
+	d := newDocProposer()
+	type openBlock struct{ page, block, el int }
+	var open []openBlock
 	for _, p := range pages {
 		if err := cctx.Err(); err != nil {
 			return nil, err
@@ -243,8 +249,20 @@ func exportPagesIn(cctx context.Context, ctx *model.Context, pdf []byte, pages [
 		if err != nil {
 			return nil, err
 		}
-		pr.releaseGlyphs()
-		reads = append(reads, pr)
+		from := len(d.out.elements)
+		d.add(pr.l)
+		for k := from; k < len(d.out.elements); k++ {
+			el := d.out.elements[k]
+			d.out.elements[k].lines = nil
+			if el.parent != -1 {
+				continue // a table's rows and cells are the Table's
+			}
+			at := len(ep.Blocks)
+			pr.block(&ep, el)
+			if el.role == "" && len(ep.Blocks) > at {
+				open = append(open, openBlock{page: len(out), block: at, el: k})
+			}
+		}
 		for _, f := range ep.Figures {
 			if f.Placeholder == "" {
 				withPictures = append(withPictures, p)
@@ -253,18 +271,9 @@ func exportPagesIn(cctx context.Context, ctx *model.Context, pdf []byte, pages [
 		}
 		out = append(out, ep)
 	}
-	// The roles are the proposer's, over the document's pages together: a heading's level is set against the body size
-	// of them all (ADR-122's rule, `proposeFromLayouts`), and the layouts are the visible ones.
-	layouts := make([]pageLayout, len(reads))
-	for i := range reads {
-		layouts[i] = reads[i].l
-	}
-	prop := proposeFromLayouts(layouts)
-	for _, el := range prop.elements {
-		if el.page < 1 || el.page > len(reads) || el.parent != -1 {
-			continue // a table's rows and cells are the Table's
-		}
-		reads[el.page-1].block(&out[el.page-1], el)
+	prop := d.finish()
+	for _, o := range open {
+		out[o.page].Blocks[o.block].Role = prop.elements[o.el].role
 	}
 	if len(withPictures) > 0 {
 		if err := joinPictures(cctx, pdf, withPictures, out); err != nil {
@@ -279,36 +288,6 @@ type pageRead struct {
 	l     pageLayout
 	sp    displaySpace
 	links PageLinkSet
-}
-
-// releaseGlyphs drops the glyphs of every run the page's layout keeps, when the page has no links (/pending 1020).
-// Every page's layout is held until the proposer has read them all (`proposeFromLayouts`), and the glyphs were most of
-// it: about 0.8 MB a page at the read's peak. Once the page is read only `linkPieces` reads a run's glyphs, through
-// `block`, and only to cut a run where a link begins or ends — so a page with a link keeps them.
-func (pr *pageRead) releaseGlyphs() {
-	if len(pr.links.Links) > 0 {
-		return
-	}
-	strip := func(ls []textLine) {
-		for i := range ls {
-			for j := range ls[i].runs {
-				ls[i].runs[j].glyphs = nil
-			}
-		}
-	}
-	for i := range pr.l.paragraphs {
-		strip(pr.l.paragraphs[i].lines)
-	}
-	for _, t := range pr.l.tables {
-		for _, row := range t.cells {
-			for _, c := range row {
-				strip(c)
-			}
-		}
-	}
-	for i := range pr.l.loose {
-		pr.l.loose[i].glyphs = nil
-	}
 }
 
 // block adds the proposed element el to ep as an ExportBlock, joined to the layout by position and box.

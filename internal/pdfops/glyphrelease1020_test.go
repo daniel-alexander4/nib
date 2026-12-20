@@ -6,10 +6,9 @@ import (
 	"testing"
 )
 
-// TestALinkOverPartOfARunSurvivesTheGlyphRelease — /pending 1020. The read drops a retained layout's glyphs on a page
-// with no links (`releaseGlyphs`); a page with a link keeps them, because `block` cuts a run at a link from its glyphs
-// after every page is read. Through the whole export read: a link over one word of a one-run line links that word
-// alone.
+// TestALinkOverPartOfARunSurvivesTheGlyphRelease — /pending 1020, 1032. The export read lets a page's layout go once its
+// blocks are built (`exportPagesIn`); `block` cuts a run at a link from the run's glyphs, so the cut must happen before
+// the layout goes. Through the whole export read: a link over one word of a one-run line links that word alone.
 func TestALinkOverPartOfARunSurvivesTheGlyphRelease(t *testing.T) {
 	content := "BT /F1 10 Tf 72 700 Td (see docs now) Tj ET"
 	pdf := assembleFixture(map[int]string{
