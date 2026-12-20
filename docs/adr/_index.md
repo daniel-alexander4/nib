@@ -1116,3 +1116,5 @@ home today.
   — `treePagesOf` is the one answer: a page's own words, or a run of up to `treeWindowPages` (8) pages agreeing as a union; a carried page is not `nothing-read`; `tablesIn`/`textBetween` lift an outermost Table out of a paragraph-like element.
 - [ADR-246](246-a-picture-that-moves-takes-the-boxes-that-say-where-it-is.md) — **A picture that moves or is replaced takes the boxes that say where it is**
   — supersedes ADR-221 §1's "a move writes no structure" in part: `carryBBoxes` maps the Figure's Layout `/BBox` (through `withOwnedAttribute`, copy-on-write) and a one-piece artifact opener's inline `/BBox` from the old user box to the new
+- [ADR-247](247-a-tex-faces-delta-in-a-formula-is-the-greek-letter.md) — **A TeX face's Delta, Omega and mu in a formula are the Greek letters**
+  — extends ADR-228/236: `texGreek` maps pdfTeX's U+2206/U+2126 (and U+00B5 in the maths italic) to Δ/Ω/μ in Computer and Latin Modern faces, for the carve-out's atoms and seed only; prose keeps the document's text

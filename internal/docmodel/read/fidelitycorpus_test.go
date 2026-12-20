@@ -40,9 +40,9 @@ func TestExportFidelityCorpus(t *testing.T) {
 		t.Fatal(err)
 	}
 	var tot struct {
-		docs, unreadable, tagged, treeUnread, pages, treePages, orderDiffers                                     int
-		refChars, lostChars, extraChars, explainedPages, unexplainedPages, extraOnlyPages, perfectPages, flagged int
-		slowest                                                                                                  time.Duration
+		docs, unreadable, tagged, treeUnread, pages, treePages, orderDiffers                                                int
+		refChars, lostChars, extraChars, explainedPages, unexplainedPages, extraOnlyPages, perfectPages, flagged, givenBack int
+		slowest                                                                                                             time.Duration
 	}
 	sources := map[string]int{}
 	unexplainedCauses := map[string]int{}
@@ -118,6 +118,15 @@ func TestExportFidelityCorpus(t *testing.T) {
 			for w, n := range byPage[pt.Page] {
 				for _, c := range w {
 					got[string(c)] += n
+				}
+			}
+			// A TeX face's sign the carve-out reads as the Greek letter (ADR-247, `texGreek`) is the character the author
+			// typed, not a loss: a reference ∆ answered by an exported Δ is paired off and counted as given back.
+			for _, pair := range [][2]string{{"\u2206", "\u0394"}, {"\u2126", "\u03a9"}, {"\u00b5", "\u03bc"}} {
+				if n := min(want[pair[0]]-got[pair[0]], got[pair[1]]-want[pair[1]]); n > 0 {
+					want[pair[0]] -= n
+					want[pair[1]] += n
+					tot.givenBack += n
 				}
 			}
 			lost, extra, total := 0, 0, 0
@@ -206,6 +215,7 @@ func TestExportFidelityCorpus(t *testing.T) {
 	}
 	fmt.Printf("EXPORTFIDELITY docs=%d unreadable=%d tagged=%d treeUnread=%d sources=%v flaggedPages=%d\n", tot.docs, tot.unreadable, tot.tagged, tot.treeUnread, sources, tot.flagged)
 	fmt.Printf("EXPORTFIDELITY pages=%d perfect=%d extraOnly=%d lossExplained=%d UNEXPLAINEDLOSS=%d refChars=%d lostChars=%d extraChars=%d\n", tot.pages, tot.perfectPages, tot.extraOnlyPages, tot.explainedPages, tot.unexplainedPages, tot.refChars, tot.lostChars, tot.extraChars)
+	fmt.Printf("EXPORTFIDELITY givenBack=%d (a TeX face's sign written as the Greek letter it is, ADR-247)\n", tot.givenBack)
 	if tot.refChars > 0 {
 		fmt.Printf("EXPORTFIDELITY unexplainedLossPagesBySaidCause=%v\n", unexplainedCauses)
 		fmt.Printf("EXPORTFIDELITY lostByClass=%v\n", lostKinds)

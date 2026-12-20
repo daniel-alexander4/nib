@@ -121,12 +121,40 @@ func mathFaceOf(baseFont string) mathFace {
 // `\Lambda`, `\Psi` and the other upright capitals from the roman face's OT1 slots (/pending 1012: 2603.18367's and
 // 2611.35739's lone `$\Theta$`, `$\Lambda$`, `$\Psi$` were never seeded). Any other face's Greek is a Greek word's.
 func mathGreekInProse(baseFont, text string) bool {
+	text = texGreek(baseFont, text)
 	c, n := utf8.DecodeRuneInString(text)
 	if n == 0 || n != len(text) || !(c >= 'Α' && c <= 'Ω' || c >= 'α' && c <= 'ω') {
 		return false
 	}
 	key := fontKey(baseFont)
 	return strings.HasPrefix(key, "cmr") || strings.HasPrefix(key, "cmbx") || strings.HasPrefix(key, "lmroman")
+}
+
+// texGreek gives a TeX face's Greek letters back where the document's /ToUnicode named a sign (/pending 1023). pdfTeX's
+// `glyphtounicode.tex` is Adobe's glyph list, which reads the glyph `Delta` as U+2206 INCREMENT, `Omega` as U+2126 OHM
+// SIGN and `mu` as U+00B5 MICRO SIGN, and writes that into the map of every Computer Modern and Latin Modern font: in
+// these faces the glyph is TeX's `\Delta`, `\Omega`, `\mu` (`\triangle` is another glyph, `triangle`). Only the
+// carve-out reads it — its atoms and its seed — so a formula's text, picture alt and tree say the letter while prose
+// keeps the document's own text for search and copy. µ is the maths italic's alone: a text face's µ may be a unit's.
+func texGreek(baseFont, text string) string {
+	key := fontKey(baseFont)
+	tex := strings.HasPrefix(key, "cm") || strings.HasPrefix(key, "lmroman") || strings.HasPrefix(key, "lmmathitalic") ||
+		strings.HasPrefix(key, "lmsans")
+	if !tex || !strings.ContainsAny(text, "\u2206\u2126\u00b5") {
+		return text
+	}
+	italic := strings.HasPrefix(key, "cmmi") || strings.HasPrefix(key, "lmmathitalic")
+	return strings.Map(func(c rune) rune {
+		switch {
+		case c == '\u2206':
+			return '\u0394'
+		case c == '\u2126':
+			return '\u03a9'
+		case c == '\u00b5' && italic:
+			return '\u03bc'
+		}
+		return c
+	}, text)
 }
 
 // mathTextItalicRows pair a maths family whose letters TeX takes from the prose's own italic face with that face:
@@ -650,8 +678,9 @@ func (p *mathPage) atomize(faceOf func(textRun) mathFace) {
 				gap = true
 				continue
 			}
-			lo, hi := atomBand(r.y, r.size, face, g.text)
-			a := mathAtom{run: ri, g: gi, x0: x0, x1: pos, y: r.y, size: r.size, lo: lo, hi: hi, text: g.text,
+			text := texGreek(r.baseFont, g.text)
+			lo, hi := atomBand(r.y, r.size, face, text)
+			a := mathAtom{run: ri, g: gi, x0: x0, x1: pos, y: r.y, size: r.size, lo: lo, hi: hi, text: text,
 				decoded: g.decoded && g.text != "", face: face, region: -1}
 			if a.x1 < a.x0 {
 				a.x0, a.x1 = a.x1, a.x0
@@ -691,6 +720,7 @@ func (p *mathPage) atomize(faceOf func(textRun) mathFace) {
 // rebuild its text — and returns the atom.
 func (p *mathPage) wholeAtom(ri int, face mathFace, text string, decoded bool, class tokenClass) *mathAtom {
 	r := p.runs[ri]
+	text = texGreek(r.baseFont, text)
 	x0, x1 := r.x, r.x+r.width
 	if x1 < x0 {
 		x0, x1 = x1, x0
