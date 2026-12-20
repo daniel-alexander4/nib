@@ -1680,18 +1680,19 @@ interrupted_hop() {
   # **A large fixture, because the window IS the transfer.** Built by the product from Markdown
   # like every other fixture here, so it stays readable in review rather than being a blob.
   #
-  # 20,000 clauses ≈ 4.9 MB, measured — and the count is a measurement rather than a guess: 1,200
-  # clauses came out at 294 KB, because prose in a PDF compresses well, and at that size the
-  # frame write was too fast for the kill to land inside it. The floor below is what turns a
-  # fixture that quietly shrank back into a red rather than a clause that drives nothing.
+  # 12,000 clauses of five sentences: 11.1 MB of Markdown, 3.8 MB of PDF in 2m22s, measured. The source must
+  # stay under the import door's text cap (`importTextBytes`, 20 MiB, ADR-188): 20,000 clauses of six came to
+  # 22.1 MB and `nib office` refused it. 1,200 clauses came out at 294 KB, because prose in a PDF compresses
+  # well, and at that size the frame write was too fast for the kill to land inside it. The floor below is what
+  # turns a fixture that quietly shrank back into a red rather than a clause that drives nothing.
   python3 -c "
 out = open('$WORK/big.md', 'w')
 out.write('# Master services agreement\n\n')
-for i in range(20000):
+for i in range(12000):
     out.write('## Clause %d\n\n' % i)
     out.write(('The parties agree to the terms set out in this clause, which is numbered %d and '
                'exists so that this document is large enough for its transfer to take a '
-               'measurable amount of time. ' % i) * 6)
+               'measurable amount of time. ' % i) * 5)
     out.write('\n\n')
 out.close()
 "
