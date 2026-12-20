@@ -191,7 +191,9 @@ func (w *runWalker) keepPath(d *drawnPath, src []byte, p markBox, gs runGState, 
 		d.mcid = w.currentMCID()
 		d.artifact, d.marked = d.artifact || w.inArtifact(), d.marked || d.mcid >= 0
 		d.art = w.countPiece(false)
-		w.paths = append(w.paths, *d)
+		if w.pathCount++; w.pathCount <= maxPagePaths {
+			w.paths = append(w.paths, *d)
+		}
 	}
 	*d = drawnPath{span: opSpan{-1, -1}}
 }

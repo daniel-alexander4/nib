@@ -104,12 +104,9 @@ func liftImage(host *model.Context, with []byte) (liftedImage, error) {
 	}
 	pg := pages[0]
 	res := pg.Dict["Resources"]
-	rotate := 0
-	if pg.Attrs != nil {
-		if res == nil {
-			res = pg.Attrs.Resources
-		}
-		rotate = ((pg.Attrs.Rotate % 360) + 360) % 360
+	rotate := pageRotation(pg) // the one reading of a page's turn (ADR-009, /pending 981)
+	if pg.Attrs != nil && res == nil {
+		res = pg.Attrs.Resources
 	}
 	rd, err := src.DereferenceDict(res)
 	if err != nil || rd == nil {
@@ -209,7 +206,7 @@ func holdsReference(o types.Object, depth int) bool {
 // replaceBlocked is the replace-only cause against picture o, or "": a stencil, or an image the structure refers to.
 func replaceBlocked(ctx *model.Context, o PageObject, src []byte) string {
 	if o.objNr == 0 {
-		if o.span.start >= 0 && o.span.end <= len(src) && inlineMask.Match(src[o.span.start:o.span.end]) {
+		if o.span.start >= 0 && o.span.end <= len(src) && inlineMask.Match(inlineDictionary(src[o.span.start:o.span.end])) {
 			return WhyImageMask
 		}
 		return ""
@@ -218,7 +215,8 @@ func replaceBlocked(ctx *model.Context, o PageObject, src []byte) string {
 	if err != nil || sd == nil {
 		return WhyUnreadableBox
 	}
-	if b, ok := sd.Dict["ImageMask"].(types.Boolean); ok && bool(b) {
+	// Through a reference too (/pending 981): `/ImageMask 7 0 R` naming true is a stencil as much as a direct true.
+	if m, err := ctx.Dereference(sd.Dict["ImageMask"]); err == nil && m != nil && m == types.Boolean(true) {
 		return WhyImageMask
 	}
 	if _, ok := sd.Dict["StructParent"]; ok {
@@ -227,8 +225,21 @@ func replaceBlocked(ctx *model.Context, o PageObject, src []byte) string {
 	return ""
 }
 
-// inlineMask finds an inline image's stencil flag in its dictionary (`/IM true` or `/ImageMask true`).
+// inlineMask finds an inline image's stencil flag in its dictionary (`/IM true` or `/ImageMask true`); it is matched
+// against `inlineDictionary` alone, never the image's data.
 var inlineMask = regexp.MustCompile(`/(IM|ImageMask)\s+true\b`)
+
+// inlineImageData finds the `ID` operator that ends an inline image's dictionary.
+var inlineImageData = regexp.MustCompile(`\sID\s`)
+
+// inlineDictionary is the part of `BI … ID … EI` before its data (/pending 981): data bytes that happen to spell
+// `/IM true` are not the image's flag.
+func inlineDictionary(op []byte) []byte {
+	if at := inlineImageData.FindIndex(op); at != nil {
+		return op[:at[0]]
+	}
+	return op
+}
 
 // replacementPlacement is where the new picture goes, and the quarter turn it is drawn with. Where the picture can be
 // moved it is fitted inside the old box keeping its proportion, turned so it reads upright AS DISPLAYED: the EXIF turn

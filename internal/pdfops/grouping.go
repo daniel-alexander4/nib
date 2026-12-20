@@ -170,7 +170,8 @@ func readPageExportLayout(ctx *model.Context, pg pdfread.Page, opts ExportOption
 	// Not on a page the carve-out capped: the regions past the cap are text again and their rules unconsumed, so the
 	// stage would read a capped formula's drawn parts as a second formula (P05 phase-close review). Counted as unchecked.
 	var vector []textRun
-	spent := mc.counts.OverCap > 0
+	// Nor on a page that paints more paths than one page's walk keeps (`maxPagePaths`): pr.paths is empty there.
+	spent := mc.counts.OverCap > 0 || pr.pathsOver
 	if !spent {
 		vector, spent = vectorMathsRuns(pr.paths, mc.consumedPaths, mc.formulas, runs, visibleBoxOf(pg))
 	}

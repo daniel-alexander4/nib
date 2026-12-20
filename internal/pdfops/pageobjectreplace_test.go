@@ -233,6 +233,8 @@ func TestAReplaceIsRefusedByCause(t *testing.T) {
 	}{
 		{"a stencil", removeFixture(twoPicturesAndText, map[int]string{6: "<< /Type /XObject /Subtype /Image /Width 2 /Height 2 /ImageMask true /BitsPerComponent 1 /Length 1 >>\nstream\n\x00\nendstream"}), with, WhyImageMask},
 		{"an inline stencil", removeFixture("q 100 0 0 80 10 10 cm BI /W 2 /H 2 /IM true ID \x00 EI Q", nil), with, WhyImageMask},
+		// /pending 981: the flag through a reference is a stencil too.
+		{"a stencil by reference", removeFixture(twoPicturesAndText, map[int]string{6: "<< /Type /XObject /Subtype /Image /Width 2 /Height 2 /ImageMask 40 0 R /BitsPerComponent 1 /Length 1 >>\nstream\n\x00\nendstream", 40: "true"}), with, WhyImageMask},
 		{"an image the tags refer to", removeFixture(twoPicturesAndText, map[int]string{6: "<< /Type /XObject /Subtype /Image /Width 2 /Height 2 /ColorSpace /DeviceGray /BitsPerComponent 8 /StructParent 4 /Length 4 >>\nstream\nabcd\nendstream"}), with, WhyObjectReferenced},
 		{"two pictures for one", removeFixture(twoPicturesAndText, nil), removeFixture(twoPicturesAndText, nil), CauseNotOneImage},
 		{"a form-drawn picture", removeFixture("q /Fm0 Do Q", nil), with, WhyFormDrawn},
@@ -243,6 +245,10 @@ func TestAReplaceIsRefusedByCause(t *testing.T) {
 			continue
 		}
 		wantRefusal(t, err, c.cause)
+	}
+	// /pending 981: an inline image whose DATA spells the flag is not a stencil, and is replaced.
+	if _, _, err := replaceObject(t, removeFixture("q 100 0 0 80 10 10 cm BI /W 8 /H 1 /CS /G /BPC 8 ID /IM true EI Q", nil), 0, with, ObjectEdit{}); err != nil {
+		t.Errorf("an inline image whose data reads /IM true: %v, want it replaced", err)
 	}
 	pdf := removeFixture(twoPicturesAndText, nil)
 	d := readObjects(t, pdf, 1).Objects[0].Digest

@@ -131,6 +131,12 @@ func (s *Server) handlePageObjectsReplace(w http.ResponseWriter, r *http.Request
 	if !ok {
 		return
 	}
+	// Asked BEFORE the body is read (/pending 981, ADR-223 §2): a signed or ceremony document's upload is not
+	// received at all. Asked again below on the bytes the edit is made from, which may have moved since.
+	if err := objedit.Check(s.docBytes(doc)); err != nil {
+		writeObjectRefusal(w, err)
+		return
+	}
 	cleanup, ok := parseMultipart(w, r, maxObjectReplaceBytes)
 	if !ok {
 		return

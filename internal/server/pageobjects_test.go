@@ -328,6 +328,14 @@ func refusedAtTheRoute(t *testing.T, pdf []byte, cause string) {
 	if got := replaceDoorImports(); got != imports {
 		t.Fatalf("a refused document's picture was imported (%d imports, was %d)", got, imports)
 	}
+	// And before its body is read at all (/pending 981, ADR-223 §2): a body that is no multipart form is still
+	// answered with the document's refusal, which only a check made ahead of the parse can give.
+	r := write(t, c, csrf, http.MethodPost, base+"/api/page/objects/replace", "multipart/form-data; boundary=x", strings.NewReader("not a form"))
+	raw, _ := io.ReadAll(r.Body)
+	r.Body.Close()
+	if r.StatusCode != http.StatusUnprocessableEntity || objectRefusalCause(t, string(raw)) != cause {
+		t.Fatalf("an unread body = %d %s, want 422 %s before the body is parsed", r.StatusCode, raw, cause)
+	}
 	if !bytes.Equal(before, getBytes(t, c, base+"/api/pdf")) {
 		t.Fatal("the refused document changed")
 	}

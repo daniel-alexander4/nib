@@ -38,6 +38,16 @@ import (
 // the map and the export as well, by name.
 const maxPageImages = 100_000
 
+// maxPagePaths bounds how many painted paths one page's walk keeps whole (`drawnPath`) for the readers that keep them
+// (`readPageDrawings`, `readPageExportShapes`). Measured (/pending 981, `TestAPagePastThePathCapIsRefusedByName`'s
+// shape): 100,000 paths read through `ReadPageObjects` in ~0.7 s with ~370 MB allocated, 300,000 in ~1.7 s with
+// ~1.1 GB — and past 100,000 the grouping's own budget has already left every path ungrouped. Past the cap the region
+// reader refuses by name and the export counts the page's shape stage unchecked (`formulaShapePagesUnchecked`).
+const maxPagePaths = 100_000
+
+// ErrTooManyPaths is the refusal past `maxPagePaths`.
+var ErrTooManyPaths = fmt.Errorf("the page paints more than %d paths, and nib reads at most that many on one page", maxPagePaths)
+
 // ErrTooManyImages is the refusal past `maxPageImages`; its text names the page's count and the cap.
 var ErrTooManyImages = errors.New("the page draws more images than nib reads on one page")
 
@@ -223,7 +233,7 @@ func pageObjectsOf(nr int, sp displaySpace, pr pageRuns, tagging map[int]objectT
 			o.Alt = t.alt
 		}
 		o.Editable, o.Why = objectEditability(im, o.OnPage, tagWhy)
-		o.Movable, o.MoveWhy = objectMovability(im, sp)
+		o.Movable, o.MoveWhy = objectMovability(im, sp, o.OnPage)
 		o.Replaceable, o.ReplaceWhy = objectEditability(im, o.OnPage, "")
 		if t, ok := tagging[i]; ok && t.altUnknown && o.Replaceable {
 			o.Replaceable, o.ReplaceWhy = false, WhyTagged // its description cannot be read, so it cannot be asked about
@@ -399,14 +409,15 @@ func objectEditability(im drawnImage, onPage bool, tagWhy string) (bool, string)
 // with a box that is a number and wholly on the displayed page, under a `q` holding exactly one `cm` and the picture
 // (`aloneInBracket`), drawn straight (`plain`), under a clip that leaves the whole displayed page open, and with an
 // outer matrix that can be undone. So every target inside the page (the door's `moveBoxProblem`) is seen whole.
-func objectMovability(im drawnImage, sp displaySpace) (bool, string) {
+// Whether it is on the page at all is the listing's `OnPage` (`pieceRect`), passed in, never decided twice (/pending 979).
+func objectMovability(im drawnImage, sp displaySpace, onPage bool) (bool, string) {
 	raw := sp.rect(im.box)
 	switch {
 	case im.inForm:
 		return false, WhyFormDrawn
 	case !finiteBox(im.box) || sp.w <= 0 || sp.h <= 0:
 		return false, WhyUnreadableBox
-	case raw[2] <= 0 || raw[0] >= 1 || raw[3] <= 0 || raw[1] >= 1:
+	case !onPage:
 		return false, WhyOffPage
 	case raw[0] < -displayEpsilon || raw[1] < -displayEpsilon || raw[2] > 1+displayEpsilon || raw[3] > 1+displayEpsilon:
 		return false, WhyPartlyOffPage

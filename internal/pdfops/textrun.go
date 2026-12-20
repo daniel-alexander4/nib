@@ -287,6 +287,9 @@ type pageRuns struct {
 	// only by the region reader (`readPageDrawings`, ADR-125).
 	paths     []drawnPath
 	artifacts []artifactSeq
+	// pathsOver says the page paints more than `maxPagePaths` paths and paths holds none: the region reader refuses
+	// (`readPageDrawings`, `ErrTooManyPaths`), the export counts the page's shape stage unchecked.
+	pathsOver bool
 	// formsUnread counts the form XObjects the walk met and did not read without refusing the page: one that draws
 	// itself, and one whose content does not decode (`drawForm`). What they draw is in no list here.
 	formsUnread int
@@ -343,7 +346,11 @@ func readPageShapes(ctx *model.Context, pg pdfread.Page, shared ...*formWalkBudg
 // of what a region of a page holds (ADR-125). It keeps no glyphs, no marks and none of the page map's pieces
 // (`keepShapes`, ADR-088).
 func readPageDrawings(ctx *model.Context, pg pdfread.Page, shared ...*formWalkBudget) (pageRuns, error) {
-	return readPageRunsAs(ctx, pg, false, false, true, pageBudget(shared))
+	pr, err := readPageRunsAs(ctx, pg, false, false, true, pageBudget(shared))
+	if err == nil && pr.pathsOver {
+		return pageRuns{}, fmt.Errorf("pdfops: page %d could not be read: %w", pg.Nr, ErrTooManyPaths)
+	}
+	return pr, err
 }
 
 // readPageExportShapes is readPageShapes with every painted path also kept whole, in the SAME walk: the export's reader
@@ -399,8 +406,16 @@ func readPageRunsAs(ctx *model.Context, pg pdfread.Page, keep, shapes, drawings 
 		if w.imageCount > maxPageImages {
 			return pageRuns{}, fmt.Errorf("pdfops: page %d could not be read: %w", pageNr, tooManyImages(w.imageCount))
 		}
-		return pageRuns{runs: w.runs, noText: len(w.runs) == 0, sequences: w.seqs, marks: w.marks, shapes: w.shapes, images: w.images,
-			paths: w.paths, artifacts: w.arts, formsUnread: w.formsUnread}, nil
+		pr := pageRuns{runs: w.runs, noText: len(w.runs) == 0, sequences: w.seqs, marks: w.marks, shapes: w.shapes, images: w.images,
+			paths: w.paths, artifacts: w.arts, formsUnread: w.formsUnread}
+		if w.pathCount > maxPagePaths {
+			// A list that stopped at the cap would describe part of the page: none is handed on.
+			for i := range pr.shapes {
+				pr.shapes[i].path = -1
+			}
+			pr.paths, pr.pathsOver = nil, true
+		}
+		return pr, nil
 	})
 }
 
@@ -711,7 +726,10 @@ type runWalker struct {
 	// ADR-234), whose shape-drawn maths stage reads the paths.
 	keepDrawings bool
 	paths        []drawnPath
-	arts         []artifactSeq
+	// pathCount counts every painted path met under keepDrawings, kept or not: past `maxPagePaths` a path is counted
+	// and not kept (`keepPath`), as an image is past `maxPageImages`.
+	pathCount int
+	arts      []artifactSeq
 	// fonts holds every font the walk has loaded, keyed by its object number when the resource names an
 	// indirect font and by the dictionary's identity when it is a direct one (`/pending 723`): a direct
 	// font reloaded at every `Tf` re-parsed its `/ToUnicode` each time, 17.7 s for 14.4 KB of content.

@@ -276,9 +276,9 @@ func objectOf(e ObjectEdit) string {
 func groupObjectEdits(edits []ObjectEdit) ([][]ObjectEdit, error) {
 	switch {
 	case len(edits) == 0:
-		return nil, badObjectRequest("It names no picture.")
+		return nil, badObjectRequest("It names nothing on a page to edit.")
 	case len(edits) > maxObjectEdits:
-		return nil, badObjectRequest(fmt.Sprintf("It names %d pictures, and one request removes at most %d.", len(edits), maxObjectEdits))
+		return nil, badObjectRequest(fmt.Sprintf("It names %d things on a page, and one request edits at most %d.", len(edits), maxObjectEdits))
 	}
 	seen := map[objectAddr]bool{}
 	byPage := map[int][]ObjectEdit{}
@@ -306,13 +306,13 @@ func groupObjectEdits(edits []ObjectEdit) ([][]ObjectEdit, error) {
 			}
 		case ObjectEditMove:
 			if e.Box == nil {
-				return nil, badObjectRequest("A move names the box to place the picture in.")
+				return nil, badObjectRequest(fmt.Sprintf("A move names the box to place the %s in.", objectOf(e)))
 			}
 			if why := moveBoxProblem(*e.Box); why != "" {
 				return nil, badObjectRequest(why)
 			}
 		default:
-			return nil, badObjectRequest(fmt.Sprintf("%q is not an edit Nib makes to a picture.", e.Kind))
+			return nil, badObjectRequest(fmt.Sprintf("%q is not an edit Nib makes to a %s.", e.Kind, objectOf(e)))
 		}
 		if e.Page < 1 || e.Ordinal < 0 {
 			return nil, badObjectRequest(fmt.Sprintf("Page %d, %s %d is not an address: pages and %ss count from 1.", e.Page, objectOf(e), e.Ordinal+1, objectOf(e)))
