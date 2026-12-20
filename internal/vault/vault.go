@@ -122,6 +122,24 @@ func (k kdf) deriveKey(password string) []byte {
 	return argon2.IDKey([]byte(password), k.Salt, k.Time, k.Memory, k.Threads, keyLen)
 }
 
+// The bounds a v1 file's parameters are held to before they are run (/pending 991): argon2 panics on a zero time or
+// thread count, and a memory figure is a uint32 of KiB — up to 4 TiB, allocated at once. Far above any figure a build
+// wrote, far below what takes the machine down.
+const (
+	maxKDFTime   = 64
+	maxKDFMemory = 4 << 20 // KiB: 4 GiB
+)
+
+// errKDFParameters is a v1 file whose key-derivation parameters are outside the bounds above.
+var errKDFParameters = errors.New("the old vault's password settings are outside what Nib will run, so it was not opened")
+
+func (k kdf) bounded() error {
+	if k.Time < 1 || k.Time > maxKDFTime || k.Threads < 1 || k.Memory < 8*uint32(k.Threads) || k.Memory > maxKDFMemory {
+		return errKDFParameters
+	}
+	return nil
+}
+
 // Image is a stored library image (a signature, logo, etc.).
 type Image struct {
 	ID   string `json:"id"`
@@ -631,7 +649,7 @@ func Create(dir, pubLine, keyPath string) (*Vault, error) {
 	if err != nil {
 		// The placeholder is an empty file that readEnvelope would call corrupt, and
 		// Exists would call a vault. Nothing here has succeeded, so it must not survive.
-		_ = os.Remove(Path(dir))
+		removePlaceholder(Path(dir))
 		return nil, err
 	}
 	// **The same rule for a failed Save** (/pending 502). It returned `v, v.Save()`, so a Save
@@ -640,10 +658,24 @@ func Create(dir, pubLine, keyPath string) (*Vault, error) {
 	// way out but deleting a file the user has never heard of. WriteDurable fails before its
 	// rename or at it, so on an error the file at Path is still this call's placeholder.
 	if err := v.persist(nil); err != nil {
-		_ = os.Remove(Path(dir))
+		removePlaceholder(Path(dir))
 		return nil, err
 	}
 	return v, nil
+}
+
+// removePlaceholder takes away Create's zero-byte claim after a failed first save — under the cross-process lock, and
+// only while the file is still empty (/pending 991). The save fails with `ErrKeyChanged` exactly when another
+// process wrote a vault there first, an import among them; an unlocked `os.Remove(path)` then deleted that vault.
+func removePlaceholder(path string) {
+	lk, err := lockVaultFile(path)
+	if err != nil {
+		return
+	}
+	defer lk.release()
+	if fi, err := os.Lstat(path); err == nil && fi.Mode().IsRegular() && fi.Size() == 0 {
+		_ = os.Remove(path)
+	}
 }
 
 // OpenSSH unlocks the vault by trying each enrolled key slot's private key.
@@ -805,6 +837,9 @@ func Migrate(dir, password string, prepareKey func() (pubLine, keyPath string, e
 	}
 	if env.KDF == nil {
 		return nil, errors.New("not a password vault")
+	}
+	if err := env.KDF.bounded(); err != nil {
+		return nil, err
 	}
 	// Best-effort: wipe the derived key and decrypted plaintext (which carries the
 	// signing private key) once we're done with each, to shorten their residency.
@@ -2486,6 +2521,13 @@ var ErrReplaced = errors.New("this vault was replaced by an imported backup, so 
 // window left the vault present and garbage while the original, the only copy of the identity, was
 // already gone (/pending 287). That twin is gone; this keeps the fsync on the file and its parent.
 func Replace(path string, held *Vault, raw []byte) error {
+	// Written as this build writes a vault (/pending 991): `headOf` reads the generation from the file's HEAD, which
+	// rests on `envelope`'s field order, so a backup a JSON tool re-ordered read as generation 0 — and another Nib
+	// holding the vault took the import for an older copy and wrote its own over it (ADR-159), with a false notice.
+	raw, err := canonicalEnvelope(raw)
+	if err != nil {
+		return err
+	}
 	// Under the cross-process lock like every other rename over the vault (ADR-154), so an import
 	// cannot land between another process's read of the file and its write. That process's next
 	// write then reads the import and either opens it or refuses (refresh). The file lock first, then
@@ -2507,6 +2549,16 @@ func Replace(path string, held *Vault, raw []byte) error {
 	}
 	held.replaced = true
 	return nil
+}
+
+// canonicalEnvelope is raw re-written through `envelope`, in its field order — the one order `headOf` reads. A key
+// this build does not know is not kept: nothing in this build would read it.
+func canonicalEnvelope(raw []byte) ([]byte, error) {
+	var e envelope
+	if err := json.Unmarshal(raw, &e); err != nil {
+		return nil, fmt.Errorf("vault: the backup is not a vault file: %w", err)
+	}
+	return json.Marshal(e)
 }
 
 // writeFileAtomic is the vault's durable write: 0600, via internal/atomicfile.
