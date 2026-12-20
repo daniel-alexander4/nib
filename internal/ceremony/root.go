@@ -46,7 +46,10 @@ func storeDir(root string, sub ...string) (string, error) {
 // copy the user keeps outside these folders is an ordinary file.
 //
 // A relative root answers false, as `storeDir` refuses it, and a path is compared both as written and
-// with its symlinks resolved, so a link into the store does not walk around the answer.
+// with its symlinks resolved, so a link into the store does not walk around the answer — and then by
+// identity (/pending 1006): a folder above the path that IS a store folder (`os.SameFile`) answers true.
+// The names are compared case for case, and on a case-insensitive filesystem (macOS, Windows) `~/NIB/…`
+// names the store too; identity is what the filesystem says, whatever it folds.
 func InStore(root, path string) bool {
 	if path == "" {
 		return false
@@ -78,6 +81,28 @@ func InStore(root, path string) bool {
 				}
 			}
 		}
+		if underByIdentity(dir, abs) {
+			return true
+		}
 	}
 	return false
+}
+
+// underByIdentity reports whether a folder above path is dir itself, as the filesystem identifies it. The path's own
+// name is not compared (the store folder is not inside itself), and an ancestor that does not exist is passed over.
+func underByIdentity(dir, path string) bool {
+	di, err := os.Stat(dir)
+	if err != nil {
+		return false
+	}
+	for q := filepath.Dir(path); ; {
+		if qi, err := os.Stat(q); err == nil && os.SameFile(di, qi) {
+			return true
+		}
+		up := filepath.Dir(q)
+		if up == q {
+			return false
+		}
+		q = up
+	}
 }

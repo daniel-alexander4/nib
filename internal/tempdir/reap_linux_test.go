@@ -88,7 +88,7 @@ func TestSweepKillsAnOrphanedConverterGroupItIsToldAbout(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Not named as a converter: left alone.
-	if n, _ := Sweep(NewReaper([]string{"soffice.bin"})); n != 1 {
+	if n, _ := Sweep(NewReaper([]string{"soffice.bin"}, 2*time.Minute)); n != 1 {
 		t.Fatalf("removed %d, want 1", n)
 	}
 	if !alive(child) {
@@ -99,7 +99,7 @@ func TestSweepKillsAnOrphanedConverterGroupItIsToldAbout(t *testing.T) {
 	_ = os.WriteFile(live, nil, 0o600)
 	_ = os.Chtimes(live, past, past)
 	_ = os.WriteFile(filepath.Join(p, groupFile), []byte(strconv.Itoa(pgid)+"\n"), 0o600)
-	if n, _ := Sweep(NewReaper([]string{exeBase(t, child)})); n != 1 {
+	if n, _ := Sweep(NewReaper([]string{exeBase(t, child)}, 2*time.Minute)); n != 1 {
 		t.Fatalf("removed %d, want 1", n)
 	}
 	if !waitDead(t, child) {
@@ -122,7 +122,7 @@ func TestSweepDoesNotKillAProcessOlderThanTheDirectory(t *testing.T) {
 	_ = filelock
 	// Release as a crash would, leaving the directory.
 	releaseByHand(d)
-	if n, _ := Sweep(NewReaper([]string{exeBase(t, child)})); n != 1 {
+	if n, _ := Sweep(NewReaper([]string{exeBase(t, child)}, 2*time.Minute)); n != 1 {
 		t.Fatalf("removed %d, want 1", n)
 	}
 	if !alive(child) {
@@ -140,8 +140,53 @@ func TestAPlantedDirectoryNamingAVictimsGroupKillsNothing(t *testing.T) {
 	_ = os.Chmod(p, 0o755)
 	_ = os.WriteFile(filepath.Join(p, liveFile), nil, 0o600)
 	_ = os.WriteFile(filepath.Join(p, groupFile), []byte(strconv.Itoa(pgid)+"\n"), 0o600)
-	Sweep(NewReaper([]string{exeBase(t, child)}))
+	Sweep(NewReaper([]string{exeBase(t, child)}, 2*time.Minute))
 	if !alive(child) {
 		t.Fatal("a planted directory got a process killed")
+	}
+}
+
+// TestSweepDoesNotKillAMemberStartedLongAfterTheGroupWasRecorded — /pending 1006. A group id is free again once every
+// member of the converter's group has ended, and the user's own converter can be given it; it started after the
+// directory, so the lower bound passed it. A process started later than the longest run after the record is not the
+// converter's, and is left; the same process inside the window is killed.
+func TestSweepDoesNotKillAMemberStartedLongAfterTheGroupWasRecorded(t *testing.T) {
+	isolate(t)
+	pgid, child := leaveOrphan(t)
+	crash := func(recordedAgo time.Duration) string {
+		t.Helper()
+		r, _ := Root()
+		p := filepath.Join(r, "nib-gs-1-crashed")
+		if err := os.MkdirAll(p, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		_ = os.Chmod(p, 0o700)
+		live := filepath.Join(p, liveFile)
+		if err := os.WriteFile(live, nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		long := time.Now().Add(-2 * time.Hour)
+		_ = os.Chtimes(live, long, long)
+		g := filepath.Join(p, groupFile)
+		if err := os.WriteFile(g, []byte(strconv.Itoa(pgid)+"\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		at := time.Now().Add(-recordedAgo)
+		_ = os.Chtimes(g, at, at)
+		return p
+	}
+	crash(time.Hour)
+	if n, _ := Sweep(NewReaper([]string{exeBase(t, child)}, 2*time.Minute)); n != 1 {
+		t.Fatalf("removed %d, want 1", n)
+	}
+	if !alive(child) {
+		t.Fatal("a process started an hour after its group was recorded was killed (group-reuse guard)")
+	}
+	crash(0)
+	if n, _ := Sweep(NewReaper([]string{exeBase(t, child)}, 2*time.Minute)); n != 1 {
+		t.Fatalf("removed %d, want 1", n)
+	}
+	if !waitDead(t, child) {
+		t.Fatal("a member started inside the window survived the sweep")
 	}
 }

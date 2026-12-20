@@ -90,7 +90,9 @@ func EndedDir(root, id string) (string, error) {
 // relative root is refused by `MirrorDir` before `EndedDir` is asked (`storeDir`). **Declared, not
 // closed:** a write that resolves the live folder an instant before the move still lands there;
 // closing that needs the move and the writers under one lock, and the sweep already stops
-// listening before it moves (`server/closeout.go`). `WriteMirror` is not routed here: a document
+// listening before it moves (`server/closeout.go`). So does a write after `RemoveEnded` took the ended
+// folder away: neither folder is there, and the write makes the live one (/pending 1006, declared — no
+// writer is left running for a ceremony once its close-out stopped the arms). `WriteMirror` is not routed here: a document
 // arriving after the close-out is a party's signature, and resurrecting a live ceremony around
 // it is the louder and safer outcome than filing it away unseen.
 func writeDir(root, id string) (string, error) {

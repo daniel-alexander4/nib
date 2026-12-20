@@ -280,8 +280,10 @@ func (d *Dir) Close() error {
 }
 
 // Reaper kills a converter group an earlier Nib left running. since is when the directory was made:
-// a process older than it cannot be the converter that was started in it.
-type Reaper func(pgid int, since time.Time)
+// a process older than it cannot be the converter that was started in it. recorded is when the group
+// was written down (the group file's time): a process started later than the longest a converter
+// runs after that cannot be it either — the group id was reused (/pending 1006).
+type Reaper func(pgid int, since, recorded time.Time)
 
 // Sweep removes every directory under the root that no live process holds, killing a recorded
 // orphaned converter group first when reap is non-nil. It acts only on real directories (lstat),
@@ -332,13 +334,16 @@ func sweepOne(p string, reap Reaper) bool {
 	}
 	defer filelock.Unlock(lf)
 	if reap != nil {
-		if b, err := os.ReadFile(filepath.Join(p, groupFile)); err == nil {
+		gp := filepath.Join(p, groupFile)
+		if b, err := os.ReadFile(gp); err == nil {
 			if pgid, err := strconv.Atoi(strings.TrimSpace(string(b))); err == nil && pgid > 1 {
 				since := fi.ModTime()
 				if lfi, err := lf.Stat(); err == nil {
 					since = lfi.ModTime()
 				}
-				reap(pgid, since)
+				if gfi, err := os.Stat(gp); err == nil {
+					reap(pgid, since, gfi.ModTime())
+				}
 			}
 		}
 	}

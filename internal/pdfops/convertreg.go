@@ -129,3 +129,8 @@ var converterExecutables = []string{"soffice", "soffice.bin", "oosplash", "gs"}
 
 // ConverterExecutables is that list, for `tempdir.NewReaper`.
 func ConverterExecutables() []string { return append([]string(nil), converterExecutables...) }
+
+// LongestRecordedConverterRun is the longest a converter that records its process group
+// (`tempdir.Dir.RecordGroup`) may run: Ghostscript's PDF/A conversion, the one recorder, is killed at
+// its timeout. The sweep kills no member that started later than this after the record (/pending 1006).
+func LongestRecordedConverterRun() time.Duration { return gsConvertTimeout }

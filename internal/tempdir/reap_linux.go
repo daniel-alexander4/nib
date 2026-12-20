@@ -22,11 +22,14 @@ const clockTicks = 100
 // children, which outlive their launcher when Nib dies first (`soffice` exits, `soffice.bin` stays).
 //
 // It kills a process only when ALL of: its process group is the recorded one, it started no earlier
-// than the directory was made, and its executable's base name is one of known. A pid reused by an
-// unrelated program fails the second or third test. The group id alone is never trusted.
-func NewReaper(known []string) Reaper {
+// than the directory was made and no later than longest after the group was recorded (the longest a
+// converter that records its group may run), and its executable's base name is one of known. A pid
+// reused by an unrelated program fails the second or third test; a group id reused after every member
+// of the converter's group had ended — the user's own LibreOffice or Ghostscript started since — fails
+// the upper bound (/pending 1006). The group id alone is never trusted.
+func NewReaper(known []string, longest time.Duration) Reaper {
 	bt := bootTime()
-	return func(pgid int, since time.Time) {
+	return func(pgid int, since, recorded time.Time) {
 		if bt.IsZero() {
 			return
 		}
@@ -43,7 +46,8 @@ func NewReaper(known []string) Reaper {
 			if !ok || g != pgid {
 				continue
 			}
-			if bt.Add(time.Duration(started) * time.Second / clockTicks).Before(since.Add(-2 * time.Second)) {
+			at := bt.Add(time.Duration(started) * time.Second / clockTicks)
+			if at.Before(since.Add(-2*time.Second)) || at.After(recorded.Add(longest+2*time.Second)) {
 				continue
 			}
 			exe, err := os.Readlink(filepath.Join("/proc", e.Name(), "exe"))

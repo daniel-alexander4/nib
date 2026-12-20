@@ -454,7 +454,7 @@ func startTemp() {
 			return
 		}
 	}
-	n, err := tempdir.Sweep(tempdir.NewReaper(pdfops.ConverterExecutables()))
+	n, err := tempdir.Sweep(tempdir.NewReaper(pdfops.ConverterExecutables(), pdfops.LongestRecordedConverterRun()))
 	if err != nil {
 		log.Printf("temporary files: %v", err)
 	}
