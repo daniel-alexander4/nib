@@ -182,9 +182,14 @@ func TestExportFidelityCorpus(t *testing.T) {
 		}
 		if doc.Report.Tagged && terr == nil {
 			tb, _, _ := treeBlocksWithFormulas(tree, at)
-			for _, ep := range ed.Pages {
+			fromTree := treePagesOf(ed.Pages, tb) // Read's own test (R8, ADR-245)
+			for i, ep := range ed.Pages {
 				prop := proposalBlocks(ep)
-				if !takesTree(tb[ep.Page], prop) || !hasText(prop) { // Read's own test (R8); a page with no text has no order
+				if !fromTree[i] || !hasText(prop) { // a page with no text has no order
+					continue
+				}
+				if !takesTree(tb[ep.Page], prop) { // taken over a run of pages: its own blocks are not its page's to order
+					tot.treePages++
 					continue
 				}
 				tot.treePages++

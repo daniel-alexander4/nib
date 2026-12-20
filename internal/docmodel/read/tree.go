@@ -186,6 +186,42 @@ func treeBlocksWithFormulas(t pdfops.StructureTree, at []int) (map[int][]docmode
 		}
 		return b
 	}
+	// tablesIn are the outermost Tables below a paragraph-like element i, each with the bytes its text takes in i's
+	// (ADR-245): FrameMaker anchors a table in a Span of a P, and a walk that emits the P whole wrote the table as one
+	// run-on paragraph. Nil when any of them has no place in i's text, or two overlap: the element is then read whole.
+	tablesIn := func(i int) [][3]int {
+		var found [][3]int
+		var rec func(j int)
+		rec = func(j int) {
+			for _, k := range els[j].Kids {
+				if k < 0 || k >= len(els) {
+					continue
+				}
+				if std(els[k]) == "Table" {
+					found = append(found, [3]int{k, offsetIn(k, i), offsetIn(k, i) + len(els[k].Text)})
+					continue
+				}
+				rec(k)
+			}
+		}
+		rec(i)
+		end := 0
+		for _, t := range found {
+			if t[1] < end || t[2] > len(els[i].Text) {
+				return nil
+			}
+			end = t[2]
+		}
+		return found
+	}
+	// textBetween is element i's words in bytes [from, to) of its text, cut at its formulas as `text` cuts them.
+	textBetween := func(i, from, to int) []docmodel.Span {
+		drop := make([]bool, len(els[i].Text))
+		for b := range drop {
+			drop[b] = b < from || b >= to
+		}
+		return spansWith(i, cutOf(els[i].Text, drop), false)
+	}
 	walk = func(i, listDepth int) {
 		e := els[i]
 		switch s := std(e); s {
@@ -245,7 +281,19 @@ func treeBlocksWithFormulas(t pdfops.StructureTree, at []int) (map[int][]docmode
 				emit(e.Page, docmodel.Block{Kind: docmodel.Formula, Spans: []docmodel.Span{formulaSpan(i)}})
 			}
 		case "P", "Caption", "BlockQuote", "Quote", "Code", "Note", "BibEntry", "Reference", "Span", "Link", "Lbl", "LBody", "TOCI", "Form", "Annot":
-			if sp := text(i); sp != nil {
+			if ts := tablesIn(i); len(ts) > 0 {
+				cur := 0
+				for _, t := range ts {
+					if sp := textBetween(i, cur, t[1]); sp != nil {
+						emit(e.Page, docmodel.Block{Kind: docmodel.Paragraph, Spans: sp})
+					}
+					emit(els[t[0]].Page, table(t[0]))
+					cur = t[2]
+				}
+				if sp := textBetween(i, cur, len(e.Text)); sp != nil {
+					emit(e.Page, docmodel.Block{Kind: docmodel.Paragraph, Spans: sp})
+				}
+			} else if sp := text(i); sp != nil {
 				emit(e.Page, docmodel.Block{Kind: docmodel.Paragraph, Spans: sp})
 			}
 			figuresIn(i)

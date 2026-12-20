@@ -64,7 +64,11 @@ func Read(ctx context.Context, pdf []byte, opts Options) (docmodel.Document, err
 	where := map[*docmodel.Math]pdfops.FormulaRequest{}
 	var maths []*docmodel.Math
 	var reqs []pdfops.FormulaRequest
-	for _, ep := range ed.Pages {
+	var fromTree []bool
+	if rep.Tagged {
+		fromTree = treePagesOf(ed.Pages, byPage)
+	}
+	for pi, ep := range ed.Pages {
 		if err := ctx.Err(); err != nil {
 			return docmodel.Document{}, err
 		}
@@ -80,7 +84,7 @@ func Read(ctx context.Context, pdf []byte, opts Options) (docmodel.Document, err
 			// sentence: the tree tags them as Figures with no box (Prince), so the tree's blocks would hold a placeholder
 			// apart from the paragraph and the pictures the read counted would not be written. Flagged tree-incomplete:
 			// the tree does not say where its formulas stand.
-			if takesTree(tb, prop) && ep.Formulas.VectorMaths == 0 {
+			if fromTree[pi] && ep.Formulas.VectorMaths == 0 {
 				blocks, unreadFormulas = withFormulasAt(tb, ep, formulas, where)
 				blocks = withStyles(blocks, prop)
 				rep.RunningSetAside += countRunning(prop)
@@ -102,7 +106,11 @@ func Read(ctx context.Context, pdf []byte, opts Options) (docmodel.Document, err
 		if ReadWithUnreadGlyphs(ep) || unreadFormulas > 0 {
 			flag(docmodel.FlagUnread)
 		}
-		if len(blocks) == 0 {
+		// A page taken from the tree as part of a run whose words agree only together (ADR-245) may hold no element
+		// of its own — the one it continues is filed under the page it began on — and it is not a page nothing was read
+		// from.
+		carried := rep.Tagged && fromTree[pi] && hasText(prop) && !takesTree(byPage[ep.Page], prop)
+		if len(blocks) == 0 && !carried {
 			flag(docmodel.FlagEmpty)
 		}
 		CountPage(rep, ep)
@@ -458,6 +466,49 @@ func proseOf(sp []docmodel.Span) string {
 		s += x.Text
 	}
 	return s
+}
+
+// treeWindowPages is the most consecutive pages whose tree and proposal words are compared as one union (ADR-245).
+const treeWindowPages = 8
+
+// treePagesOf says which pages read from the tree (ADR-245, /pending 1021): a page whose own words agree (`takesTree`),
+// and every page of a run of at most treeWindowPages consecutive pages whose words agree as a union. The tree files an
+// element under the page it begins on (`tree.go`, `e.Page`) and the proposal parts it at the page break, so a paragraph
+// or table crossing a break left BOTH pages disagreeing alone — 516 of Psychology 2e's 755 pages, and 31 of its 40
+// tables. A run starts at each page not yet taken; the first window that agrees takes all its pages.
+func treePagesOf(pages []pdfops.ExportPage, byPage map[int][]docmodel.Block) []bool {
+	tree, prop := make([][]docmodel.Block, len(pages)), make([][]docmodel.Block, len(pages))
+	for i, ep := range pages {
+		tree[i], prop[i] = byPage[ep.Page], proposalBlocks(ep)
+	}
+	return treePages(tree, prop)
+}
+
+// treePages is treePagesOf's rule over the pages' tree and proposal blocks, in page order.
+func treePages(tree, prop [][]docmodel.Block) []bool {
+	n := len(tree)
+	ok := make([]bool, n)
+	for i := range n {
+		ok[i] = takesTree(tree[i], prop[i])
+	}
+	for i := 0; i < n; i++ {
+		if ok[i] {
+			continue
+		}
+		tb := append([]docmodel.Block(nil), tree[i]...)
+		pb := append([]docmodel.Block(nil), prop[i]...)
+		for j := i + 1; j < n && j < i+treeWindowPages; j++ {
+			tb = append(tb, tree[j]...)
+			pb = append(pb, prop[j]...)
+			if takesTree(tb, pb) {
+				for k := i; k <= j; k++ {
+					ok[k] = true
+				}
+				break
+			}
+		}
+	}
+	return ok
 }
 
 // takesTree says a page takes its tree's blocks tb over the proposal's prop (D17): the tree accounts for exactly the

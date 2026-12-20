@@ -1112,3 +1112,5 @@ home today.
   — extends ADR-240: a Latin standard face whose `/Encoding` or `/BaseEncoding` is `MacRomanEncoding` gets a base-less `/Differences` of every code of `pdfread.MacRomanEncoding` (Annex D, the fifteen TrueType-only symbols `.notdef`) then its own; MacExpert stays refused by pdfcpu.
 - [ADR-244](244-a-gap-between-two-letters-of-a-script-without-spaces-is-no-word-boundary.md) — **A gap between two letters of a script written without spaces is no word boundary**
   — extends ADR-227: `show()` writes no in-run space between two letters of Han/Hiragana/Katakana/Bopomofo/Thai/Lao/Khmer/Myanmar (`withoutSpacesBoth`); Korean and CJK beside Latin keep the boundary; `separatesWords` unchanged.
+- [ADR-245](245-a-tree-is-judged-over-the-pages-an-element-crosses.md) — **A tree is judged over the pages an element crosses, and a table anchored in a paragraph is a table**
+  — `treePagesOf` is the one answer: a page's own words, or a run of up to `treeWindowPages` (8) pages agreeing as a union; a carried page is not `nothing-read`; `tablesIn`/`textBetween` lift an outermost Table out of a paragraph-like element.
