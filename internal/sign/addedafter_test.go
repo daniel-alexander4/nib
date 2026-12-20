@@ -447,7 +447,8 @@ func TestASoleFailedSignatureCannotBeChecked(t *testing.T) {
 }
 
 // TestEitherMarkMakesADocumentTimestamp — a record is a timestamp when it is MARKED (`/Type
-// /DocTimeStamp` OR `/SubFilter /ETSI.RFC3161`) AND its blob ENCAPSULATES content: then it bounds
+// /DocTimeStamp` OR `/SubFilter /ETSI.RFC3161`) AND its blob ENCAPSULATES a TSTInfo (/pending 990: any
+// content was enough, and the sha1 shape encapsulates the signed bytes' digest): then it bounds
 // nothing even verified, and is not refused for a token that is not an RFC 3161 one (ADR-059: the
 // verdict path never reads the token). A mark over a DETACHED blob is a label and nothing more, and
 // an encapsulating blob with no mark is an ordinary signature (ADR-060) — each is a signer, and
@@ -467,7 +468,8 @@ func TestEitherMarkMakesADocumentTimestamp(t *testing.T) {
 			sign        func([]byte) []byte
 			encapsulate bool
 		}{
-			{"encapsulating", encapsulating(t, a), true},
+			{"encapsulating a TSTInfo", stamping(t, a), true},
+			{"encapsulating the signed bytes", encapsulating(t, a), false},
 			{"detached", detached(t, a), false},
 		} {
 			dict := "<</Type/" + tc.typ + "/Filter/Adobe.PPKLite/SubFilter/" + tc.sub + "/ByteRange[" + brSlot("1", 64) +

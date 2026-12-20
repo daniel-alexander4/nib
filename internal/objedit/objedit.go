@@ -23,8 +23,9 @@ import (
 // an edit would read as substitution.
 //
 // **The record is looked for through `pdfops.CeremonyRecord`, not `ceremony.Extract`** (code-review 2026-11-09):
-// Extract answers `ErrNoRecord` for a record entry that is THERE and will not read (no file specification, a stream
-// that does not decode, one past the size cap), which is a convened document all the same. Only "no entry at all"
+// Extract answered `ErrNoRecord` for a record entry that is THERE and will not read (no file specification, a stream
+// that does not decode, one past the size cap), which is a convened document all the same (it answers
+// `ErrRecordUnreadable` since /pending 990; this door keeps its own look, which needs no record decoded). Only "no entry at all"
 // lets an edit through; an entry, two entries, an embedded-files list nib could not read in full, and any other
 // failure to look refuse.
 func documentRefusal(pdf []byte) *pdfops.ObjectRefusal {

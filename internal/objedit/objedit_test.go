@@ -153,8 +153,9 @@ func TestARequestThatIsNotEditsIsABadRequest(t *testing.T) {
 	}
 }
 
-// A ceremony record that is THERE and does not decode is a convened document all the same: `ceremony.Extract` would
-// call it "no record", so the door looks for the entry itself (code-review 2026-11-09).
+// A ceremony record that is THERE and does not decode is a convened document all the same: `ceremony.Extract` called
+// it "no record" (code-review 2026-11-09), so the door looks for the entry itself; since /pending 990 Extract says it
+// could not read one, and that is held here too.
 func TestABrokenCeremonyRecordStillRefuses(t *testing.T) {
 	content := "q 100 0 0 80 10 10 cm /Im0 Do Q"
 	pdf := testpdf.Assemble(map[int]string{
@@ -166,8 +167,8 @@ func TestABrokenCeremonyRecordStillRefuses(t *testing.T) {
 		10: "<< /Type /Filespec /F (" + pdfops.CeremonyRecordName + ") /UF (" + pdfops.CeremonyRecordName + ") /EF << /F 11 0 R >> >>",
 		11: "<< /Type /EmbeddedFile /Filter /FlateDecode /Length 8 >>\nstream\nnotflate\nendstream",
 	})
-	if _, err := ceremony.Extract(pdf); !errors.Is(err, ceremony.ErrNoRecord) {
-		t.Fatalf("setup: Extract answers %v; this test is about the record Extract calls absent", err)
+	if _, err := ceremony.Extract(pdf); errors.Is(err, ceremony.ErrNoRecord) || !errors.Is(err, ceremony.ErrRecordUnreadable) {
+		t.Errorf("Extract answers %v for a record entry that is there and does not decode; want ErrRecordUnreadable, never ErrNoRecord", err)
 	}
 	objs, err := pdfops.ReadPageObjects(pdf, 1)
 	if err != nil || len(objs.Objects) != 1 {

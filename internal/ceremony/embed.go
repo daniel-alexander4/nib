@@ -47,7 +47,7 @@ var ErrTwoRecords = errors.New("document carries two ceremony records, so which 
 	"belongs to has no answer")
 
 // ErrRecordUnreadable is Extract's answer for a document whose list of embedded files this build could not
-// read in full (ADR-164, `/pending 880`). The record is an embedded file, so whether the document carries one is
+// read in full (ADR-164, `/pending 880`), or whose record entry is there and does not read (/pending 990). The record is an embedded file, so whether the document carries one is
 // NOT KNOWN — and it is deliberately not ErrNoRecord, which every gate treats as "an ordinary PDF": a signed
 // ceremony document whose record sat in a part of the list pdfcpu's validator dropped was read as an ordinary
 // PDF, silently.
@@ -207,7 +207,13 @@ func Extract(pdf []byte) (Record, error) {
 	if errors.Is(err, pdfread.ErrNameTreeUnread) {
 		return Record{}, fmt.Errorf("%w: %w", ErrRecordUnreadable, err)
 	}
-	if err != nil || len(b) == 0 {
+	// Only "no entry at all" is no record (/pending 990): an entry that is THERE and will not read — no file
+	// specification, a stream that does not decode, one past the size cap — and a document that would not open for the
+	// look are not known to be ordinary, and every gate reads ErrNoRecord as "an ordinary PDF".
+	if err != nil {
+		return Record{}, fmt.Errorf("%w: %w", ErrRecordUnreadable, err)
+	}
+	if b == nil {
 		return Record{}, ErrNoRecord
 	}
 	return Decode(b)
@@ -269,7 +275,7 @@ func CheckDocument(pdf []byte, now time.Time) (Record, error) {
 // `CheckDocument` keeps the hash comparison. **It has NO production callers, and this comment
 // claimed three** — the convener checking their own bytes, the arrival gate on a signature-free
 // arrival, and the tests. Whole-tree grep (`CheckDocument(` excluding `_test.go` and this
-// declaration): **zero**. The arrival gate calls `ceremony.DocumentHash`
+// declaration): **zero**. The arrival gate calls `ceremony.DocumentHashFor`
 // (`internal/server/ceremonyid.go`) and says so at its own line; the only hits anywhere are tests
 // and comments.
 //

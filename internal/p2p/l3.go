@@ -135,7 +135,20 @@ type Roster struct {
 // `TestBothContributionDoorsAgreeOnWhatASignatureAccepts` holds.
 func StampCommitment(att *Attestation, r Roster, meFP string) {
 	if len(r.Entries) > 0 {
-		att.AcceptedPeer = PredecessorOf(r, meFP)
+		pred := PredecessorOf(r, meFP)
+		// **A label follows the fingerprint it names** (/pending 990): the caller's label is its pinned name for the
+		// peer on the WIRE, which on a relayed hop is the carrier, not the predecessor. Re-pointed, the label is the
+		// record's own for the predecessor (RosterEntry.Label, inside the signed commitment), never the carrier's.
+		if !SameParty(pred, att.AcceptedPeer) {
+			att.AcceptedPeerLabel = ""
+			for _, e := range r.Entries {
+				if SameParty(e.Fingerprint, pred) {
+					att.AcceptedPeerLabel = e.Label
+					break
+				}
+			}
+		}
+		att.AcceptedPeer = pred
 	}
 	if r.Commitment == "" || r.CommitmentVersion <= 0 {
 		return

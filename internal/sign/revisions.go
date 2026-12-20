@@ -3,11 +3,15 @@ package sign
 import (
 	"bytes"
 	"crypto/x509"
+	"crypto/x509/pkix"
+	"encoding/asn1"
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"math/big"
 	"sort"
 	"strings"
+	"time"
 	"unicode"
 
 	dpdf "github.com/digitorus/pdf"
@@ -255,9 +259,10 @@ func sweep(pdf []byte) (revs []Revision, st sweepStats, err error) {
 		// A label is text inside the signer's own coverage, so it cannot by itself make a record a
 		// timestamp: relabelling a FAILED signature `/ETSI.RFC3161` would take it out of the signers
 		// and hide its failure (ADR-060). An RFC 3161 token encapsulates its TSTInfo; a detached
-		// signature encapsulates nothing. The library does not expose eContentType, so the test is
-		// that `Content` is non-empty.
-		if rev.Timestamp && len(p7.Content) == 0 {
+		// signature encapsulates nothing, and the `adbe.pkcs7.sha1` shape encapsulates a digest. The
+		// library does not expose eContentType, so the test is that `Content` parses as a TSTInfo
+		// (/pending 990): "any content" let a relabelled sha1-shape signature read as a timestamp.
+		if rev.Timestamp && !isTSTInfo(p7.Content) {
 			rev.Timestamp = false
 		}
 		if sigFlags {
@@ -912,4 +917,26 @@ func (m *gapMemo) token(data []byte, gs int64) *gapToken {
 	m.forward += int(t.end - gs)
 	m.at[gs] = t
 	return t
+}
+
+// tstInfo is RFC 3161's TSTInfo as far as `isTSTInfo` reads it: the leading fields every token carries. The
+// optional ones after `genTime` (accuracy, ordering, nonce, tsa, extensions) are left unread — encoding/asn1 allows
+// trailing elements in a SEQUENCE.
+type tstInfo struct {
+	Version        int
+	Policy         asn1.ObjectIdentifier
+	MessageImprint struct {
+		HashAlgorithm pkix.AlgorithmIdentifier
+		HashedMessage []byte
+	}
+	SerialNumber *big.Int
+	GenTime      time.Time `asn1:"generalized"`
+}
+
+// isTSTInfo reports whether content is one DER TSTInfo, version 1, with a message imprint and nothing after it.
+func isTSTInfo(content []byte) bool {
+	var ti tstInfo
+	rest, err := asn1.Unmarshal(content, &ti)
+	return err == nil && len(rest) == 0 && ti.Version == 1 && len(ti.Policy) > 0 &&
+		len(ti.MessageImprint.HashAlgorithm.Algorithm) > 0 && len(ti.MessageImprint.HashedMessage) > 0 && ti.SerialNumber != nil
 }
