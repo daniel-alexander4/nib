@@ -32,8 +32,14 @@ func standardFontsDocument(version string) []byte {
 	return bytes.Replace(pdf, []byte("%PDF-1.7"), []byte("%PDF-"+version), 1)
 }
 
-// writtenFonts writes the document through the door and reads the page's fonts back.
+// writtenFonts writes the document through the door and reads the page's seven fonts back.
 func writtenFonts(t *testing.T, pdf []byte) (*model.Context, map[string]types.Dict) {
+	t.Helper()
+	return writtenFontsN(t, pdf, 7)
+}
+
+// writtenFontsN is writtenFonts for a page of n fonts, each drawn.
+func writtenFontsN(t *testing.T, pdf []byte, n int) (*model.Context, map[string]types.Dict) {
 	t.Helper()
 	ctx, err := pdfread.ReadOptimized(pdf, model.NewDefaultConfiguration())
 	if err != nil {
@@ -54,8 +60,8 @@ func writtenFonts(t *testing.T, pdf []byte) (*model.Context, map[string]types.Di
 	res, _ := back.DereferenceDict(pd["Resources"])
 	fonts, _ := back.DereferenceDict(res["Font"])
 	got := map[string]types.Dict{}
-	if len(fonts) != 7 {
-		t.Fatalf("setup: the written page holds %d fonts, want all seven (each is drawn)", len(fonts))
+	if len(fonts) != n {
+		t.Fatalf("setup: the written page holds %d fonts, want all %d (each is drawn)", len(fonts), n)
 	}
 	for k, v := range fonts {
 		d, err := back.DereferenceDict(v)

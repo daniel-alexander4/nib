@@ -15,6 +15,11 @@ import (
 // the font's own. The glyphs drawn do not change — pdfcpu reads those differences for the widths it writes — only
 // that a reader with a descriptor can still name them.
 //
+// A face whose encoding names MacRomanEncoding — as its /Encoding or its /BaseEncoding — is spelled out too, every
+// code of it (`MacRomanEncoding`), for another reason: pdfcpu rebuilds widths only from no encoding, WinAnsi or a
+// base-less /Differences (`coreFontGlyphMap`, fontDict.go:450), and refused the write over it, so every operation on
+// such a document failed (/pending 1028). MacExpertEncoding is still refused (declared).
+//
 // It restates `EnsureCoreFontMetrics`' condition (font/fontDict.go:562-576; `restatements.tsv`). A shared
 // /Encoding object is never edited: the font gets a dictionary of its own. Symbol and ZapfDingbats are left alone —
 // their built-in encodings are the program's, which veraPDF reads as no table either way.
@@ -83,29 +88,66 @@ func spellOutFont(ctx *model.Context, d types.Dict) {
 	switch v := deref(ctx, d["Encoding"]).(type) {
 	case nil:
 	case types.Dict:
-		if deref(ctx, v["BaseEncoding"]) != nil {
-			return
+		if b := deref(ctx, v["BaseEncoding"]); b != nil {
+			if n, named := b.(types.Name); !named || n != "MacRomanEncoding" {
+				return
+			}
 		}
 		diffs, ok := deref(ctx, v["Differences"]).(types.Array)
 		if !ok && v["Differences"] != nil {
 			return // pdfcpu refuses it; nothing to restate
 		}
 		own = diffs
+	case types.Name:
+		// MacRomanEncoding is a base table pdfcpu cannot rebuild widths from: it refuses the write (/pending 1028).
+		// Spelled out it is a /Differences dictionary, which it can. WinAnsiEncoding it reads itself; MacExpertEncoding
+		// stays refused — no standard Latin face has an expert glyph, so no such font draws anything (declared).
+		if v != "MacRomanEncoding" {
+			return
+		}
+		enc["Differences"] = spelled(&MacRomanEncoding, true)
+		d["Encoding"] = enc
+		return
 	default:
-		return // a named encoding is a base table already
+		return
+	}
+	if dict, isDict := deref(ctx, d["Encoding"]).(types.Dict); isDict {
+		if b, named := deref(ctx, dict["BaseEncoding"]).(types.Name); named {
+			if b != "MacRomanEncoding" {
+				return // a base pdfcpu reads, or one it refuses for its own reason
+			}
+			enc["Differences"] = append(spelled(&MacRomanEncoding, true), own...)
+			d["Encoding"] = enc
+			return
+		}
+	}
+	enc["Differences"] = append(spelled(&StandardEncoding, false), own...)
+	d["Encoding"] = enc
+}
+
+// spelled is table as /Differences runs. every says whether a code the table leaves at ".notdef" is written as
+// /.notdef: a spelled-out table has no base, so an unwritten code falls through to the face's own encoding — right
+// for StandardEncoding, which IS that, and wrong for any other table (MacRoman's 0xAD is .notdef, Standard's is
+// hyphen).
+func spelled(table *[256]string, every bool) types.Array {
+	if every {
+		diffs := types.Array{types.Integer(0)}
+		for _, n := range table {
+			diffs = append(diffs, types.Name(n))
+		}
+		return diffs
 	}
 	diffs := types.Array{}
-	for c := 0; c < len(StandardEncoding); c++ {
-		if StandardEncoding[c] == ".notdef" {
+	for c := 0; c < len(table); c++ {
+		if table[c] == ".notdef" {
 			continue
 		}
-		if c == 0 || StandardEncoding[c-1] == ".notdef" {
+		if c == 0 || table[c-1] == ".notdef" {
 			diffs = append(diffs, types.Integer(c))
 		}
-		diffs = append(diffs, types.Name(StandardEncoding[c]))
+		diffs = append(diffs, types.Name(table[c]))
 	}
-	enc["Differences"] = append(diffs, own...)
-	d["Encoding"] = enc
+	return diffs
 }
 
 func deref(ctx *model.Context, o types.Object) types.Object {
@@ -162,4 +204,43 @@ var StandardEncoding = [256]string{
 	"Lslash", "Oslash", "OE", "ordmasculine", ".notdef", ".notdef", ".notdef", ".notdef",
 	".notdef", "ae", ".notdef", ".notdef", ".notdef", "dotlessi", ".notdef", ".notdef",
 	"lslash", "oslash", "oe", "germandbls", ".notdef", ".notdef", ".notdef", ".notdef",
+}
+
+// MacRomanEncoding is PDF's MacRomanEncoding for a Type 1 font (ISO 32000-1 Annex D, Table D.2): 256 glyph names,
+// ".notdef" where it defines none — including the fifteen symbols (notequal … apple) the standard adds for TrueType
+// fonts only. Held equal to the checker's own table (veraPDF's) by uacheck's `TestTheWriteDoorSpellsTheEncodingTheCheckerReads`,
+// and equal to pdf.js's outside those fifteen (measured, /pending 1028).
+var MacRomanEncoding = [256]string{
+	".notdef", ".notdef", ".notdef", ".notdef", ".notdef", ".notdef", ".notdef", ".notdef",
+	".notdef", ".notdef", ".notdef", ".notdef", ".notdef", ".notdef", ".notdef", ".notdef",
+	".notdef", ".notdef", ".notdef", ".notdef", ".notdef", ".notdef", ".notdef", ".notdef",
+	".notdef", ".notdef", ".notdef", ".notdef", ".notdef", ".notdef", ".notdef", ".notdef",
+	"space", "exclam", "quotedbl", "numbersign", "dollar", "percent", "ampersand", "quotesingle",
+	"parenleft", "parenright", "asterisk", "plus", "comma", "hyphen", "period", "slash",
+	"zero", "one", "two", "three", "four", "five", "six", "seven",
+	"eight", "nine", "colon", "semicolon", "less", "equal", "greater", "question",
+	"at", "A", "B", "C", "D", "E", "F", "G",
+	"H", "I", "J", "K", "L", "M", "N", "O",
+	"P", "Q", "R", "S", "T", "U", "V", "W",
+	"X", "Y", "Z", "bracketleft", "backslash", "bracketright", "asciicircum", "underscore",
+	"grave", "a", "b", "c", "d", "e", "f", "g",
+	"h", "i", "j", "k", "l", "m", "n", "o",
+	"p", "q", "r", "s", "t", "u", "v", "w",
+	"x", "y", "z", "braceleft", "bar", "braceright", "asciitilde", ".notdef",
+	"Adieresis", "Aring", "Ccedilla", "Eacute", "Ntilde", "Odieresis", "Udieresis", "aacute",
+	"agrave", "acircumflex", "adieresis", "atilde", "aring", "ccedilla", "eacute", "egrave",
+	"ecircumflex", "edieresis", "iacute", "igrave", "icircumflex", "idieresis", "ntilde", "oacute",
+	"ograve", "ocircumflex", "odieresis", "otilde", "uacute", "ugrave", "ucircumflex", "udieresis",
+	"dagger", "degree", "cent", "sterling", "section", "bullet", "paragraph", "germandbls",
+	"registered", "copyright", "trademark", "acute", "dieresis", ".notdef", "AE", "Oslash",
+	".notdef", "plusminus", ".notdef", ".notdef", "yen", "mu", ".notdef", ".notdef",
+	".notdef", ".notdef", ".notdef", "ordfeminine", "ordmasculine", ".notdef", "ae", "oslash",
+	"questiondown", "exclamdown", "logicalnot", ".notdef", "florin", ".notdef", ".notdef", "guillemotleft",
+	"guillemotright", "ellipsis", "space", "Agrave", "Atilde", "Otilde", "OE", "oe",
+	"endash", "emdash", "quotedblleft", "quotedblright", "quoteleft", "quoteright", "divide", ".notdef",
+	"ydieresis", "Ydieresis", "fraction", "currency", "guilsinglleft", "guilsinglright", "fi", "fl",
+	"daggerdbl", "periodcentered", "quotesinglbase", "quotedblbase", "perthousand", "Acircumflex", "Ecircumflex", "Aacute",
+	"Edieresis", "Egrave", "Iacute", "Icircumflex", "Idieresis", "Igrave", "Oacute", "Ocircumflex",
+	".notdef", "Ograve", "Uacute", "Ucircumflex", "Ugrave", "dotlessi", "circumflex", "tilde",
+	"macron", "breve", "dotaccent", "ring", "cedilla", "hungarumlaut", "ogonek", "caron",
 }
