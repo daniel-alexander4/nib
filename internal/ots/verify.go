@@ -202,6 +202,26 @@ type BlockSource interface {
 	BlockHeader(ctx context.Context, height uint64) (merkleRoot []byte, t time.Time, err error)
 }
 
+// ErrUnaskedCalendar is a proof still waiting on calendars none of which is one Nib asks (DefaultCalendars): nothing
+// was asked, so nothing is known — not "pending", which is a calendar's answer (/pending 813, 992).
+var ErrUnaskedCalendar = errors.New("the proof waits on a calendar server Nib does not contact, so Nib asked no one " +
+	"whether it is confirmed yet; Nib asks only the calendars it stamps with")
+
+// calendarAsked reports whether a pending sequence's calendar is one Nib asks for an upgrade. A variable so the
+// package's tests can stand a local calendar in.
+var calendarAsked = isDefaultCalendar
+
+// isDefaultCalendar reports whether u is one of DefaultCalendars, a trailing slash aside.
+func isDefaultCalendar(u string) bool {
+	u = strings.TrimRight(u, "/")
+	for _, c := range DefaultCalendars {
+		if u == c {
+			return true
+		}
+	}
+	return false
+}
+
 // VerifyProof checks an .ots proof against a document digest. It confirms the
 // proof is for this document, upgrades any still-pending calendar commitments in
 // memory, then validates the Bitcoin attestation against the block sources,
@@ -259,11 +279,18 @@ func VerifyProof(ctx context.Context, client *http.Client, sources []BlockSource
 	// no answer at all, and folding it into "not yet" told the user their proof is unconfirmed
 	// when nib had simply failed to ask.
 	answeredNotYet := false
+	unasked := false
 	var upgradeErr error
 	for _, s := range p.seqs {
 		switch {
 		case s.height != 0:
 			attested = append(attested, s)
+			updated = append(updated, s)
+		case s.calURL != "" && !calendarAsked(s.calURL):
+			// The calendar is the untrusted file's choice: asking it tells whoever runs it that this proof was
+			// checked, and when (/pending 992, ADR-152's shape). Only the calendars Nib stamps with are asked.
+			pending = true
+			unasked = true
 			updated = append(updated, s)
 		case s.calURL != "":
 			pending = true
@@ -293,6 +320,9 @@ func VerifyProof(ctx context.Context, client *http.Client, sources []BlockSource
 		if pending {
 			if !answeredNotYet && upgradeErr != nil {
 				return nil, fmt.Errorf("could not ask the calendar server about this proof: %w", upgradeErr)
+			}
+			if !answeredNotYet && unasked {
+				return nil, ErrUnaskedCalendar
 			}
 			return &VerifyResult{State: StatePending}, nil
 		}

@@ -598,7 +598,9 @@ func (s *side) WriteTo(p []byte, addr net.Addr) (int, error) {
 		return 0, os.ErrDeadlineExceeded
 	default:
 	}
-	if s.learns {
+	// With connection ids on, the address rule is never asked (`route` decides every short header by its id first), so
+	// the table would only grow — every write, a Retry to a spoofed source included — for `Stats` (/pending 992).
+	if s.learns && !s.m.cidsOn.Load() {
 		s.m.learn(addr)
 	}
 	return s.m.pc.WriteTo(p, addr)
