@@ -212,8 +212,9 @@ func printable(s string) string {
 		}
 		b.WriteRune(r)
 	}
-	if b.Len() > 80 {
-		return b.String()[:80] + "…"
+	// Eighty characters, never eighty bytes (/pending 973): a byte cut can end inside one and leave a broken byte.
+	if r := []rune(b.String()); len(r) > 80 {
+		return string(r[:80]) + "…"
 	}
 	return b.String()
 }

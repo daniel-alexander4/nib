@@ -6388,7 +6388,8 @@ function renderInspection(got, tagged) {
   inspectSection('Fonts');
   if (!got.fonts.length) inspectLine('—', 'The file names no fonts.');
   for (const f of got.fonts) {
-    inspectLine(f.subtype || 'Font', f.name, f.unknown ? 'could not tell whether it is embedded' : (f.embedded ? 'embedded' : 'not embedded'));
+    const embedded = f.unknown ? 'could not tell whether it is embedded' : (f.embedded ? 'embedded' : 'not embedded');
+    inspectLine(f.subtype || 'Font', f.name, [embedded, takenNote(f.removed, f.cut)].filter(Boolean).join(' · '));
   }
   if (got.fontsCut) inspectLine('…', 'More fonts than Nib lists; the rest are not shown.');
   inspectSection('Tagging');
@@ -11035,7 +11036,28 @@ els.exportDocBtn.onclick = async () => {
   // exported as a different document from the facts the dialog shows (/pending 941 #5).
   const fetchAs = (format, baseRev, signal) => apiFetch('/api/export/document?' + ['format=' + format, 'title=' + encodeURIComponent(exportName),
     'redactionsPending=' + marks].concat(baseRev == null ? [] : ['baseRev=' + baseRev]).join('&'), { method: 'POST', docId: opDoc && opDoc.id, signal });
-  const first = await fetchAs('md');
+  // The first read is held per document (/pending 1004): a second press while it runs stops it, as Escape does, and
+  // after the same delay a format's read waits it says it is still working — a large book's read is long, and a press
+  // that looked inert started a second whole read whose dialog `openSaveAs` then refused.
+  if (owner.exportFirstRead) { owner.exportFirstRead.abort(); return; }
+  const reading = new AbortController();
+  owner.exportFirstRead = reading;
+  const onKey = (e) => { if (e.key === 'Escape') reading.abort(); };
+  document.addEventListener('keydown', onKey);
+  const still = setTimeout(() => {
+    if (stillHere() && !reading.signal.aborted) toast('Still reading the document — a long one takes a while. Press Document as… again or Escape to stop.', 8000);
+  }, EXPORT_STILL_MS);
+  let first;
+  try {
+    first = await fetchAs('md', null, reading.signal);
+  } catch (e) {
+    if (!reading.signal.aborted) throw e;
+  } finally {
+    clearTimeout(still);
+    document.removeEventListener('keydown', onKey);
+    if (owner.exportFirstRead === reading) owner.exportFirstRead = null;
+  }
+  if (reading.signal.aborted) { if (stillHere()) toast('Export stopped'); return; }
   if (!stillHere()) return;
   if (!first.ok) { toast(await errText(first, 'Could not export the document')); return; }
   const readAt = first.headers.get('X-Nib-Doc-Rev');
@@ -12213,7 +12235,9 @@ function enableObjectGestures(owner, n, o, b) {
   };
   b.addEventListener('pointerdown', (e) => {
     delete b.dataset.dragged; // a press is never the end of an earlier drag (a touch drag has no click to clear it)
-    if (e.button !== 0 || owner.objectsEditing || owner !== view) return;
+    if (e.button !== 0 || owner !== view) return;
+    // A drag while the last change is in flight does not start, and says so (/pending 979).
+    if (owner.objectsEditing) { objectNoticeFor(owner, 'Nib is still making the last change; try again when it is done.'); return; }
     mode = e.target.closest('.obj-resize') ? 'resize' : 'drag';
     // A burst of nudges on this picture is where a drag starts from. It is taken over only once the press travels
     // (pointermove): a plain click leaves it to be sent on its own timer.
@@ -12292,7 +12316,8 @@ function nudgeObject(ev, owner, n, o, b) {
   if (!sel || objectId(sel) !== objectId(o)) selectObject(owner, n, o, b);
   if (!o.movable) { objectNotice(`It cannot be moved: ${objectCauseSentence(o.moveWhy)}`); return true; }
   if ((ev.ctrlKey || ev.metaKey) && isDrawing(o)) { objectNotice('A drawing is moved, not resized.'); return true; }
-  if (owner.objectsEditing) return true;
+  // Said, not swallowed (/pending 979): a nudge while the last change is in flight is not sent.
+  if (owner.objectsEditing) { objectNoticeFor(owner, 'Nib is still making the last change; try again when it is done.'); return true; }
   const pending = owner.objectsNudge && owner.objectsNudge.id === objectId(o) ? owner.objectsNudge : null;
   if (!pending) dropObjectNudge(owner);
   const from = pending ? pending.box : o.box.slice();

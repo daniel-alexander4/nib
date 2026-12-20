@@ -45,7 +45,7 @@ const DESCRIPTION = {
     { key: 'Trapped', value: '', notText: true },
   ],
   xmp: { present: true, text: '<x:xmpmeta><dc:creator>Jane</dc:creator></x:xmpmeta>', elsewhere: 3 },
-  fonts: [{ name: 'Helvetica', subtype: 'Type1', embedded: false }],
+  fonts: [{ name: 'Helvetica', subtype: 'Type1', embedded: false }, { name: 'EvilFace', subtype: 'Type1', embedded: true, removed: 1 }],
   scan: { findings: [{ severity: 'high', detail: 'Document-level JavaScript', page: 0 }] },
 };
 
@@ -65,6 +65,8 @@ test('Inspect shows each value the file chose as text, and says what was taken o
   assert.ok(body.querySelector('pre').textContent.includes('<dc:creator>'), 'the XMP packet is not shown as text');
   assert.ok(text.includes('XMP on 3 page(s)'), 'the other packets are not counted');
   assert.ok(text.includes('Helvetica') && text.includes('not embedded'), 'the font row is missing');
+  // A font's name is text the file chose too, and what cleaning took from it is said (/pending 973).
+  assert.ok(text.includes('embedded · 1 hidden character(s) taken out'), 'what was taken out of a font name is not said');
   assert.ok(text.includes('The file says it is tagged'), 'the tagging line ignored the document\'s own answer');
   assert.ok(text.includes('Document-level JavaScript'), 'the scan findings are missing');
 });

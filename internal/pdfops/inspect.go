@@ -63,6 +63,8 @@ type FontRow struct {
 	Subtype  string `json:"subtype"`
 	Embedded bool   `json:"embedded"`
 	Unknown  bool   `json:"unknown,omitempty"` // whether it is embedded could not be read
+	Cut      bool   `json:"cut,omitempty"`     // the name or the subtype was longer than Nib shows
+	Removed  int    `json:"removed,omitempty"` // characters Clean dropped from the name and the subtype
 }
 
 const (
@@ -127,7 +129,7 @@ func inspectInfo(xt *model.XRefTable) ([]InfoEntry, bool) {
 		keys, cut = keys[:inspectMaxInfo], true
 	}
 	for _, k := range keys {
-		key, _, kRemoved := inspectShown(k, 200)
+		key, kCut, kRemoved := inspectShown(k, 200)
 		e := InfoEntry{Key: key, Removed: kRemoved}
 		o, _ := xt.Dereference(info[k])
 		switch v := o.(type) {
@@ -143,6 +145,7 @@ func inspectInfo(xt *model.XRefTable) ([]InfoEntry, bool) {
 		default:
 			e.NotText = true
 		}
+		e.Cut = e.Cut || kCut // a key shown in part is said as a value is (/pending 973)
 		rows = append(rows, e)
 	}
 	return rows, cut
@@ -181,7 +184,13 @@ func inspectXMP(xt *model.XRefTable, root types.Dict) XMPPacket {
 	}
 	text := string(sd.Content)
 	if len(text) > inspectMaxXMP {
-		text, p.Cut = text[:inspectMaxXMP], true
+		// At a character's first byte (/pending 973): a cut inside one leaves a broken byte that Clean takes out and
+		// the window would count as hidden.
+		n := inspectMaxXMP
+		for n > 0 && !utf8.RuneStart(text[n]) {
+			n--
+		}
+		text, p.Cut = text[:n], true
 	}
 	p.Text, _, p.Removed = inspectShown(text, len(text)+1)
 	return p
@@ -190,7 +199,6 @@ func inspectXMP(xt *model.XRefTable, root types.Dict) XMPPacket {
 func inspectFonts(xt *model.XRefTable) ([]FontRow, bool) {
 	seen := map[FontRow]bool{}
 	rows := []FontRow{}
-	cut := false
 	for objNr, e := range xt.Table {
 		if e == nil || e.Free {
 			continue
@@ -204,10 +212,16 @@ func inspectFonts(xt *model.XRefTable) ([]FontRow, bool) {
 		}
 		row := FontRow{Name: "(unnamed)"}
 		if n := d.NameEntry("BaseFont"); n != nil {
-			row.Name, _, _ = inspectShown(*n, 200)
+			var cut bool
+			var removed int
+			row.Name, cut, removed = inspectShown(*n, 200)
+			row.Cut, row.Removed = row.Cut || cut, row.Removed+removed
 		}
 		if st := d.NameEntry("Subtype"); st != nil {
-			row.Subtype, _, _ = inspectShown(*st, 40)
+			var cut bool
+			var removed int
+			row.Subtype, cut, removed = inspectShown(*st, 40)
+			row.Cut, row.Removed = row.Cut || cut, row.Removed+removed
 		}
 		if emb, err := font.Embedded(xt, d, objNr); err != nil {
 			row.Unknown = true
@@ -217,14 +231,12 @@ func inspectFonts(xt *model.XRefTable) ([]FontRow, bool) {
 		if seen[row] {
 			continue
 		}
-		if len(rows) == inspectMaxFonts {
-			cut = true
-			continue
-		}
 		seen[row] = true
 		rows = append(rows, row)
 	}
-	// Sorted, because xt.Table is a map: the same document must list its fonts in the same order every time.
+	// Sorted, because xt.Table is a map: the same document must list its fonts in the same order every time — and
+	// the SAME fonts, so the cap is taken after the sort, never during the walk (/pending 973). The order is total
+	// over every field, or two rows differing only in one the comparator skips would swap from run to run.
 	sort.Slice(rows, func(i, j int) bool {
 		a, b := rows[i], rows[j]
 		if a.Name != b.Name {
@@ -233,7 +245,19 @@ func inspectFonts(xt *model.XRefTable) ([]FontRow, bool) {
 		if a.Subtype != b.Subtype {
 			return a.Subtype < b.Subtype
 		}
-		return !a.Embedded && b.Embedded
+		if a.Embedded != b.Embedded {
+			return !a.Embedded
+		}
+		if a.Unknown != b.Unknown {
+			return !a.Unknown
+		}
+		if a.Cut != b.Cut {
+			return !a.Cut
+		}
+		return a.Removed < b.Removed
 	})
-	return rows, cut
+	if len(rows) > inspectMaxFonts {
+		return rows[:inspectMaxFonts], true
+	}
+	return rows, false
 }
