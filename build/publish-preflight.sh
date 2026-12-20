@@ -34,9 +34,28 @@ if ! git diff --quiet HEAD --; then
   refuse "tracked files differ from HEAD ($(git diff --name-only HEAD -- | head -5 | tr '\n' ' ')) — the binaries would be built from code the tag does not point at. Commit or set the change aside first."
 fi
 
+# What `//go:embed` reads, from the directives themselves (/pending 1005): an ignored `.bcmap` beside
+# `internal/cmapres/cmapres.go`'s `bcmap/*.bcmap` ships as surely as an ignored `.go` file. Each
+# pattern is taken relative to its file's directory (`all:` dropped); a test file's embed is not a
+# build input.
+embeds=()
+set -f
+while IFS= read -r line; do
+  file="${line%%:*}"
+  rest="${line#*:}"
+  rest="${rest#*:}"
+  rest="${rest#//go:embed}"
+  dir=""
+  case "$file" in */*) dir="${file%/*}/" ;; esac
+  for pat in $rest; do
+    embeds+=("$dir${pat#all:}")
+  done
+done < <(git grep -n --full-name -e '^//go:embed' -- '*.go' ':(exclude)*_test.go' || true)
+set +f
+
 # Untracked source that `go build` or the embedded web assets would pick up. Not every untracked
 # file: a scratch note in the root changes nothing the build reads.
-stray="$(git ls-files --others --exclude-standard -- '*.go' 'go.mod' 'go.sum' 'web/' 'build/nfpm.yaml' | head -5)"
+stray="$(git ls-files --others --exclude-standard -- '*.go' 'go.mod' 'go.sum' 'web/' 'build/nfpm.yaml' "${embeds[@]}" | head -5)"
 [ -z "$stray" ] || refuse "untracked files the build would read: $(printf '%s' "$stray" | tr '\n' ' ')— commit or remove them first."
 
 # The same files when git is told to IGNORE them: ignoring a file hides it from git, not from the
@@ -48,7 +67,7 @@ while IFS= read -r f; do
     *) case "/$f" in */.*|*/_*|*/testdata/*) continue ;; esac ;;
   esac
   hidden="$hidden$f "
-done < <(git ls-files --others --ignored --exclude-standard -- '*.go' 'go.mod' 'go.sum' 'web/' 'build/nfpm.yaml')
+done < <(git ls-files --others --ignored --exclude-standard -- '*.go' 'go.mod' 'go.sum' 'web/' 'build/nfpm.yaml' "${embeds[@]}")
 [ -z "$hidden" ] || refuse "ignored files the build would read: $(printf '%s' "$hidden" | cut -d' ' -f1-5) — git ignores them (.gitignore or .git/info/exclude) and the compiler does not, so the release would hold code no clone of its tag has. Track them or move them out of the tree first."
 
 # The version being published is the one the tagged commit carries.

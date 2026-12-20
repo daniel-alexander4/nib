@@ -48,6 +48,7 @@ func TestExportFidelityCorpus(t *testing.T) {
 	unexplainedCauses := map[string]int{}
 	lostKinds := map[string]int{} // what the lost characters ARE, by class: a count, never a character
 	var perPage []time.Duration
+	missing := 0 // listed files that could not be opened: unlike a document that would not read, not a measurement
 	for _, line := range strings.Split(strings.ReplaceAll(string(raw), "\r", ""), "\n") {
 		path := strings.TrimSpace(line)
 		if path == "" || strings.HasPrefix(path, "#") {
@@ -55,7 +56,7 @@ func TestExportFidelityCorpus(t *testing.T) {
 		}
 		data, err := os.ReadFile(path)
 		if err != nil {
-			tot.unreadable++
+			missing++
 			continue
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
@@ -207,6 +208,12 @@ func TestExportFidelityCorpus(t *testing.T) {
 	}
 	fmt.Printf("EXPORTFIDELITY order: treePages=%d sequenceDiffers=%d (the pages an order-sensitive check would move to tree-incomplete)\n", tot.treePages, tot.orderDiffers)
 	fmt.Printf("EXPORTFIDELITY time: slowest document %s, median per-reference-page-unit %s\n", tot.slowest.Round(time.Millisecond), med.Round(time.Microsecond))
+	// A run over no document, or over a list some of whose files are gone, measured something other than the list
+	// (/pending 1005): NOT RUN, never a quiet pass.
+	if tot.docs == 0 || missing > 0 {
+		fmt.Printf("EXPORTFIDELITY verdict=NOT-RUN docs=%d missing=%d (listed files that could not be opened)\n", tot.docs, missing)
+		t.Errorf("not a measurement of the list: %d documents read, %d listed files missing", tot.docs, missing)
+	}
 }
 
 // seq is a page's words in the order its blocks hold them.

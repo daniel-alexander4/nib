@@ -23,5 +23,10 @@ LIST="${NIB_EXPORTFIDELITY_LIST:-$HOME/nib/export-corpus.txt}"
 nib_corpus_check "$LIST"
 
 echo "$(cat VERSION 2>/dev/null || echo dev) · $(grep -vc '^\s*\(#\|$\)' "$LIST") documents · list sha256 $(sha256sum "$LIST" | cut -c1-12)"
-NIB_EXPORTFIDELITY_LIST="$LIST" go test ./internal/docmodel/read/ -run TestExportFidelityCorpus -count=1 -timeout 6h -v 2>&1 | grep -E '^(EXPORTFIDELITY|--- (FAIL|SKIP)|FAIL|ok|panic)'
-exit "${PIPESTATUS[0]}"
+out="$(NIB_EXPORTFIDELITY_LIST="$LIST" go test ./internal/docmodel/read/ -run TestExportFidelityCorpus -count=1 -timeout 6h -v 2>&1)"
+status=$?
+printf '%s\n' "$out" | grep -E '^(EXPORTFIDELITY|--- (FAIL|SKIP)|FAIL|ok|panic)'
+# NOT RUN is exit 3, as the maths corpus instrument answers it: a list whose files are gone, or that read no document,
+# measured nothing.
+case "$out" in *"EXPORTFIDELITY verdict=NOT-RUN"*) exit 3 ;; esac
+exit "$status"

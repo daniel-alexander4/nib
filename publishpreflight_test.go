@@ -125,6 +125,26 @@ func TestThePublishPreflightRefuses(t *testing.T) {
 			}
 		}, "1.2.3", true, ""},
 		{"a scratch note the build never reads is not a refusal", func() { write("notes.txt", "x") }, "1.2.3", true, ""},
+		// /pending 1005: what a //go:embed directive reads is a build input, whatever its extension.
+		{"an ignored file a //go:embed pattern reads", func() {
+			write("res/res.go", "package res\n\nimport _ \"embed\"\n\n//go:embed data/*\nvar b []byte\n")
+			write(".gitignore", "local-only.go\n.scratch/\n*.bin\n")
+			write("res/data/kept.txt", "kept\n")
+			git("add", "res/res.go", ".gitignore", "res/data/kept.txt")
+			git("commit", "-q", "-m", "embed")
+			write("res/data/stray.bin", "x")
+		}, "1.2.3", false, "ignored files the build would read"},
+		{"with it gone, clean again", func() {
+			if err := os.Remove(filepath.Join(dir, "res/data/stray.bin")); err != nil {
+				t.Fatal(err)
+			}
+		}, "1.2.3", true, ""},
+		{"an untracked file a //go:embed pattern reads", func() { write("res/data/new.txt", "x") }, "1.2.3", false, "untracked files the build would read"},
+		{"with that gone, clean again", func() {
+			if err := os.Remove(filepath.Join(dir, "res/data/new.txt")); err != nil {
+				t.Fatal(err)
+			}
+		}, "1.2.3", true, ""},
 		{"a version HEAD does not carry", func() {}, "1.2.4", false, "VERSION"},
 		{"an uncommitted edit to a tracked file", func() { write("main.go", "package main // edited\n") }, "1.2.3", false, "tracked files differ"},
 		{"a staged but uncommitted edit", func() { git("add", "main.go") }, "1.2.3", false, "tracked files differ"},
