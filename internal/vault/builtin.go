@@ -34,7 +34,7 @@ func parseAuthorizedKeys(raw string) []string {
 // slots, sealing key to it. Such slots record no private-key path — OpenSSH
 // locates the private half among the local ~/.ssh keys at unlock time. A
 // malformed line is skipped rather than failing vault creation.
-func sealBuiltins(key []byte, slots []Slot) []Slot {
+func sealBuiltins(key []byte, slots []Slot, pq string) []Slot {
 	seen := map[string]bool{}
 	for _, s := range slots {
 		seen[keyID(s.PubKey)] = true
@@ -44,7 +44,7 @@ func sealBuiltins(key []byte, slots []Slot) []Slot {
 		if id == "" || seen[id] {
 			continue
 		}
-		wrapped, err := sshkey.Wrap(key, bk)
+		wrapped, err := sealKey(key, bk, pq)
 		if err != nil {
 			continue // a bad builtin line just isn't enrolled
 		}

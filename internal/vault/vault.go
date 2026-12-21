@@ -108,6 +108,10 @@ type envelope struct {
 	Cipher  []byte `json:"cipher"`
 	SSH     []Slot `json:"ssh,omitempty"`
 	KDF     *kdf   `json:"kdf,omitempty"` // v1 only
+	// PQ is the vault's post-quantum recipient (ADR-251): set, the file is version 3 and every slot is sealed inside
+	// its layer. LAST, after the fields headOf reads from the file's first bytes: a 1,959-character recipient ahead of
+	// `nonce` would push the nonce out of generationHead and silently turn the stale-copy check off.
+	PQ string `json:"pq,omitempty"`
 }
 
 // kdf is the v1 password key-derivation, kept for migration reads.
@@ -460,12 +464,18 @@ const maxRecent = 10
 // to every `[]byte` a returned struct carries. `Images`, `BuiltinImages` and `Image` were the three
 // that did not, and the sentence above was what said they should (/pending 567).
 type Vault struct {
-	mu       sync.Mutex
-	path     string
-	key      []byte // content key
-	ssh      []Slot
-	current  string // PubKey of the slot that unlocked this session
-	contents Contents
+	mu      sync.Mutex
+	path    string
+	key     []byte // content key
+	ssh     []Slot
+	current string // PubKey of the slot that unlocked this session
+	// opened is the path of the SSH key that unlocked this session ("" for one found in ~/.ssh by no recorded path):
+	// a new post-quantum key file is written beside it (ADR-251).
+	opened string
+	// pq is the post-quantum recipient every slot is sealed inside ("" for a version-2 vault) and pqFile where this
+	// session found or wrote its identity file. Guarded by mu.
+	pq, pqFile string
+	contents   Contents
 	// builtinImages are signatures shipped in the binary, decrypted this session
 	// from a built-in key. They appear in the library read-only and are never
 	// persisted (Save writes only contents).
@@ -726,17 +736,32 @@ func OpenSSHAt(dir, keyPath string, passphrase []byte) (*Vault, error) {
 	if env.Version < 2 || len(env.SSH) == 0 {
 		return nil, ErrNeedsMigration
 	}
-	var slotErr error
+	var slotErr, pqErr error
 	undecryptable := false
 	for i, slot := range env.SSH {
 		// The SUPPLIED path only. unwrapSlot would also sweep ~/.ssh and try the slot's
 		// own recorded path, and either would make "the key you pointed at opened it"
 		// untrue — the KeyPath rewrite below would then record a path that did not do
 		// the unwrapping.
-		key, uerr := sshkey.Unwrap(slot.Wrapped, keyPath, slot.PubKey, passphrase)
+		inner, uerr := sshkey.Unwrap(slot.Wrapped, keyPath, slot.PubKey, passphrase)
 		if uerr != nil {
 			if slotErr == nil || errors.Is(uerr, sshkey.ErrWrongPassphrase) || errors.Is(uerr, sshkey.ErrPassphraseRequired) {
 				slotErr = uerr
+			}
+			continue
+		}
+		// The post-quantum key file is looked for beside the key pointed at first (ADR-251).
+		pqFile := ""
+		if env.PQ != "" {
+			pqFile = pqLookup(env.PQ, keyPath, env.SSH)
+		}
+		key, perr := openPQ(inner, env.PQ, pqFile)
+		if env.PQ != "" {
+			zero(inner)
+		}
+		if perr != nil {
+			if pqErr == nil {
+				pqErr = perr
 			}
 			continue
 		}
@@ -754,7 +779,20 @@ func OpenSSHAt(dir, keyPath string, passphrase []byte) (*Vault, error) {
 			return nil, fmt.Errorf("%w: corrupt vault contents: %w", ErrUnreadable, derr)
 		}
 		env.SSH[i].KeyPath = keyPath // the repair
-		v := &Vault{path: Path(dir), key: key, ssh: env.SSH, current: slot.PubKey, contents: c, builtinImages: loadBuiltinSignatures(), gen: env.Gen, onDisk: env.Gen, seen: env.Nonce}
+		// And the post-quantum key file goes beside the key pointed at, when it was found elsewhere (ADR-251): the slot
+		// no longer records the old folder, so the next launch would not look there.
+		if want := PQFileBeside(keyPath, env.PQ); env.PQ != "" && pqFile != want {
+			id, rerr := readPQIdentity(pqFile)
+			if rerr == nil {
+				rerr = writePQIdentity(want, id)
+			}
+			if rerr != nil {
+				zero(key)
+				return nil, fmt.Errorf("could not copy the vault's post-quantum key file beside %s: %w", keyPath, rerr)
+			}
+			pqFile = want
+		}
+		v := &Vault{path: Path(dir), key: key, ssh: env.SSH, current: slot.PubKey, opened: keyPath, pq: env.PQ, pqFile: pqFile, contents: c, builtinImages: loadBuiltinSignatures(), gen: env.Gen, onDisk: env.Gen, seen: env.Nonce}
 		// Saved immediately: an unlock that did not persist the new path leaves the user
 		// in key-missing on the next launch, having been told it was fixed.
 		//
@@ -770,7 +808,7 @@ func OpenSSHAt(dir, keyPath string, passphrase []byte) (*Vault, error) {
 		}
 		return v, nil
 	}
-	return nil, noSlotOpened(slotErr, undecryptable)
+	return nil, noSlotOpened(slotErr, undecryptable, pqErr)
 }
 
 // openSSH unlocks via the enrolled SSH slots. passphrase nil is the promptless
@@ -786,15 +824,29 @@ func openSSH(dir string, passphrase []byte) (*Vault, error) {
 	if env.Version < 2 || len(env.SSH) == 0 {
 		return nil, ErrNeedsMigration
 	}
-	var slotErr error
+	var slotErr, pqErr error
 	undecryptable := false
 	for _, slot := range env.SSH {
-		key, ok, uerr := unwrapSlot(slot, passphrase)
+		inner, opened, ok, uerr := unwrapSlot(slot, passphrase)
 		if !ok {
 			if slotErr == nil || errors.Is(uerr, sshkey.ErrWrongPassphrase) || errors.Is(uerr, sshkey.ErrPassphraseRequired) {
 				slotErr = uerr
 			}
 			continue // no available private key for this slot — try the next
+		}
+		pqFile := ""
+		if env.PQ != "" {
+			pqFile = pqLookup(env.PQ, opened, env.SSH)
+		}
+		key, perr := openPQ(inner, env.PQ, pqFile)
+		if env.PQ != "" {
+			zero(inner)
+		}
+		if perr != nil {
+			if pqErr == nil {
+				pqErr = perr
+			}
+			continue
 		}
 		plain, err := decrypt(key, env.Nonce, env.Cipher)
 		if err != nil {
@@ -809,9 +861,19 @@ func openSSH(dir string, passphrase []byte) (*Vault, error) {
 			zero(key) // discard path: the unwrapped content key won't be retained — scrub it too
 			return nil, fmt.Errorf("%w: corrupt vault contents: %w", ErrUnreadable, err)
 		}
-		return &Vault{path: Path(dir), key: key, ssh: env.SSH, current: slot.PubKey, contents: c, builtinImages: loadBuiltinSignatures(), gen: env.Gen, onDisk: env.Gen, seen: env.Nonce}, nil
+		return &Vault{path: Path(dir), key: key, ssh: env.SSH, current: slot.PubKey, opened: openedPath(slot, opened), pq: env.PQ, pqFile: pqFile, contents: c, builtinImages: loadBuiltinSignatures(), gen: env.Gen, onDisk: env.Gen, seen: env.Nonce}, nil
 	}
-	return nil, noSlotOpened(slotErr, undecryptable)
+	return nil, noSlotOpened(slotErr, undecryptable, pqErr)
+}
+
+// openedPath is the key file that unlocked a session, as a post-quantum key file is placed beside it: the path the SSH
+// layer opened with. A builtin slot's key found in ~/.ssh is recorded at no path and answers "" (PQFileBeside then names
+// ~/.ssh, the same folder).
+func openedPath(slot Slot, opened string) string {
+	if slot.KeyPath == "" && opened != "" {
+		return ""
+	}
+	return opened
 }
 
 // Migrate converts an old password vault to an SSH-sealed one: it decrypts with
@@ -916,10 +978,14 @@ var errUndecryptable = fmt.Errorf("%w: a key this vault is sealed to was found, 
 // the user was sent to find a key that had just been found. It is asked first: another slot's
 // passphrase prompt cannot repair a file the key in hand already failed to read. Otherwise the most
 // actionable slot failure wins — a wrong passphrase, then a locked key, else a missing one.
-func noSlotOpened(slotErr error, undecryptable bool) error {
+func noSlotOpened(slotErr error, undecryptable bool, pqErr error) error {
 	switch {
 	case undecryptable:
 		return errUndecryptable
+	case pqErr != nil:
+		// An SSH key opened its slot and the post-quantum key file was not there, or not this vault's (ADR-251): the
+		// file is named, because it is the one thing missing and no other slot's passphrase brings it back.
+		return pqErr
 	case errors.Is(slotErr, sshkey.ErrWrongPassphrase):
 		return ErrWrongPassphrase
 	case errors.Is(slotErr, sshkey.ErrPassphraseRequired):
@@ -929,11 +995,11 @@ func noSlotOpened(slotErr error, undecryptable bool) error {
 	}
 }
 
-// unwrapSlot recovers the content key for a slot. It tries the slot's recorded
-// private-key path first, then the local ~/.ssh keys — so a builtin slot, which
-// records no path, still unlocks on a machine holding its private half. The
-// first key that decrypts wins.
-func unwrapSlot(slot Slot, passphrase []byte) (key []byte, ok bool, err error) {
+// unwrapSlot peels a slot's SSH layer: for a version-2 vault that is the content key, for a version-3 one the
+// post-quantum layer inside it (openPQ peels that). It tries the slot's recorded private-key path first, then the local
+// ~/.ssh keys — so a builtin slot, which records no path, still unlocks on a machine holding its private half. The
+// first key that decrypts wins, and path is the key file that did.
+func unwrapSlot(slot Slot, passphrase []byte) (key []byte, path string, ok bool, err error) {
 	tried := map[string]bool{}
 	try := func(p string) bool {
 		if p == "" || tried[p] {
@@ -942,7 +1008,7 @@ func unwrapSlot(slot Slot, passphrase []byte) (key []byte, ok bool, err error) {
 		tried[p] = true
 		k, e := sshkey.Unwrap(slot.Wrapped, p, slot.PubKey, passphrase)
 		if e == nil {
-			key, ok = k, true
+			key, path, ok = k, p, true
 			return true
 		}
 		// Keep the most actionable failure: a passphrase-related error beats a
@@ -953,18 +1019,18 @@ func unwrapSlot(slot Slot, passphrase []byte) (key []byte, ok bool, err error) {
 		return false
 	}
 	if try(slot.KeyPath) {
-		return key, true, nil
+		return key, path, true, nil
 	}
 	// The ~/.ssh candidate sweep is a promptless convenience; a user-supplied
 	// passphrase is for the enrolled key path only, so don't apply it to others.
 	if passphrase == nil {
 		for _, p := range sshkey.Candidates() {
 			if try(p) {
-				return key, true, nil
+				return key, path, true, nil
 			}
 		}
 	}
-	return nil, false, err
+	return nil, "", false, err
 }
 
 // newSealed builds a Vault with a fresh content key sealed to pubLine and to
@@ -974,11 +1040,18 @@ func unwrapSlot(slot Slot, passphrase []byte) (key []byte, ok bool, err error) {
 // vault returned by Create or Migrate showed an embedkeys build's signatures only after the next
 // unlock: the same session that sealed the vault to the builtin keys could not use what they open.
 func newSealed(path, pubLine, keyPath string, c Contents) (*Vault, error) {
+	// The post-quantum key file first, beside the key the vault is sealed to (ADR-251): it is written and read back
+	// before anything is sealed to it. A vault whose first save then fails leaves the file behind, unused — it is
+	// never removed, because a save that failed after its rename would leave a vault sealed to it.
+	pq, pqFile, err := newPQIdentity(keyPath)
+	if err != nil {
+		return nil, fmt.Errorf("could not write the vault's post-quantum key file: %w", err)
+	}
 	key := make([]byte, keyLen)
 	if _, err := rand.Read(key); err != nil {
 		return nil, err
 	}
-	wrapped, err := sshkey.Wrap(key, pubLine)
+	wrapped, err := sealKey(key, pubLine, pq)
 	if err != nil {
 		// A content key that will never seal anything, but the package zeroes secret
 		// material on every other path and an exception nobody wrote down is how the
@@ -986,12 +1059,15 @@ func newSealed(path, pubLine, keyPath string, c Contents) (*Vault, error) {
 		zero(key)
 		return nil, err
 	}
-	slots := sealBuiltins(key, []Slot{{PubKey: pubLine, KeyPath: keyPath, Wrapped: wrapped}})
+	slots := sealBuiltins(key, []Slot{{PubKey: pubLine, KeyPath: keyPath, Wrapped: wrapped}}, pq)
 	return &Vault{
 		path:          path,
 		key:           key,
 		ssh:           slots,
 		current:       pubLine,
+		opened:        keyPath,
+		pq:            pq,
+		pqFile:        pqFile,
 		contents:      c,
 		builtinImages: loadBuiltinSignatures(),
 		// A key minted a moment ago has opened nothing yet. Migrate's write replaces the password
@@ -1042,7 +1118,7 @@ func (v *Vault) AddKey(pubLine, keyPath string) error {
 			return ErrKeyExists
 		}
 	}
-	wrapped, err := sshkey.Wrap(v.key, pubLine)
+	wrapped, err := sealKey(v.key, pubLine, v.pq)
 	if err != nil {
 		return fmt.Errorf("%w: %v", ErrBadKey, err)
 	}
@@ -1113,7 +1189,7 @@ func (v *Vault) RemoveKey(pubLine string) error {
 	if _, err := rand.Read(newKey); err != nil {
 		return err
 	}
-	kept, err := resealSlots(newKey, v.ssh, idx)
+	kept, err := resealSlots(newKey, v.ssh, idx, v.pq)
 	if err != nil {
 		zero(newKey)
 		return err
@@ -1150,13 +1226,13 @@ func sameArray(a, b []byte) bool {
 // names the slot by what the user can recognise — the key's comment, else where its private half
 // was recorded, else its position — and nothing else: not the line, not the sealing library's
 // own error, which quotes the line back.
-func resealSlots(key []byte, slots []Slot, drop int) ([]Slot, error) {
+func resealSlots(key []byte, slots []Slot, drop int, pq string) ([]Slot, error) {
 	out := make([]Slot, 0, len(slots))
 	for i, s := range slots {
 		if i == drop {
 			continue
 		}
-		wrapped, err := sshkey.Wrap(key, s.PubKey)
+		wrapped, err := sealKey(key, s.PubKey, pq)
 		if err != nil {
 			return nil, fmt.Errorf("%w: %s", ErrKeyNotSealable, slotName(i, s))
 		}
@@ -1244,12 +1320,37 @@ func Validate(raw []byte) error {
 	}
 
 	var locked bool
+	var pqErr error
 	for _, slot := range env.SSH {
-		key, ok, uerr := unwrapSlot(slot, nil)
+		inner, opened, ok, uerr := unwrapSlot(slot, nil)
 		if !ok {
-			// Present-but-locked is a candidate; no key at all is not.
+			// Present-but-locked is a candidate; no key at all is not. A version-3 backup's locked slot is one only
+			// with its post-quantum key file beside the key (ADR-251): without it the import would replace a working
+			// vault with one this machine cannot open, and nothing below could have said so.
 			if errors.Is(uerr, sshkey.ErrPassphraseRequired) || errors.Is(uerr, sshkey.ErrWrongPassphrase) {
-				locked = true
+				if env.PQ == "" {
+					locked = true
+				} else if f := pqLookup(env.PQ, slot.KeyPath, env.SSH); f != "" {
+					if _, serr := os.Stat(f); serr == nil {
+						locked = true
+					} else if pqErr == nil {
+						pqErr = &PQKeyMissingError{Path: f}
+					}
+				}
+			}
+			continue
+		}
+		pqFile := ""
+		if env.PQ != "" {
+			pqFile = pqLookup(env.PQ, openedPath(slot, opened), env.SSH)
+		}
+		key, perr := openPQ(inner, env.PQ, pqFile)
+		if env.PQ != "" {
+			zero(inner)
+		}
+		if perr != nil {
+			if pqErr == nil {
+				pqErr = perr
 			}
 			continue
 		}
@@ -1275,6 +1376,18 @@ func Validate(raw []byte) error {
 	}
 	if locked {
 		return nil
+	}
+	if pqErr != nil {
+		var miss *PQKeyMissingError
+		if errors.As(pqErr, &miss) {
+			if miss.Wrong {
+				return fmt.Errorf("%w: this backup needs its own post-quantum key file at %s, and the file there is "+
+					"another vault's; nothing was replaced", ErrPQKeyMissing, miss.Path)
+			}
+			return fmt.Errorf("%w: this backup needs its post-quantum key file at %s — copy it there from where the "+
+				"backup was made, then restore again; nothing was replaced", ErrPQKeyMissing, miss.Path)
+		}
+		return pqErr
 	}
 	return errors.New("this backup is sealed to a key this machine does not have")
 }
@@ -2076,7 +2189,7 @@ func (v *Vault) refresh() (olderCopy bool, err error) {
 	if err != nil {
 		return false, fmt.Errorf("%w: %w", ErrChangedElsewhere, err)
 	}
-	if env.Gen != v.onDisk {
+	if env.Gen != v.onDisk || env.PQ != v.pq {
 		return false, ErrChangedElsewhere
 	}
 	plain, err := decrypt(v.key, env.Nonce, env.Cipher)
@@ -2092,8 +2205,17 @@ func (v *Vault) refresh() (olderCopy bool, err error) {
 	return false, nil
 }
 
-// envelopeVersion is what this build writes, and the highest it will open.
-const envelopeVersion = 2
+// envelopeVersion is the highest version this build opens, and what it writes for a vault with the post-quantum layer
+// (ADR-251). A vault without it is still written as version 2 (envelopeVersionFor) until EnsurePostQuantum gives it one.
+const envelopeVersion = 3
+
+// envelopeVersionFor is the version a vault is written as: 3 with the post-quantum layer, else 2.
+func envelopeVersionFor(pq string) int {
+	if pq != "" {
+		return envelopeVersion
+	}
+	return 2
+}
 
 // decodeContents parses a decrypted payload and refuses one written by a newer Nib.
 //
@@ -2164,7 +2286,7 @@ func (v *Vault) save() error {
 	if err != nil {
 		return err
 	}
-	out, err := json.Marshal(envelope{Version: envelopeVersion, Gen: v.gen, Nonce: nonce, Cipher: ct, SSH: v.ssh})
+	out, err := json.Marshal(envelope{Version: envelopeVersionFor(v.pq), Gen: v.gen, Nonce: nonce, Cipher: ct, SSH: v.ssh, PQ: v.pq})
 	if err != nil {
 		return err
 	}
@@ -2220,7 +2342,7 @@ func (v *Vault) beforeReplacing(staged string) error {
 	if err := json.Unmarshal(raw, &env); err != nil {
 		return fmt.Errorf("the new vault file did not read back as a vault, so the old one was kept: %w", err)
 	}
-	same := env.Version == envelopeVersion && env.Gen == v.gen && len(env.SSH) == len(v.ssh)
+	same := env.Version == envelopeVersionFor(v.pq) && env.PQ == v.pq && env.Gen == v.gen && len(env.SSH) == len(v.ssh)
 	for i := 0; same && i < len(env.SSH); i++ {
 		same = env.SSH[i].PubKey == v.ssh[i].PubKey && bytes.Equal(env.SSH[i].Wrapped, v.ssh[i].Wrapped)
 	}
@@ -2384,6 +2506,7 @@ func (v *Vault) mutateLocked(apply func()) error {
 	// bytes so one that wrote into it in place is undone too. A header alone is the shallow copy
 	// the two sections above are about.
 	keyBefore, genBefore, unprovenBefore := v.key, v.gen, v.unproven
+	pqBefore, pqFileBefore := v.pq, v.pqFile
 	keyBytes := append([]byte(nil), v.key...)
 	defer zero(keyBytes)
 
@@ -2420,6 +2543,7 @@ func (v *Vault) mutateLocked(apply func()) error {
 	v.key = keyBefore
 	copy(v.key, keyBytes)
 	v.gen, v.unproven = genBefore, unprovenBefore
+	v.pq, v.pqFile = pqBefore, pqFileBefore
 	return serr
 }
 

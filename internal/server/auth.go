@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"net/http"
 	"net/url"
 	"os"
@@ -107,6 +108,9 @@ func (s *Server) adoptVault(v *vault.Vault) {
 	}
 	s.mu.Unlock()
 	if fresh {
+		// The post-quantum layer first (ADR-251), on the value this process now holds and before anything else writes
+		// it: a version-2 vault is given the layer and a new content key here, and one that has it is left alone.
+		s.upgradeToPostQuantum(v)
 		// The queue is TAKEN here, under the hold `queuePendingOpen` re-checks the vault under, and its
 		// documents are opened on their own goroutine (/pending 970): a queued conversion waits for the gate
 		// as long as it takes (`WaitForever`), and the unlock route — holding `setupMu` — waited with it.
@@ -249,15 +253,34 @@ func requirePublicLoopback(next http.HandlerFunc) http.HandlerFunc {
 	}
 }
 
+// upgradeToPostQuantum gives the adopted vault the post-quantum layer (ADR-251) where it has none. A failure leaves the
+// vault as it was — version 2, open, every write still working — and is said on the keys page (`pqProblem`) and in one
+// log line; the next unlock tries again.
+func (s *Server) upgradeToPostQuantum(v *vault.Vault) {
+	changed, err := v.EnsurePostQuantum()
+	problem := ""
+	if err != nil {
+		problem = err.Error()
+		log.Printf("vault: the post-quantum layer was not added, so the vault is still sealed to the SSH key alone: %v", err)
+	} else if changed {
+		log.Printf("vault: added the post-quantum layer; the vault now also needs %s", v.PQKeyFile())
+	}
+	s.mu.Lock()
+	s.pqProblem = problem
+	s.mu.Unlock()
+}
+
 // --- status ------------------------------------------------------------------
 
 type statusResponse struct {
-	State             string   `json:"state"`                    // ready | setup | migrate | key-missing | key-locked | vault-unreadable
+	State             string   `json:"state"`                    // ready | setup | migrate | key-missing | key-locked | pq-key-missing | vault-unreadable
 	Problem           string   `json:"problem,omitempty"`        // why the vault could not be read (vault-unreadable)
 	VaultPath         string   `json:"vaultPath,omitempty"`      // the file that could not be read (vault-unreadable)
 	Candidates        []string `json:"candidates,omitempty"`     // detected ~/.ssh keys
 	DefaultKeyPath    string   `json:"defaultKeyPath,omitempty"` // where a new key would be created
 	KeyPath           string   `json:"keyPath,omitempty"`        // enrolled key path (key-missing)
+	PQKeyFile         string   `json:"pqKeyFile,omitempty"`      // the post-quantum key file the vault needs (pq-key-missing, ADR-251)
+	PQKeyWrong        bool     `json:"pqKeyWrong,omitempty"`     // a file is there under that name and it is not this vault's (pq-key-missing)
 	AutoUpdate        bool     `json:"autoUpdate"`               // run the startup update check (effective: env AND user preference)
 	UpdateCheckLocked bool     `json:"updateCheckLocked"`        // NIB_NO_UPDATE_CHECK forces the check off; the UI toggle can't override it
 	Appearance        string   `json:"appearance,omitempty"`     // dark | light (saved theme preference)
@@ -397,6 +420,12 @@ func (s *Server) vaultStatus() statusResponse {
 	// copy of the signing identity, and a corrupt file is still a file someone can recover.
 	if errors.Is(openErr, vault.ErrUnreadable) {
 		return statusResponse{State: "vault-unreadable", Problem: openErr.Error(), VaultPath: vault.Path(s.configDir)}
+	}
+	// The SSH key opened its slot and the post-quantum key file was not there, or not this vault's (ADR-251): its own
+	// state, naming the file, because "key missing" would send the user looking for a key that was just found.
+	var pqMiss *vault.PQKeyMissingError
+	if errors.As(openErr, &pqMiss) {
+		return statusResponse{State: "pq-key-missing", PQKeyFile: pqMiss.Path, PQKeyWrong: pqMiss.Wrong}
 	}
 	keyPath := ""
 	if slots, err := vault.Slots(s.configDir); err == nil && len(slots) > 0 {
@@ -565,6 +594,11 @@ func (s *Server) handleUnlock(w http.ResponseWriter, r *http.Request) {
 			httpError(w, http.StatusUnauthorized, "wrong passphrase")
 			return
 		}
+		if errors.Is(err, vault.ErrPQKeyMissing) {
+			// The passphrase opened the SSH key; the file it names is what is missing (ADR-251).
+			httpError(w, http.StatusBadRequest, err.Error())
+			return
+		}
 		httpError(w, http.StatusBadRequest, "could not unlock")
 		return
 	}
@@ -626,6 +660,49 @@ func (s *Server) handleRepoint(w http.ResponseWriter, r *http.Request) {
 		default:
 			// A vault another running Nib is writing is busy, not a key that does not open it (ADR-154).
 			vaultWriteFailed(w, err, http.StatusBadRequest, "could not unlock with that key")
+		}
+		return
+	}
+	writeJSON(w, s.currentStatus())
+}
+
+// handlePQKey is the way out of `pq-key-missing` (ADR-251), as handleRepoint is of `key-missing`: the user points at
+// a copy of the vault's post-quantum key file. `vault.OpenSSHWithPQFile` checks it is this vault's, copies it beside
+// the SSH key that opens the vault, never over a file already there, and opens it. Pre-unlock and behind
+// `requireSession`, as handleRepoint: it grants nothing, because the file alone opens nothing.
+func (s *Server) handlePQKey(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Path string `json:"path"`
+	}
+	if err := json.NewDecoder(io.LimitReader(r.Body, 1<<16)).Decode(&req); err != nil {
+		httpError(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+	path, err := normalizeKeyPath(req.Path)
+	if err != nil {
+		httpError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	// Under setupMu for handleUnlock's reason.
+	s.setupMu.Lock()
+	v, err := vault.OpenSSHWithPQFile(s.configDir, path, nil)
+	if err == nil {
+		s.adoptVault(v)
+	}
+	s.setupMu.Unlock()
+	if err != nil {
+		var miss *vault.PQKeyMissingError
+		switch {
+		case errors.As(err, &miss) && miss.Path == path && !miss.Wrong:
+			httpError(w, http.StatusBadRequest, "no file at "+path)
+		case errors.As(err, &miss) && miss.Path == path:
+			httpError(w, http.StatusBadRequest, "that file is not this vault's post-quantum key file")
+		case errors.Is(err, vault.ErrKeyLocked):
+			httpError(w, http.StatusUnauthorized, "the SSH key that opens this vault is passphrase-protected — unlock with its passphrase first")
+		case errors.Is(err, vault.ErrKeyMissing):
+			httpError(w, http.StatusBadRequest, "Nib cannot find the SSH key this vault is sealed to")
+		default:
+			httpError(w, http.StatusBadRequest, err.Error())
 		}
 		return
 	}

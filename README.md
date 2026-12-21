@@ -1239,7 +1239,7 @@ actions:
 **What is kept, and where.** Each party's Nib keeps a folder under `~/nib/ceremonies/` while
 a ceremony is live: the record, and the document as they last held it. That folder is what
 lets Nib pick up where it left off after a restart. **The invitation's secret is never
-written there** — it lives in your vault, sealed to your SSH key.
+written there** — it lives in your vault, sealed to your SSH key and its post-quantum key file.
 
 When a ceremony ends and its delivery round has finished — or three days after its deadline,
 whichever comes first — the folder is **moved, not deleted**, to `~/nib/ended/`. That matters more than it sounds: on every machine but the
@@ -1580,6 +1580,13 @@ your vault. (Defaults to dark.)
   key of its own, so the removed one cannot open the vault as saved from then
   on. It takes nothing back: a copy of the vault file made before that still
   opens with it, your signing identity inside.
+- The vault is also sealed to a **post-quantum key file** Nib keeps beside your
+  SSH key (`nib-vault-….key`, readable by you alone), so a copy of `vault.nib`
+  kept by someone else cannot be opened later with a quantum computer. Both are
+  needed: copy that file with the vault to a second machine or with a backup.
+  If it goes missing, Nib says which file it needs and lets you point at a copy.
+  A vault made by an earlier Nib gets the file the first time it unlocks, with
+  a new vault key, and an earlier Nib cannot open it after that.
 - **Passphrase-protected SSH keys are supported.** If your unlock key is
   encrypted with a passphrase, Nib prompts for it at startup and decrypts the key
   *in memory* — the key file stays encrypted on disk, so a stolen disk plus key
@@ -1994,7 +2001,7 @@ platform.
 cmd/nib          entry point — run a headless command, or bind loopback and open the window
 internal/cli     headless subcommands (everything under Command line)
 internal/server  HTTP API + embedded UI, loopback-only guard
-internal/vault   encrypted store (AES-256-GCM, sealed to your SSH key)
+internal/vault   encrypted store (AES-256-GCM, sealed to your SSH key and a post-quantum key file)
 internal/pdfops  pdfcpu stamping / flattening / redaction
 internal/sign    signing + signature verification
 web/             the single-page UI and the vendored pdf.js engine (embedded)

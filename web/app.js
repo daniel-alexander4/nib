@@ -213,6 +213,7 @@ const els = {
   sessionNoticeDismiss: $('sessionNoticeDismiss'), sessionNoticeAction: $('sessionNoticeAction'),
   repointRow: $('repointRow'), repointPath: $('repointPath'),
   repointPw: $('repointPw'), repointGo: $('repointGo'),
+  pqKeyRow: $('pqKeyRow'), pqKeyPath: $('pqKeyPath'), pqKeyGo: $('pqKeyGo'), keysPQ: $('keysPQ'),
   introBlock: $('introBlock'),
   authSubmit: $('authSubmit'), authError: $('authError'),
   addImageBtn: $('addImageBtn'), drawSigBtn: $('drawSigBtn'), addImageInput: $('addImageInput'),
@@ -389,7 +390,29 @@ async function checkSession() {
     if (e instanceof TypeError) showLaunchOverlay('unreachable');
   }
 }
-let authState = 'setup'; // setup | migrate | key-missing | key-locked | vault-unreadable | ready
+let authState = 'setup'; // setup | migrate | key-missing | key-locked | pq-key-missing | vault-unreadable | ready
+
+// pointAtPQKey is the pq-key-missing recovery (ADR-251): the user points at a copy of the vault's post-quantum key file,
+// and the server checks it is this vault's, puts it beside the SSH key and unlocks.
+async function pointAtPQKey() {
+  const path = els.pqKeyPath.value.trim();
+  if (!path) { els.authError.textContent = 'Enter the path to a copy of the post-quantum key file'; return; }
+  els.pqKeyGo.disabled = true;
+  try {
+    const res = await fetch('/api/ssh/pqkey', authed({
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ path }),
+    }));
+    if (!res.ok) { els.authError.textContent = await errText(res, 'could not unlock with that file'); return; }
+    els.authError.textContent = '';
+    await refreshStatus();
+  } catch {
+    els.authError.textContent = 'Could not reach Nib.';
+  } finally {
+    els.pqKeyGo.disabled = false;
+  }
+}
 
 // repointKey is the key-missing recovery: unlock with a key the user points at, and have
 // the server rewrite the slot's recorded path so the NEXT launch finds it too. Without
@@ -773,6 +796,22 @@ function applyStatus(st) {
   // A vault file that is present and unreadable (/pending 502). It used to arrive as key-missing,
   // whose screen sends the user hunting for a key no key can fix. Nothing here touches the file —
   // it may be the only copy of the signing identity — so the way out is stated, and Retry re-reads.
+  // The SSH key opened the vault's slot and the post-quantum key file was not there (ADR-251). Its own screen, naming the
+  // file: the key-missing screen would send the user after a key that was just found.
+  els.pqKeyRow.hidden = st.state !== 'pq-key-missing';
+  if (st.state === 'pq-key-missing') {
+    els.authTitle.textContent = 'Post-quantum key file not found';
+    els.authHint.textContent = st.pqKeyWrong
+      ? `Nib found your SSH key, but the file at ${st.pqKeyFile} is not this vault's post-quantum key file. The vault opens only with its own. Move that file aside and put the right one there, or tell Nib where a copy of it is.`
+      : `Nib found your SSH key, but the vault also needs its post-quantum key file, ${st.pqKeyFile || 'which is missing'}. Put that file back and retry, or tell Nib where a copy of it is. Nothing has been changed.`;
+    els.authWarn.hidden = true;
+    els.keyChoice.hidden = true;
+    els.repointRow.hidden = true;
+    els.introBlock.hidden = true;
+    els.authSubmit.textContent = 'Retry';
+    return;
+  }
+
   if (st.state === 'vault-unreadable') {
     els.authTitle.textContent = "Nib's vault can't be read";
     els.authHint.textContent = `Nib found its vault (${st.vaultPath || 'vault.nib'}) but could not read it: ${st.problem || 'unknown problem'}. It holds your signing identity, so Nib has not changed it. Put back a copy from a backup, or move that file somewhere safe and press Retry to set Nib up again.`;
@@ -893,7 +932,7 @@ els.authForm.addEventListener('submit', async (e) => {
     // the key-missing screen showed an error about a control the user could not see, and
     // never re-read the status. The documented way out of a misplaced key was dead; the
     // repoint button beside it was the only one that worked.
-    if (authState === 'key-missing' || authState === 'vault-unreadable') { await refreshStatus(); return; }
+    if (authState === 'key-missing' || authState === 'pq-key-missing' || authState === 'vault-unreadable') { await refreshStatus(); return; }
 
     const mode = selectedKeyMode();
     const body = { password: els.authPw.value };
@@ -925,11 +964,17 @@ els.authForm.addEventListener('submit', async (e) => {
 });
 
 // --- vault backup / restore --------------------------------------------------
-els.backupBtn.onclick = () => downloadAuthed('/api/vault/export', 'vault.nib');
+// A backup opens only with the vault's post-quantum key file too (ADR-251), so the save names the file to keep with it.
+els.backupBtn.onclick = async () => {
+  await downloadAuthed('/api/vault/export', 'vault.nib');
+  let keys = null;
+  try { const r = await apiFetch('/api/ssh/keys', { unpinned: true }); if (r.ok) keys = await r.json(); } catch { return; }
+  if (keys && keys.pqKeyFile) toast(`Keep a copy of ${keys.pqKeyFile} with the backup: vault.nib opens only with that file beside your SSH key.`, 12000);
+};
 $('restoreBtn').onclick = () => els.restoreInput.click();
 els.restoreInput.onchange = async () => {
   const file = els.restoreInput.files[0]; if (!file) return;
-  if (!confirm('Replace your current vault with this backup? It will only open if this machine’s SSH key is enrolled in it.')) return;
+  if (!confirm('Replace your current vault with this backup? It will only open if this machine’s SSH key is enrolled in it, and, for a backup made by Nib 2.71 or later, with its post-quantum key file beside that key. Nib checks both before it replaces anything.')) return;
   const res = await apiFetch('/api/vault/import', { method: 'POST', body: await file.arrayBuffer() });
   if (res.ok) applyStatus(await res.json()); else toast(await errText(res, 'restore failed'));
 };
@@ -1200,6 +1245,15 @@ function renderKeys(data) {
     }
     els.keysList.append(row);
   }
+  // The post-quantum key file (ADR-251): named, because another computer and a restored backup both need a copy of it.
+  if (data.pqProblem) {
+    els.keysPQ.textContent = `Nib could not add the post-quantum layer to this vault: ${data.pqProblem}. The vault still opens with your SSH key alone; Nib tries again the next time it unlocks.`;
+  } else if (data.pqKeyFile) {
+    els.keysPQ.textContent = `The vault also needs its post-quantum key file, ${data.pqKeyFile}. A key you add for another computer opens the vault there only with a copy of that file beside it.`;
+  } else {
+    els.keysPQ.textContent = '';
+  }
+  els.keysPQ.hidden = !els.keysPQ.textContent;
   els.keyCandidates.innerHTML = '';
   for (const path of data.candidates || []) {
     const b = document.createElement('button');
@@ -4384,6 +4438,7 @@ async function requestClose() {
   closeDocument();
 }
 els.repointGo.onclick = () => repointKey();
+els.pqKeyGo.onclick = () => pointAtPQKey();
 // Clicking the indicator reopens the dialog it belongs to — an indicator that only
 // informs leaves the user knowing something is armed and with no way to reach it.
 els.armedPill.onclick = () => { els.sessionRecvModal.hidden = false; };

@@ -2,6 +2,7 @@ package vault
 
 import (
 	"bytes"
+	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"os"
@@ -28,6 +29,46 @@ func threeKeyVault(t *testing.T) (v *Vault, dir string, pubs, paths [3]string) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	for i := 1; i < 3; i++ {
+		if err := v.AddKey(pubs[i], paths[i]); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := v.AddRecent("/before-the-removal.pdf"); err != nil {
+		t.Fatal(err)
+	}
+	return v, dir, pubs, paths
+}
+
+// createV2 makes a vault as builds before ADR-251 wrote it: version 2, sealed to pub alone, no post-quantum layer.
+func createV2(t *testing.T, dir, pub, keyPath string) *Vault {
+	t.Helper()
+	key := make([]byte, keyLen)
+	if _, err := rand.Read(key); err != nil {
+		t.Fatal(err)
+	}
+	wrapped, err := sshkey.Wrap(key, pub)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	v := &Vault{path: Path(dir), key: key, ssh: []Slot{{PubKey: pub, KeyPath: keyPath, Wrapped: wrapped}}, current: pub, opened: keyPath, unproven: true}
+	if err := v.persist(nil); err != nil {
+		t.Fatal(err)
+	}
+	return v
+}
+
+// threeKeyVaultV2 is threeKeyVault as a version-2 vault (createV2).
+func threeKeyVaultV2(t *testing.T) (v *Vault, dir string, pubs, paths [3]string) {
+	t.Helper()
+	dir = t.TempDir()
+	for i := range pubs {
+		pubs[i], paths[i] = newKey(t)
+	}
+	v = createV2(t, dir, pubs[0], paths[0])
 	for i := 1; i < 3; i++ {
 		if err := v.AddKey(pubs[i], paths[i]); err != nil {
 			t.Fatal(err)
@@ -86,9 +127,14 @@ func TestRemovingAKeyReplacesTheContentKey(t *testing.T) {
 	// THE OLD KEY OPENS NOTHING WRITTEN NOW. The removed key's slot, taken from the file as it was
 	// before the removal, still unwraps — to the old key — and that key does not decrypt the new
 	// file. This is exactly what the removed machine holds: its private key and an old vault.nib.
-	recovered, err := sshkey.Unwrap(removedSlot.Wrapped, paths[1], removedSlot.PubKey, nil)
+	inner, err := sshkey.Unwrap(removedSlot.Wrapped, paths[1], removedSlot.PubKey, nil)
 	if err != nil {
 		t.Fatalf("setup: the removed key no longer unwraps its own old slot: %v", err)
+	}
+	// The removed machine also holds the post-quantum key file (one per vault, ADR-251): the worst case.
+	recovered, err := openPQ(inner, before.PQ, v.PQKeyFile())
+	if err != nil {
+		t.Fatalf("setup: the post-quantum layer of the removed key's old slot did not open: %v", err)
 	}
 	if !bytes.Equal(recovered, oldKey) {
 		t.Fatal("setup: the removed key's old slot did not unwrap to the old content key")
@@ -103,9 +149,13 @@ func TestRemovingAKeyReplacesTheContentKey(t *testing.T) {
 	// Every key that stays unwraps its slot to ONE key, which is not the old one and opens the file.
 	var newKey []byte
 	for i, want := range []int{0, 2} {
-		k, uerr := sshkey.Unwrap(after.SSH[i].Wrapped, paths[want], after.SSH[i].PubKey, nil)
+		inner, uerr := sshkey.Unwrap(after.SSH[i].Wrapped, paths[want], after.SSH[i].PubKey, nil)
 		if uerr != nil {
 			t.Fatalf("the key that stays in slot %d cannot unwrap it: %v", i, uerr)
+		}
+		k, uerr := openPQ(inner, after.PQ, v.PQKeyFile())
+		if uerr != nil {
+			t.Fatalf("the post-quantum layer of slot %d does not open: %v", i, uerr)
 		}
 		if bytes.Equal(k, oldKey) {
 			t.Errorf("slot %d still seals the OLD content key", i)
@@ -469,8 +519,11 @@ type preGenerationEnvelope struct {
 
 // TestTheGenerationIsNotAFormatChange — both directions of "an older build and this one read each
 // other's vaults", which is the condition the counter was approved under.
+//
+// It is held for a vault WITHOUT the post-quantum layer (ADR-251), which is still written as version 2: a vault with
+// the layer is version 3 by design, and no older build opens one.
 func TestTheGenerationIsNotAFormatChange(t *testing.T) {
-	v, dir, pubs, paths := threeKeyVault(t)
+	v, dir, pubs, paths := threeKeyVaultV2(t)
 
 	// 1. A vault whose key was never replaced is written WITHOUT the field: the file an older
 	// build reads today is the file it always read.

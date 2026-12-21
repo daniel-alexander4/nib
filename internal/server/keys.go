@@ -21,6 +21,10 @@ import (
 type keysResponse struct {
 	Keys       []vault.KeyInfo `json:"keys"`
 	Candidates []string        `json:"candidates"`
+	// PQKeyFile is the vault's post-quantum key file (ADR-251), "" for a vault without the layer; PQProblem why the
+	// layer was not added at this unlock.
+	PQKeyFile string `json:"pqKeyFile,omitempty"`
+	PQProblem string `json:"pqProblem,omitempty"`
 }
 
 // keysPayload builds the management view for the given vault.
@@ -36,7 +40,10 @@ func (s *Server) keysPayload(v *vault.Vault) keysResponse {
 			cands = append(cands, p)
 		}
 	}
-	return keysResponse{Keys: keys, Candidates: cands}
+	s.mu.Lock()
+	problem := s.pqProblem
+	s.mu.Unlock()
+	return keysResponse{Keys: keys, Candidates: cands, PQKeyFile: v.PQKeyFile(), PQProblem: problem}
 }
 
 func (s *Server) handleKeysList(w http.ResponseWriter, r *http.Request) {

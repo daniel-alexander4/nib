@@ -136,7 +136,9 @@ fi
 # its own boot, because it answers /api/inspect itself.
 # 136 since v2.68.4 (migrate.test.mjs): the migration screen sends the typed password and the chosen key to
 # /api/ssh/migrate and gets out of the way when the vault opens (/pending 11).
-Nib_expect_files=136
+# 138 since v2.71.0 (pqkeymissing.test.mjs, pqkeysline.test.mjs): the vault's post-quantum key file is named when it
+# is missing, in the keys dialog and at a backup (/pending 985) — each its own boot, answering its own key routes.
+Nib_expect_files=138
 nib_population jsdom test/jsdom "$Nib_expect_files" "$Nib_out" || exit $?
 
 exit "$Nib_code"

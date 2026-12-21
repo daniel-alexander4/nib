@@ -1,18 +1,18 @@
 --- a/internal/vault/vault.go
 +++ b/internal/vault/vault.go
-@@ -1245,6 +1245,7 @@
- 	return v.save()
+@@ -2205,6 +2205,7 @@
+ 	return false, nil
  }
  
 +// save is Save without locking, for callers that already hold v.mu.
- // envelopeVersion is what this build writes, and the highest it will open.
- const envelopeVersion = 2
- 
-@@ -1284,7 +1285,6 @@
+ // envelopeVersion is the highest version this build opens, and what it writes for a vault with the post-quantum layer
+ // (ADR-251). A vault without it is still written as version 2 (envelopeVersionFor) until EnsurePostQuantum gives it one.
+ const envelopeVersion = 3
+@@ -2253,7 +2254,6 @@
  	return nil
  }
  
 -// save is Save without locking, for callers that already hold v.mu.
  func (v *Vault) save() error {
- 	// Stamp the payload version on every write, so a file this build saves is readable back
- 	// as this build's. Set here rather than at each mutator for the reason save() is the one
+ 	// A vault whose file has been replaced by an import writes nothing. See Replace.
+ 	if v.replaced {

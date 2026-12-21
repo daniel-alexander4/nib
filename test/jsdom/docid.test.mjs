@@ -169,15 +169,15 @@ test('nothing bypasses apiFetch to reach a document route', () => {
   //
   // Re-stated against ADR-054 (/pending 727). Every reason below used to say "there is no CSRF
   // token before the vault unlocks" or "requirePublicLoopback guards it"; since ADR-054 the page
-  // holds its token from launch, and the four /api/ssh/* routes are `requireSession` only. The
+  // holds its token from launch, and the five /api/ssh/* routes are `requireSession` only. The
   // update check and quit had no surviving reason and now go through apiFetch.
   const allowed = new Set([
     // Raw fetch, carrying the token through authed(): these answer a WRONG CREDENTIAL with 401
-    // (`handleUnlock`, `handleMigrate`, `handleRepoint`), and apiFetch reads every 401 as "the
+    // (`handleUnlock`, `handleMigrate`, `handleRepoint`, `handlePQKey`), and apiFetch reads every 401 as "the
     // vault locked" — it throws and repaints the lock screen over the error the user needs to see.
     // They run on the lock screen, where no document is open to name. (enroll shares migrate's
     // ternary-built URL, `const url = …; fetch(url, …)`.)
-    '/api/ssh/unlock', '/api/ssh/enroll', '/api/ssh/migrate', '/api/ssh/repoint',
+    '/api/ssh/unlock', '/api/ssh/enroll', '/api/ssh/migrate', '/api/ssh/repoint', '/api/ssh/pqkey',
     // refreshStatus's raw fetch: apiFetch's 401 path calls refreshStatus, so routing it there
     // would recurse. checkSession reaches the same route through apiFetch.
     '/api/status',

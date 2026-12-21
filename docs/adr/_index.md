@@ -1124,3 +1124,5 @@ home today.
   — supersedes ADR-184/215 in part: `Format.Associate` (markdown, epub) is what `build/nib.desktop` and `nib register` claim; every removal names every row, and register removes first
 - [ADR-250](250-the-save-dialog-takes-an-author-and-a-cover.md) — **The Save dialog takes an author and a cover for the formats that write them**
   — extends ADR-237/193: `exportdoc.Format.Author`/`Cover` is the one answer, `EXPORT_TAKES` shows the fields, the route reads `author` and multipart `cover` and answers a cover refusal 400 `cause: cover`
+- [ADR-251](251-the-vault-is-sealed-to-the-ssh-key-and-a-post-quantum-file.md) — **The vault is sealed to the SSH key AND a post-quantum key file beside it**
+  — supersedes ADR-144's "version stays 2" and ADR-159's "version 3 is refused" for a vault with the layer: a hybrid age identity `nib-vault-<hex>.key` beside the key, nested seal, envelope v3 with `pq` last, upgrade at unlock with a new content key, `pq-key-missing` and `POST /api/ssh/pqkey`

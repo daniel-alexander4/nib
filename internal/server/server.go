@@ -283,6 +283,9 @@ type Server struct {
 	// vaultWake wakes the window streams when the open vault has put itself back over an older
 	// copy; see vaultrestored.go (ADR-159). Its own mutex, like dl.
 	vaultWake vaultRestoreWake
+	// pqProblem is why the adopted vault was not given the post-quantum layer at its unlock (ADR-251), "" when it was or
+	// already had it. Shown on the keys page. Guarded by mu.
+	pqProblem string
 	// quit tells the window streams that Quit was pressed, so each window can close itself (ADR-169).
 	quit quitTell
 
@@ -469,6 +472,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/ssh/migrate", s.requireSession(s.handleMigrate))
 	mux.HandleFunc("POST /api/ssh/unlock", s.requireSession(s.handleUnlock))
 	mux.HandleFunc("POST /api/ssh/repoint", s.requireSession(s.handleRepoint))
+	mux.HandleFunc("POST /api/ssh/pqkey", s.requireSession(s.handlePQKey))
 
 	// Protected — require the vault unlocked (+ CSRF on writes).
 	//

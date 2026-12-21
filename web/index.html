@@ -988,10 +988,12 @@
         <div class="pagebody">
           <p class="pagekicker">Settings</p>
           <h2 id="settingsVaultPageTitle" tabindex="-1">Vault</h2>
-          <p class="pagelead">The vault is where Nib keeps your signing identity and these settings, sealed to your SSH key.</p>
+          <p class="pagelead">The vault is where Nib keeps your signing identity and these settings, sealed to your SSH key and to a post-quantum key file beside it.</p>
           <div class="setrow">
             <button id="backupBtn">Back up vault</button>
-            <p class="sethelp">Saves a copy of your vault as a file named vault.nib.</p>
+            <p class="sethelp">Saves a copy of your vault as a file named vault.nib. The vault opens only with your SSH
+              key and its post-quantum key file (named nib-vault-….key, beside the key), so keep a copy of that file with
+              the backup; Nib names it when you save.</p>
           </div>
           <!-- A real button in front of the hidden file input. It was a <label> around the input, which
                a mouse can click and the keyboard cannot reach (WCAG 2.1.1). -->
@@ -999,7 +1001,8 @@
             <button id="restoreBtn">Restore vault…</button>
             <input id="restoreInput" type="file" accept=".nib" hidden />
             <p class="sethelp">Replaces your current vault with a backup you choose. It will only open if this
-              machine’s SSH key is enrolled in it.</p>
+              machine’s SSH key is enrolled in it and the backup’s post-quantum key file is beside that key; Nib
+              checks both, and names the file it needs, before it replaces anything.</p>
           </div>
         </div>
       </section>
@@ -1558,6 +1561,14 @@
         <label for="repointPw">Passphrase (only if the key has one)</label>
         <input id="repointPw" type="password" autocomplete="off" />
         <button type="button" id="repointGo">Point Nib at this key</button>
+      </div>
+
+      <!-- pq-key-missing recovery (ADR-251): the SSH key was found; the vault's post-quantum key file was not. A copy of it
+           anywhere on disk is checked to be this vault's, put beside the SSH key, and the vault unlocks. -->
+      <div id="pqKeyRow" hidden>
+        <label for="pqKeyPath">Where is a copy of the post-quantum key file?</label>
+        <input id="pqKeyPath" type="text" placeholder="/home/you/backup/nib-vault-….key" spellcheck="false" />
+        <button type="button" id="pqKeyGo">Use this file</button>
       </div>
 
       <p class="error authnote" id="authWarn">Your SSH key becomes the only way in — if you lose it, the vault (including your signing identity) cannot be recovered.</p>
@@ -2600,6 +2611,8 @@
         the removed one cannot open the vault as it is saved from then on. What it could
         already open is not taken back: a copy of the vault file made before you removed
         it still opens with that key, your signing identity inside it.</p>
+      <!-- The vault's post-quantum key file (ADR-251), or why the layer was not added; written by renderKeys. -->
+      <p id="keysPQ" class="libhint" hidden></p>
       <div id="keysList" class="keyslist"></div>
       <div class="sep"></div>
       <div id="keyCandidates" class="keycands"></div>
