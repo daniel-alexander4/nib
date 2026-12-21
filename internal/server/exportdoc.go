@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"strconv"
 	"strings"
@@ -14,7 +15,7 @@ import (
 	"nib/internal/sign"
 )
 
-// handleExportDocument answers POST /api/export/document?format=md|html|txt|docx|odt|epub|pptx&title=&redactionsPending=: the open
+// handleExportDocument answers POST /api/export/document?format=md|html|txt|docx|odt|epub|pptx&title=&author=&redactionsPending=: the open
 // document as a Markdown, HTML, text, Word, OpenDocument or EPUB file, read through the ONE reader (`docmodel/read.Read`, D16) in one pass, with
 // what it did not carry in X-Nib-Export (D23). It reads the server's copy: overlay marks and typed field values the
 // window has not baked are not in it (W8), and the window says so on the Format line. 422 names a refusal about the
@@ -48,6 +49,10 @@ func (s *Server) handleExportDocument(w http.ResponseWriter, r *http.Request) {
 		}
 		want, named = n, true
 	}
+	cover, ok := exportCover(w, r)
+	if !ok {
+		return
+	}
 	var data []byte
 	var rev uint64
 	if !s.snapshotRegistered(w, doc, func() { data, rev = doc.data, doc.rev }) {
@@ -59,7 +64,8 @@ func (s *Server) handleExportDocument(w http.ResponseWriter, r *http.Request) {
 	}
 	// doc.data is replaced wholesale and never mutated in place (document.install), so the slice is safe to read
 	// outside the lock; `rev` is the count the read was made at, and the answer carries it (X-Nib-Doc-Rev) for a later request to name.
-	res, err := exportdoc.Export(r.Context(), data, formatWord, exportdoc.Options{Title: r.URL.Query().Get("title")})
+	opts := exportdoc.Options{Title: r.URL.Query().Get("title"), Author: r.URL.Query().Get("author"), Cover: cover}
+	res, err := exportdoc.Export(r.Context(), data, formatWord, opts)
 	switch {
 	case (errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)) && r.Context().Err() != nil:
 		return // the caller went away; nothing is listening for an answer
@@ -72,6 +78,9 @@ func (s *Server) handleExportDocument(w http.ResponseWriter, r *http.Request) {
 		return
 	case errors.Is(err, exportdoc.ErrTooLarge):
 		writeJSONStatus(w, http.StatusUnprocessableEntity, map[string]string{"error": "This document's pictures are more than a presentation Nib writes", "cause": exportdoc.CauseTooLarge})
+		return
+	case errors.Is(err, exportdoc.ErrCover), errors.Is(err, exportdoc.ErrCoverFormat):
+		refuseCover(w, err) // Export checks the cover before it reads the document
 		return
 	case errors.Is(err, exportdoc.ErrUnwritten):
 		httpError(w, http.StatusInternalServerError, "could not write the document")
@@ -110,6 +119,49 @@ func (s *Server) handleExportDocument(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Content-Length", strconv.Itoa(len(body)))
 	_, _ = w.Write(body)
+}
+
+// maxExportCoverBody bounds the export request's body: one cover picture (exportdoc.MaxCoverBytes) and the multipart
+// framing around it.
+const maxExportCoverBody = exportdoc.MaxCoverBytes + 64<<10
+
+// exportCover reads the optional cover picture of an export (ADR-250): the multipart field `cover`. It judges nothing:
+// `exportdoc.Export` is the one check (EPUB only, `CoverOf`), made before the document is read, and the route answers its
+// refusal as a 400 naming why, never the read's 422 "could not read this document's text". No body, or a body with no
+// `cover`, is no cover.
+func exportCover(w http.ResponseWriter, r *http.Request) (cover []byte, ok bool) {
+	if !strings.HasPrefix(r.Header.Get("Content-Type"), "multipart/form-data") {
+		return nil, true
+	}
+	if r.ContentLength > maxExportCoverBody {
+		refuseCover(w, exportdoc.ErrCover)
+		return nil, false
+	}
+	cleanup, ok := parseMultipart(w, r, maxExportCoverBody)
+	if !ok {
+		return nil, false
+	}
+	defer cleanup()
+	f, _, err := r.FormFile("cover")
+	if errors.Is(err, http.ErrMissingFile) {
+		return nil, true
+	}
+	if err != nil {
+		refuseCover(w, exportdoc.ErrCover)
+		return nil, false
+	}
+	defer f.Close()
+	b, err := io.ReadAll(io.LimitReader(f, exportdoc.MaxCoverBytes+1))
+	if err != nil {
+		refuseCover(w, exportdoc.ErrCover)
+		return nil, false
+	}
+	return b, true
+}
+
+// refuseCover answers a cover the export will not carry: 400, the sentence, and `cause: cover`.
+func refuseCover(w http.ResponseWriter, err error) {
+	writeJSONStatus(w, http.StatusBadRequest, map[string]string{"error": err.Error(), "cause": "cover"})
 }
 
 // handleExportSVG answers POST /api/export/svg?page=N: one page of the open document drawn as an SVG file by poppler's

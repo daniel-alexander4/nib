@@ -41,6 +41,7 @@ let formatGate = null;     // likewise, for every format but md: the first read 
 let docFactsBy = null;     // X-Nib-Export by format, where a test gives each format its own facts (PLAN-pdf-maths D9)
 let writeGate = null;      // a promise /api/write waits on before it answers (a second press lands meanwhile)
 const docSignals = {};     // the AbortSignal each format's last request carried
+const docBodies = {};      // the body each format's last request carried (a cover's FormData, ADR-250)
 const formatOf = () => new URL('http://x' + calls.at(-1).url.replace(/^https?:\/\/[^/]+/, '')).searchParams.get('format');
 
 // Whether pdftocairo is found, as /api/status says (ADR-205); a test flips it and asks again through a recheck button.
@@ -63,6 +64,7 @@ const h = await boot({
     '/api/export/document': async (opts) => {
       const format = formatOf();
       docSignals[format] = opts.signal;
+      docBodies[format] = opts.body;
       if (docGate) await docGate;
       if (formatGate && format !== 'md') await formatGate;
       const facts = (docFactsBy && docFactsBy[format]) || docFacts;
@@ -168,8 +170,11 @@ test('the Format line is labelled, sits between name and folder, and the status 
   await settle();
   const sel = $('saveAsFormat');
   assert.equal(sel.closest('label')?.textContent.trim().startsWith('Format'), true, 'the Format select has no visible label');
-  const order = [...$('saveAsModal').querySelectorAll('input, select')].map((e) => e.id);
+  // A hidden row is not in the focus order: Author and Cover are Document as…'s alone (ADR-250).
+  const order = [...$('saveAsModal').querySelectorAll('input, select')].filter((e) => !e.closest('[hidden]')).map((e) => e.id);
   assert.deepEqual(order, ['saveAsName', 'saveAsFormat', 'saveAsDir'], 'the dialog\'s focus order is not name → format → folder');
+  const all = [...$('saveAsModal').querySelectorAll('input, select')].map((e) => e.id);
+  assert.deepEqual(all, ['saveAsName', 'saveAsFormat', 'saveAsAuthor', 'saveAsCover', 'saveAsDir'], 'Author and Cover do not sit between the Format line and the folder');
   const status = $('saveAsStatus');
   assert.equal(status.getAttribute('role'), 'status');
   assert.equal(status.getAttribute('aria-live'), 'polite');
@@ -1104,4 +1109,102 @@ test('Markdown\'s Save toast says its formulas, as plain text\'s does, and an un
   assert.match(said, /On 1 page, Nib did not look for maths drawn as shapes because the page holds more than it reads/, 'a page whose shapes were not looked at is not said');
   assert.match(said, /different version of Nib/, 'formula counts from another report version are toasted without the caveat');
   docFacts = '{"source":"proposal"}';
+});
+
+// ── Document as…'s Author and Cover (ADR-250, /pending 1022) ─────────────────────────────────────
+const docQuery = (from, format) => requests('/api/export/document', from)
+  .map((c) => new URL('http://x' + c.url.replace(/^https?:\/\/[^/]+/, '')).searchParams)
+  .filter((q) => q.get('format') === format).at(-1);
+
+test('Document as… shows Author for the formats that write one and Cover for EPUB alone, both empty at every opening', async () => {
+  docFacts = JSON.stringify({ v: 1, source: 'tree' });
+  $('exportDocBtn').click();
+  await settle();
+  assert.equal($('saveAsModal').hidden, false, 'stimulus: the document export opened no save dialog');
+  const shown = {};
+  const labels = optionLabels();
+  for (let i = 0; i < labels.length; i++) {
+    await choose(i);
+    shown[labels[i]] = [!$('saveAsAuthorRow').hidden, !$('saveAsCoverRow').hidden];
+  }
+  assert.deepEqual(shown, {
+    'Markdown (.md)': [false, false], 'Web page (.html)': [true, false], 'Plain text (.txt)': [false, false],
+    'Word (.docx)': [true, false], 'OpenDocument text (.odt)': [true, false], 'E-book (.epub)': [true, true],
+    'PowerPoint (.pptx)': [true, false],
+  });
+  $('saveAsAuthor').value = 'Ann Lee';
+  await cancel();
+  $('exportDocBtn').click();
+  await settle();
+  assert.equal($('saveAsAuthor').value, '', 'an author typed for the last export is carried into this one');
+  assert.equal($('saveAsAuthorRow').hidden, true, 'Markdown, the first format, shows an Author field');
+  // An ordinary save shows neither.
+  await cancel();
+  $('exportImagesBtn').click();
+  await settle();
+  assert.equal($('saveAsAuthorRow').hidden, true);
+  assert.equal($('saveAsCoverRow').hidden, true);
+});
+
+test('Document as… sends the typed Author with a format that writes one, and the chosen Cover with an EPUB', async () => {
+  written.length = 0;
+  docFacts = JSON.stringify({ v: 1, source: 'tree' });
+  let from = calls.length;
+  $('exportDocBtn').click();
+  await settle();
+  await choose(3); // Word
+  $('saveAsAuthor').value = '  Ann Lee ';
+  $('saveAsAuthor').dispatchEvent(new h.window.Event('input'));
+  await save();
+  assert.equal(written[0].bytes, 'DOC-AS-docx');
+  assert.equal(docQuery(from, 'docx').get('author'), 'Ann Lee', 'Word was not asked for the author typed');
+  assert.equal(docBodies.docx, undefined, 'Word was sent a body');
+  assert.equal(docQuery(from, 'md').has('author'), false, 'the first read carries an author');
+
+  written.length = 0;
+  from = calls.length;
+  $('exportDocBtn').click();
+  await settle();
+  await choose(5); // EPUB
+  const cover = new h.window.File(['PNGBYTES'], 'front.png', { type: 'image/png' });
+  Object.defineProperty($('saveAsCover'), 'files', { value: [cover], configurable: true });
+  $('saveAsAuthor').value = 'Ann Lee';
+  await save();
+  assert.equal(written[0].bytes, 'DOC-AS-epub');
+  assert.equal(docQuery(from, 'epub').get('author'), 'Ann Lee');
+  assert.equal(docBodies.epub && docBodies.epub.get('cover'), cover, 'the EPUB was not sent the cover chosen');
+
+  // A cover chosen while EPUB was selected is not sent with another format.
+  written.length = 0;
+  from = calls.length;
+  $('exportDocBtn').click();
+  await settle();
+  await choose(1); // web page
+  Object.defineProperty($('saveAsCover'), 'files', { value: [cover], configurable: true });
+  await save();
+  assert.equal(docBodies.html, undefined, 'a web page was sent a cover');
+  assert.equal(docQuery(from, 'html').has('author'), false, 'an empty Author was sent');
+  delete $('saveAsCover').files;
+});
+
+test('Document as… makes the EPUB again when the Author changes after a refused write', async () => {
+  written.length = 0;
+  docFacts = JSON.stringify({ v: 1, source: 'tree' });
+  const from = calls.length;
+  $('exportDocBtn').click();
+  await settle();
+  await choose(5);
+  existing = new Set([$('saveAsName').value]);
+  $('saveAsAuthor').value = 'First';
+  const asked = h.confirms.length;
+  h.setConfirmAnswer(false);
+  await save(); // made, then the write is refused (412, and not replaced)
+  h.setConfirmAnswer(true);
+  assert.equal(h.confirms.length, asked + 1, 'stimulus: the first write was not refused');
+  assert.equal(written.length, 0, 'stimulus: the refused write wrote');
+  $('saveAsAuthor').value = 'Second';
+  $('saveAsAuthor').dispatchEvent(new h.window.Event('input'));
+  await save();
+  assert.equal(written.length, 1, 'the second Save wrote nothing');
+  assert.equal(docQuery(from, 'epub').get('author'), 'Second', 'the bytes written were made with the Author the user replaced');
 });

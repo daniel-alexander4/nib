@@ -1122,3 +1122,5 @@ home today.
   — extends ADR-013/143/179: rule 9 drops the depth-16 cut and refuses (`ErrDigestUnaffordable`, 422 at convene) past 1,024 levels or 64 Mi objects; rules 7 and 8 stay computable, so nothing is stranded
 - [ADR-249](249-the-desktop-offers-nib-for-pdf-epub-and-markdown.md) — **The desktop offers Nib for PDF, EPUB and Markdown, and Open… opens every format**
   — supersedes ADR-184/215 in part: `Format.Associate` (markdown, epub) is what `build/nib.desktop` and `nib register` claim; every removal names every row, and register removes first
+- [ADR-250](250-the-save-dialog-takes-an-author-and-a-cover.md) — **The Save dialog takes an author and a cover for the formats that write them**
+  — extends ADR-237/193: `exportdoc.Format.Author`/`Cover` is the one answer, `EXPORT_TAKES` shows the fields, the route reads `author` and multipart `cover` and answers a cover refusal 400 `cause: cover`

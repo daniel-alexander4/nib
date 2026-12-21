@@ -124,6 +124,7 @@ func secondLists(root string, exempt []string) []string {
 var exemptLists = []string{
 	`id="addImageInput"`,                            // a picture to place on a page: only what a page can embed (PNG, JPEG)
 	`id="pstImage"`,                                 // the stamp's picture: the same two
+	`id="saveAsCover"`,                              // an EPUB's cover picture: what exportdoc.CoverOf takes (JPEG, PNG), not a document imported
 	`id="fillCsvInput"`,                             // data to fill a form from, not a document to import
 	`".svg":  "image/svg+xml"`,                      // embed.go: the Content-Type of Nib's OWN static files, keyed by their extension
 	`".md":   "text/markdown`,                       // (same map)

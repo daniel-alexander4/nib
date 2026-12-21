@@ -2214,6 +2214,10 @@
       <label id="saveAsFormatRow" hidden>Format <select id="saveAsFormat"></select></label>
       <!-- What the selected format keeps, in one sentence (D28); static text per format, written by showFormatNote. -->
       <p id="saveAsNote" hidden></p>
+      <!-- Shown only for a format with a place for them (Document as…, ADR-250: EXPORT_TAKES); both are empty at every
+           opening and optional. -->
+      <label id="saveAsAuthorRow" hidden>Author <input id="saveAsAuthor" type="text" autocomplete="off" placeholder="Optional" /></label>
+      <label id="saveAsCoverRow" hidden>Cover picture <input id="saveAsCover" type="file" accept="image/jpeg,image/png" /></label>
       <label>Folder <input id="saveAsDir" type="text" /></label>
       <div class="dirbrowse">
         <button id="saveAsUp" type="button" title="Parent folder">⬆ Up</button>

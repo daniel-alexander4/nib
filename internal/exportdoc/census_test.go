@@ -392,6 +392,42 @@ func TestTheWindowKnowsWhichFormatsCarryPictures(t *testing.T) {
 	}
 }
 
+// TestTheWindowKnowsWhichFormatsTakeAnAuthorAndACover: the Save dialog's `EXPORT_TAKES` (web/app.js) shows the Author
+// field for exactly the formats the table says have a place for one, and the Cover field for exactly the formats with a
+// place for a cover (ADR-250). A field shown for a format that drops it would be text the user typed and lost.
+func TestTheWindowKnowsWhichFormatsTakeAnAuthorAndACover(t *testing.T) {
+	src, err := os.ReadFile(filepath.Join(repoRoot, "web", "app.js"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	block := regexp.MustCompile(`(?s)const EXPORT_TAKES = \{(.*?)\};`).FindSubmatch(src)
+	if block == nil {
+		t.Fatal("web/app.js has no EXPORT_TAKES table")
+	}
+	takes := map[string]string{}
+	for _, m := range regexp.MustCompile(`(\w+): \[([^\]]*)\]`).FindAllSubmatch(block[1], -1) {
+		takes[string(m[1])] = string(m[2])
+	}
+	if len(takes) == 0 {
+		t.Fatal("EXPORT_TAKES names no format")
+	}
+	for _, name := range Names() {
+		f := Formats[name]
+		got := takes[name]
+		if strings.Contains(got, "'author'") != f.Author {
+			t.Errorf("the window shows Author for %s = %v; the table says %v", name, strings.Contains(got, "'author'"), f.Author)
+		}
+		if strings.Contains(got, "'cover'") != f.Cover {
+			t.Errorf("the window shows Cover for %s = %v; the table says %v", name, strings.Contains(got, "'cover'"), f.Cover)
+		}
+	}
+	for name := range takes {
+		if _, ok := Formats[name]; !ok {
+			t.Errorf("EXPORT_TAKES names %q, which the table does not write", name)
+		}
+	}
+}
+
 // TestThePresentationAsksTheReadersPageAnswers — K2 of the v2.65.0 P02 phase-close review: `Slides` decides "is this page
 // a scan" and "did it leave glyphs unread" by asking the flowing read's one answer for each (`read.ScanFigure`,
 // `read.ReadWithUnreadGlyphs`), and never reads `NoText` or `Visibility.UnreadGlyphs` itself — its own rule called a

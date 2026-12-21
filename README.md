@@ -1486,7 +1486,10 @@ pictures or stayed text and why (without `pdftocairo` it says so before you save
 Programs). A long export says it is still working, and closing the dialog stops it. It exports the saved
 document: what you have placed, typed or drawn and not saved is not in it, and a redaction box you have not
 applied does not hide anything (Nib asks first). A signed document exports as a new, unsigned file. The
-export names itself from the name you confirm, never from the PDF's own title or its path.
+export names itself from the name you confirm, never from the PDF's own title or its path. For a web page, Word,
+OpenDocument, an e-book or PowerPoint the dialog also has an optional **Author** field, written into the file's own
+properties, and for an e-book an optional **Cover picture** (a JPEG or PNG of at most 16 MiB and 40 megapixels); both
+start empty each time, and the author is never taken from the PDF.
 
 **Pages as images…** (File → Export & Print) saves a page, or every page, as pictures, and the
 Save dialog's **Format** line chooses the kind: *this page* as PNG, JPEG, WebP (where your browser

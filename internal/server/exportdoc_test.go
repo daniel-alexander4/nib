@@ -4,7 +4,10 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"image"
+	"image/png"
 	"io"
+	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -402,5 +405,115 @@ func TestTheEmptyRefusalNamesUnreadGlyphs(t *testing.T) {
 		if code != 422 || e["cause"] != "empty" {
 			t.Errorf("%s: a blank page = %d %s, want 422 cause empty", format, code, body)
 		}
+	}
+}
+
+// exportWithCover posts the export as the window does when a cover is chosen: the query as always, and the picture as
+// the multipart field `cover`.
+func exportWithCover(t *testing.T, base string, c *http.Client, csrf, id, query string, cover []byte) (int, []byte) {
+	t.Helper()
+	var buf bytes.Buffer
+	mw := multipart.NewWriter(&buf)
+	fw, _ := mw.CreateFormFile("cover", "cover.png")
+	_, _ = fw.Write(cover)
+	_ = mw.Close()
+	req, _ := http.NewRequest(http.MethodPost, base+"/api/export/document?"+query, &buf)
+	req.Header.Set("Content-Type", mw.FormDataContentType())
+	req.Header.Set("X-Nib-Doc", id)
+	req.Header.Set("X-CSRF-Token", csrf)
+	resp, err := c.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	body, _ := io.ReadAll(resp.Body)
+	return resp.StatusCode, body
+}
+
+func smallPNG(t *testing.T) []byte {
+	t.Helper()
+	var b bytes.Buffer
+	if err := png.Encode(&b, image.NewGray(image.Rect(0, 0, 6, 8))); err != nil {
+		t.Fatal(err)
+	}
+	return b.Bytes()
+}
+
+// The Save dialog's Author reaches every format with a place for one, and no other (/pending 1022, ADR-250).
+func TestTheExportRouteWritesTheAuthorItIsGiven(t *testing.T) {
+	ts, _ := startServerWith(t)
+	c, csrf := authedClient(t, ts)
+	dr := uploadPDF(t, ts.URL, c, csrf, "doc.pdf", exportFixture(t, "covered"))
+	for format, member := range map[string]string{"html": "", "docx": "docProps/core.xml", "odt": "meta.xml", "epub": "OEBPS/content.opf"} {
+		code, body, _ := exportDocument(t, ts.URL, c, csrf, dr.ID, "format="+format+"&title=Q&author="+url.QueryEscape("Ann Lee"))
+		if code != 200 {
+			t.Fatalf("%s: %d %s", format, code, body)
+		}
+		text := string(body)
+		if member != "" {
+			text = string(wtest.Open(t, body).Files[member])
+		}
+		if !strings.Contains(text, "Ann Lee") {
+			t.Errorf("%s does not carry the author given:\n%s", format, text)
+		}
+	}
+	_, body, _ := exportDocument(t, ts.URL, c, csrf, dr.ID, "format=md&author="+url.QueryEscape("Ann Lee"))
+	if strings.Contains(string(body), "Ann Lee") {
+		t.Errorf("Markdown has no place for an author and wrote one:\n%s", body)
+	}
+}
+
+// A chosen cover is the EPUB's cover-image; a cover the export will not carry is a 400 naming why, before the
+// document is read — never the read's 422 "unreadable" (/pending 1022, ADR-250).
+func TestTheExportRouteCarriesACoverAndRefusesOneItWillNot(t *testing.T) {
+	ts, _ := startServerWith(t)
+	c, csrf := authedClient(t, ts)
+	dr := uploadPDF(t, ts.URL, c, csrf, "doc.pdf", exportFixture(t, "covered"))
+	cover := smallPNG(t)
+	code, body := exportWithCover(t, ts.URL, c, csrf, dr.ID, "format=epub&title=Q", cover)
+	if code != 200 {
+		t.Fatalf("an EPUB with a cover: %d %s", code, body)
+	}
+	pkg := wtest.Open(t, body)
+	if got := pkg.Files["OEBPS/cover.png"]; !bytes.Equal(got, cover) {
+		t.Errorf("the cover is %d bytes in the package, want the %d sent", len(got), len(cover))
+	}
+	if !strings.Contains(string(pkg.Files["OEBPS/content.opf"]), `properties="cover-image"`) {
+		t.Errorf("the package names no cover:\n%s", pkg.Files["OEBPS/content.opf"])
+	}
+	for name, tc := range map[string]struct {
+		format string
+		cover  []byte
+		want   error
+	}{
+		"not a picture":   {"epub", []byte("GIF89a\x01\x00\x01\x00\x00\x00\x00;"), exportdoc.ErrCover},
+		"a docx cover":    {"docx", cover, exportdoc.ErrCoverFormat},
+		"past the bytes":  {"epub", append(append([]byte(nil), cover...), make([]byte, exportdoc.MaxCoverBytes)...), exportdoc.ErrCover},
+		"an empty upload": {"epub", []byte{}, exportdoc.ErrCover},
+	} {
+		code, body := exportWithCover(t, ts.URL, c, csrf, dr.ID, "format="+tc.format, tc.cover)
+		var e map[string]string
+		_ = json.Unmarshal(body, &e)
+		if code != 400 || e["cause"] != "cover" || e["error"] != tc.want.Error() {
+			t.Errorf("%s: %d %s, want 400 cause cover %q", name, code, body, tc.want.Error())
+		}
+	}
+	// A multipart body with no cover in it is no cover.
+	var buf bytes.Buffer
+	mw := multipart.NewWriter(&buf)
+	_ = mw.WriteField("other", "x")
+	_ = mw.Close()
+	req, _ := http.NewRequest(http.MethodPost, ts.URL+"/api/export/document?format=epub", &buf)
+	req.Header.Set("Content-Type", mw.FormDataContentType())
+	req.Header.Set("X-Nib-Doc", dr.ID)
+	req.Header.Set("X-CSRF-Token", csrf)
+	resp, err := c.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if resp.StatusCode != 200 || strings.Contains(string(wtest.Open(t, b).Files["OEBPS/content.opf"]), "cover-image") {
+		t.Errorf("a body without a cover: %d, want 200 and no cover", resp.StatusCode)
 	}
 }

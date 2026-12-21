@@ -42,18 +42,22 @@ type Format struct {
 	// Pictures says the format carries a formula as a picture (PLAN-pdf-maths D7/D8): the read asks the crop door. md and
 	// txt write the text alone, so their read starts no process.
 	Pictures bool
+	// Author says the format has a place for the author's name (ADR-237), Cover that it has one for a cover picture
+	// (EPUB alone). The window's Save dialog shows its Author and Cover fields from the same answer (ADR-250,
+	// `EXPORT_TAKES`, `TestTheWindowKnowsWhichFormatsTakeAnAuthorAndACover`).
+	Author, Cover bool
 }
 
 // Formats is the one list of document formats an export writes, keyed by the word the route's `format` and the command
 // line's `--format` take. The window's Format line is the same list, from the format table's `exports` rows (W10).
 var Formats = map[string]Format{
-	"md":   {"text/markdown; charset=utf-8", markdown.Write, false, false}, // ADR-194 writes
-	"html": {"text/html; charset=utf-8", html.Write, false, true},
-	"txt":  {"text/plain; charset=utf-8", text.Write, false, false},                                              // ADR-194 writes
-	"docx": {"application/vnd.openxmlformats-officedocument.wordprocessingml.document", docx.Write, false, true}, // ADR-194 writes
-	"odt":  {"application/vnd.oasis.opendocument.text", odt.Write, false, true},                                  // ADR-194 writes
-	"epub": {"application/epub+zip", epub.Write, false, true},                                                    // ADR-194 writes
-	"pptx": {"application/vnd.openxmlformats-officedocument.presentationml.presentation", nil, true, true},       // ADR-194 writes
+	"md":   {"text/markdown; charset=utf-8", markdown.Write, false, false, false, false}, // ADR-194 writes
+	"html": {"text/html; charset=utf-8", html.Write, false, true, true, false},
+	"txt":  {"text/plain; charset=utf-8", text.Write, false, false, false, false},                                             // ADR-194 writes
+	"docx": {"application/vnd.openxmlformats-officedocument.wordprocessingml.document", docx.Write, false, true, true, false}, // ADR-194 writes
+	"odt":  {"application/vnd.oasis.opendocument.text", odt.Write, false, true, true, false},                                  // ADR-194 writes
+	"epub": {"application/epub+zip", epub.Write, false, true, true, true},                                                     // ADR-194 writes
+	"pptx": {"application/vnd.openxmlformats-officedocument.presentationml.presentation", nil, true, true, true, false},       // ADR-194 writes
 }
 
 // Names is every format word, sorted.
@@ -172,7 +176,7 @@ func Export(ctx context.Context, pdf []byte, format string, o Options) (Result, 
 	}
 	var cover *docmodel.Cover
 	if o.Cover != nil {
-		if format != "epub" {
+		if !f.Cover {
 			return Result{}, ErrCoverFormat
 		}
 		var err error

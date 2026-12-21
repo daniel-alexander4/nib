@@ -239,6 +239,11 @@ func TestTheTitleAndAuthorReachEveryFormatThatHasAPlace(t *testing.T) {
 		"odt":  {"meta.xml", "<dc:title>A &amp; B</dc:title>", "<meta:initial-creator>Ann &lt;Lee&gt;</meta:initial-creator>"},
 		"html": {"", "<title>A &amp; B</title>", `<meta name="author" content="Ann &lt;Lee&gt;">`},
 	}
+	for _, format := range Names() {
+		if _, has := where[format]; has != Formats[format].Author {
+			t.Errorf("the table says %s takes an author = %v; this test finds one written = %v", format, Formats[format].Author, has)
+		}
+	}
 	ctx := context.Background()
 	for _, format := range Names() {
 		t.Run(format, func(t *testing.T) {

@@ -259,6 +259,7 @@ const els = {
   profileOfferCancel: $('profileOfferCancel'), profileOfferYes: $('profileOfferYes'),
   saveAsModal: $('saveAsModal'), saveAsTitle: $('saveAsTitle'), saveAsName: $('saveAsName'),
   saveAsFormatRow: $('saveAsFormatRow'), saveAsNote: $('saveAsNote'), saveAsFormat: $('saveAsFormat'), saveAsStatus: $('saveAsStatus'),
+  saveAsAuthorRow: $('saveAsAuthorRow'), saveAsAuthor: $('saveAsAuthor'), saveAsCoverRow: $('saveAsCoverRow'), saveAsCover: $('saveAsCover'),
   saveAsDir: $('saveAsDir'), saveAsHere: $('saveAsHere'), saveAsUp: $('saveAsUp'), saveAsHome: $('saveAsHome'), bsHome: $('bsHome'), psHome: $('psHome'),
   saveAsList: $('saveAsList'), saveAsCancel: $('saveAsCancel'), saveAsGo: $('saveAsGo'),
   openModal: $('openModal'), openDir: $('openDir'), openHere: $('openHere'),
@@ -9598,6 +9599,11 @@ function openSaveAs(blob, defaultName, title, formats, onSaved) {
   }
   els.saveAsFormatRow.hidden = !several;
   els.saveAsFormat.disabled = false;
+  // Author and Cover are empty at every opening (ADR-250): a name typed for one export is not carried into the next.
+  els.saveAsAuthor.value = '';
+  els.saveAsCover.value = '';
+  els.saveAsAuthor.disabled = false;
+  els.saveAsCover.disabled = false;
   els.saveAsGo.disabled = false;
   els.saveAsStatus.textContent = '';
   showFormatNote(); // after the resets above: an unavailable first entry must leave Save off with its reason
@@ -9636,6 +9642,9 @@ function showFormatNote() {
     els.saveAsNote.append(' ', go);
   }
   els.saveAsNote.hidden = !(f && f.note);
+  // A field is shown only where the selected format writes what it holds (ADR-250); hidden, it is not sent.
+  els.saveAsAuthorRow.hidden = !(f && f.takes && f.takes.includes('author'));
+  els.saveAsCoverRow.hidden = !(f && f.takes && f.takes.includes('cover'));
   if (f && f.note) els.saveAsFormat.setAttribute('aria-describedby', 'saveAsNote');
   else els.saveAsFormat.removeAttribute('aria-describedby');
   if (f && f.unavailable) {
@@ -9664,6 +9673,11 @@ els.saveAsFormat.onchange = () => {
   const old = saveAsFormats.map((x) => x.ext).find((e) => cur.toLowerCase().endsWith(e.toLowerCase()));
   if (old && old.length < cur.length) els.saveAsName.value = cur.slice(0, cur.length - old.length) + f.ext;
 };
+
+// A change to Author or Cover makes the bytes already made for a format that writes it stale (a refused write keeps
+// them for a retry): they are made again at the next Save.
+els.saveAsAuthor.oninput = () => { for (const f of saveAsFormats || []) if (f.takes && f.takes.includes('author')) f.blob = null; };
+els.saveAsCover.onchange = () => { for (const f of saveAsFormats || []) if (f.takes && f.takes.includes('cover')) f.blob = null; };
 
 // saveAsBytes answers the bytes to write: the blob the dialog was opened with, or the selected
 // format's — made now if it has not been made yet. While a maker runs the dialog says so ONCE
@@ -9764,6 +9778,8 @@ els.saveAsGo.onclick = async () => {
   saveAsBusy = true;
   els.saveAsGo.disabled = true;
   els.saveAsFormat.disabled = true;
+  els.saveAsAuthor.disabled = true; // the bytes are made from what they hold at the press
+  els.saveAsCover.disabled = true;
   try {
     // Name first, bytes second, and nothing between them that can change the format: the Format
     // line is disabled for as long as a maker runs.
@@ -9804,6 +9820,8 @@ els.saveAsGo.onclick = async () => {
     if (seq === saveAsSeq) { // a closed dialog was already released by closeSaveAs
       saveAsBusy = false;
       els.saveAsFormat.disabled = false;
+      els.saveAsAuthor.disabled = false;
+      els.saveAsCover.disabled = false;
       els.saveAsGo.disabled = Boolean((saveAsSelected() || {}).unavailable);
     }
   }
@@ -10936,6 +10954,19 @@ const EXPORT_KEEPS = {
   pptx: 'Editable in PowerPoint and LibreOffice Impress. One slide per page, with each paragraph in a text box where the page sets it and the pictures placed; fonts become the program\'s own and links are not kept.',
 };
 
+// EXPORT_TAKES is which of the Save dialog's optional fields each document format writes (ADR-250): an Author where the
+// format has a place for one, a Cover picture in an EPUB alone. It is the table's own answer (`exportdoc.Formats`'
+// Author and Cover), held equal by `TestTheWindowKnowsWhichFormatsTakeAnAuthorAndACover`.
+const EXPORT_TAKES = {
+  md: [],
+  html: ['author'],
+  txt: [],
+  docx: ['author'],
+  odt: ['author'],
+  epub: ['author', 'cover'],
+  pptx: ['author'],
+};
+
 // exportReport is what the export did not carry, in words (D28): one function over `X-Nib-Export`'s counts. Every key
 // the server sends is read here (W11) and an absent or zero one says nothing — `TestTheWindowWordsEveryKey`
 // (internal/exportdoc) fails a key this function never names. `only === 'formulas'` keeps the formula sentences alone,
@@ -11034,8 +11065,15 @@ els.exportDocBtn.onclick = async () => {
   // The first read names no revision and answers with the one it was made on; the Save request for another format
   // names that one back (`baseRev`, ADR-146), so a document that moved between the press and Save is refused, not
   // exported as a different document from the facts the dialog shows (/pending 941 #5).
-  const fetchAs = (format, baseRev, signal) => apiFetch('/api/export/document?' + ['format=' + format, 'title=' + encodeURIComponent(exportName),
-    'redactionsPending=' + marks].concat(baseRev == null ? [] : ['baseRev=' + baseRev]).join('&'), { method: 'POST', docId: opDoc && opDoc.id, signal });
+  // `author` and `cover` are the Save dialog's (ADR-250), sent only for a format that writes them: the author in the
+  // query beside the title, the cover as the multipart field `cover`.
+  const fetchAs = (format, baseRev, signal, { author = '', cover = null } = {}) => {
+    const q = ['format=' + format, 'title=' + encodeURIComponent(exportName), 'redactionsPending=' + marks]
+      .concat(baseRev == null ? [] : ['baseRev=' + baseRev], author ? ['author=' + encodeURIComponent(author)] : []);
+    let body;
+    if (cover) { body = new FormData(); body.append('cover', cover, cover.name || 'cover'); }
+    return apiFetch('/api/export/document?' + q.join('&'), { method: 'POST', docId: opDoc && opDoc.id, signal, body });
+  };
   // The first read is held per document (/pending 1004): a second press while it runs stops it, as Escape does, and
   // after the same delay a format's read waits it says it is still working — a large book's read is long, and a press
   // that looked inert started a second whole read whose dialog `openSaveAs` then refused.
@@ -11085,7 +11123,7 @@ els.exportDocBtn.onclick = async () => {
   // `pictures` is the format table's (`exportdoc.Formats`' Pictures; `TestTheWindowKnowsWhichFormatsCarryPictures`).
   const one = (format, label, ext, pictures) => {
     const entry = {
-      label, name: exportName + ext, ext,
+      label, name: exportName + ext, ext, takes: EXPORT_TAKES[format] || [],
       note: noteOf(format, foreseen(pictures)),
       helper: exportHelperFor(foreseen(pictures)),
       // md's bytes are the first read's, so its facts are already its own answer: the toast after Save says them too.
@@ -11098,7 +11136,10 @@ els.exportDocBtn.onclick = async () => {
           if (press && press.still()) els.saveAsStatus.textContent = 'Still working — a long document takes a while. Closing this dialog stops the export.';
         }, EXPORT_STILL_MS);
         try {
-          const r = await fetchAs(format, readAt, press && press.signal);
+          const takes = entry.takes;
+          const author = takes.includes('author') ? els.saveAsAuthor.value.trim() : '';
+          const cover = takes.includes('cover') && els.saveAsCover.files.length ? els.saveAsCover.files[0] : null;
+          const r = await fetchAs(format, readAt, press && press.signal, { author, cover });
           if (!r.ok) throw new Error(await errText(r, 'Could not export the document'));
           const own = factsOf(r);
           entry.note = noteOf(format, own);
