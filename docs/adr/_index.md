@@ -1120,3 +1120,5 @@ home today.
   — extends ADR-228/236: `texGreek` maps pdfTeX's U+2206/U+2126 (and U+00B5 in the maths italic) to Δ/Ω/μ in Computer and Latin Modern faces, for the carve-out's atoms and seed only; prose keeps the document's text
 - [ADR-248](248-the-digest-follows-every-depth-and-refuses-past-its-bounds.md) — **The digest follows every depth, and refuses a walk past its bounds**
   — extends ADR-013/143/179: rule 9 drops the depth-16 cut and refuses (`ErrDigestUnaffordable`, 422 at convene) past 1,024 levels or 64 Mi objects; rules 7 and 8 stay computable, so nothing is stranded
+- [ADR-249](249-the-desktop-offers-nib-for-pdf-epub-and-markdown.md) — **The desktop offers Nib for PDF, EPUB and Markdown, and Open… opens every format**
+  — supersedes ADR-184/215 in part: `Format.Associate` (markdown, epub) is what `build/nib.desktop` and `nib register` claim; every removal names every row, and register removes first

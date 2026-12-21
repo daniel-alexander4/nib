@@ -1728,9 +1728,10 @@ Cross-compiles a static, cgo-free binary for **Linux, macOS, and Windows**
 (amd64 + arm64) into `dist/`, plus Linux `.deb` packages. On macOS and Windows
 you run the binary directly — it's fully self-contained.
 
-On Windows, run `nib register` once to have Nib offered for PDFs, and every file type it
-converts, in Explorer's **Open with** menu (`nib unregister` undoes it). On Linux the `.deb`'s
-desktop entry does the same, so right-clicking a `.docx`, `.md` or `.html` offers **Open with Nib**. Everything it writes lives under
+On Windows, run `nib register` once to have Nib offered for PDF, EPUB and Markdown files in
+Explorer's **Open with** menu (`nib unregister` undoes it). On Linux the `.deb`'s desktop entry
+does the same, so right-clicking a `.pdf`, `.epub` or `.md` offers **Open with Nib**. Every other
+format Nib converts opens from **Open…** or by dropping it on the window. Everything `nib register` writes lives under
 `HKEY_CURRENT_USER`, so it needs no administrator rights and touches no other
 account. It stops short of making Nib the *default* PDF handler, and so does
 every other program: since Windows 8 the default for a file type is sealed
@@ -1868,7 +1869,7 @@ isn't a known command (a PDF path, or nothing) still opens the app as usual.
 | `nib text IN [--json]` | List the text every page prints and where: one run per line, with page, `left top right bottom` and size in points on the page as shown (origin top left), and the text. The whole document is read in one pass. Runs come in the order the page draws them, not reading order, and are one show operator's text — a producer that sets one letter at a time gives one letter a run, and a gap inside one wide enough to part two words reads as a space. A page that sets no text (a scan) or has text Nib cannot read says so on stderr (`noText`, `unread` in the JSON). |
 | `nib attachments IN [--json]` | List embedded files; `--extract ID -o OUT` pulls one out (the id `--json` lists, or a name only one file carries), `--add FILE -o OUT` embeds one. |
 | `nib outline IN [--json]` | List the document's bookmark outline (indented by level, or JSON). `--propose` lists what the document's headings would give, writing nothing; `--set FILE -o OUT` (or `-w`) replaces the outline with a JSON list of `{title, page, level}`. |
-| `nib register` / `nib unregister` | **Windows only.** Add or remove Nib from Explorer's "Open with" menu for PDFs and every format Nib converts (per-user, no admin). Windows reserves the *default* handler for the user to pick. |
+| `nib register` / `nib unregister` | **Windows only.** Add or remove Nib from Explorer's "Open with" menu for PDF, EPUB and Markdown files (per-user, no admin; a register also takes back the other types an older Nib registered). Windows reserves the *default* handler for the user to pick. |
 | `nib watch DIR --do OP` | Run `open`/`timestamp`/`optimize`/`sanitize`/`ua` on each PDF added to `DIR`, until interrupted. `open` opens each one in Nib — "Print to Nib" from any program's print dialog. |
 | `nib discover` | Report what link-local peer discovery can see from this machine: which interfaces were joined and why, whether announcements left, and what came back. Local network only. |
 | `nib rendezvous` | Report whether the BitTorrent DHT that remote co-signing uses is reachable, and what this machine's public address looks like from outside. **Contacts the public internet** — it prints a notice before it opens a socket. Publishes nothing unless you add `--self-test`, which also publishes one throwaway record and fetches it back. |

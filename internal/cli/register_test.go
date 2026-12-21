@@ -96,10 +96,11 @@ func TestOwnedKeysAreDeepestFirst(t *testing.T) {
 	}
 }
 
-// Every format Nib converts is offered in "Open with", not only PDF (ADR-215), each under a ProgId of its
-// own named with the table's label: a shared "PDF Document" ProgId would label a .docx a PDF once the user
-// made Nib its default.
-func TestEveryFormatIsRegisteredUnderItsOwnType(t *testing.T) {
+// Nib is offered in "Open with" for PDF, EPUB and Markdown only (ADR-249), each under a ProgId of its own named
+// with the table's label: a shared "PDF Document" ProgId would label a .md a PDF once the user made Nib its
+// default. Every other row is written by no register and still taken back by every removal, because an older
+// Nib registered every row (ADR-215).
+func TestOnlyTheAssociatedFormatsAreRegisteredAndEveryFormatIsRemoved(t *testing.T) {
 	const exe = `C:\tools\nib.exe`
 	byPath := map[string]regEntry{}
 	for _, e := range associationEntries(exe) {
@@ -113,28 +114,69 @@ func TestEveryFormatIsRegisteredUnderItsOwnType(t *testing.T) {
 	for _, v := range sharedValues() {
 		shared[v.Path+"|"+v.Name] = true
 	}
+	associated := 0
 	for _, f := range pdfops.Formats() {
 		id := `Nib.` + f.Key
+		if !owned[id] {
+			t.Errorf("a removal would leave %s behind", id)
+		}
+		for _, e := range f.Exts {
+			key := "." + e + `\OpenWithProgids|` + id
+			if !shared[key] {
+				t.Errorf("a removal would not take back %s", key)
+			}
+		}
+		if !f.Associate {
+			for k := range byPath {
+				if strings.HasPrefix(k, id+"|") || strings.HasPrefix(k, id+`\`) || strings.HasSuffix(k, "|"+id) {
+					t.Errorf("register writes %s for %s, which Nib no longer claims", k, f.Key)
+				}
+			}
+			for _, e := range f.Exts {
+				if _, ok := byPath[`Applications\nib.exe\SupportedTypes|.`+e]; ok {
+					t.Errorf("register lists .%s as a supported type", e)
+				}
+			}
+			continue
+		}
+		associated++
 		if got := byPath[id+"|"].Value; got != f.Label {
 			t.Errorf("%s names its type %q, want the table's label %q", id, got, f.Label)
 		}
 		if !strings.HasSuffix(byPath[id+`\shell\open\command|`].Value, `"%1"`) {
 			t.Errorf("%s has no open command", id)
 		}
-		if !owned[id] {
-			t.Errorf("unregister would leave %s behind", id)
-		}
 		for _, e := range f.Exts {
 			key := "." + e + `\OpenWithProgids|` + id
 			if _, ok := byPath[key]; !ok {
 				t.Errorf("no %s entry: Nib would not appear in Open with for .%s", key, e)
 			}
-			if !shared[key] {
-				t.Errorf("unregister would not remove %s", key)
-			}
 			if _, ok := byPath[`Applications\nib.exe\SupportedTypes|.`+e]; !ok {
 				t.Errorf("no SupportedTypes entry for .%s", e)
 			}
 		}
+	}
+	if associated != 2 {
+		t.Errorf("%d formats are registered beside PDF, want 2 (EPUB and Markdown)", associated)
+	}
+}
+
+// `nib register` removes before it writes, and its removal is the same as `nib unregister`'s: a re-register
+// over an older Nib's every-format registration leaves only what this one offers.
+func TestRegisterTakesBackWhatAnOlderNibRegistered(t *testing.T) {
+	const exe = `C:\tools\nib.exe`
+	values, keys, write := registerPlan(exe)
+	if len(values) != len(sharedValues()) || len(keys) != len(ownedKeys(exe)) {
+		t.Fatalf("register removes %d values and %d keys; unregister removes %d and %d", len(values), len(keys), len(sharedValues()), len(ownedKeys(exe)))
+	}
+	removed := map[string]bool{}
+	for _, v := range values {
+		removed[v.Path+"|"+v.Name] = true
+	}
+	if !removed[`.docx\OpenWithProgids|Nib.docx`] {
+		t.Error("register leaves an older Nib's .docx registration in place")
+	}
+	if len(write) != len(associationEntries(exe)) {
+		t.Errorf("register writes %d entries, want associationEntries' %d", len(write), len(associationEntries(exe)))
 	}
 }

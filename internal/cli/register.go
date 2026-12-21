@@ -9,7 +9,7 @@ import (
 // Windows file association. Nib ships as one portable .exe with no installer, so
 // nothing ever told Windows the program exists — a PDF in Explorer had no way to
 // reach it except dragging the file onto the binary. `nib register` writes the
-// user-scoped registry entries that put Nib in the "Open with" list for PDFs and every format it converts; `nib
+// user-scoped registry entries that put Nib in the "Open with" list for PDF, EPUB and Markdown (ADR-249); `nib
 // unregister` takes them out again.
 //
 // It cannot make Nib the DEFAULT handler, and no program can: since Windows 8
@@ -53,12 +53,14 @@ type progID struct {
 	Exts  []string
 }
 
-// progIDs is PDF plus one ProgId per row of the format table (ADR-215), so every type Nib opens is in
-// Explorer's "Open with" list. One per row, never the PDF one shared: a ProgId names the type, and a
-// .docx a user then sets to open with Nib would be shown as "PDF Document".
-func progIDs() []progID {
+// progIDsWhere is PDF plus one ProgId per format-table row keep accepts. One per row, never the PDF one shared:
+// a ProgId names the type, and a .md a user then sets to open with Nib would be shown as "PDF Document".
+func progIDsWhere(keep func(pdfops.Format) bool) []progID {
 	out := []progID{{ID: `Nib.Document`, Label: "PDF Document", Exts: []string{".pdf"}}}
 	for _, f := range pdfops.Formats() {
+		if !keep(f) {
+			continue
+		}
 		p := progID{ID: `Nib.` + f.Key, Label: f.Label}
 		for _, e := range f.Exts {
 			p.Exts = append(p.Exts, "."+e)
@@ -68,10 +70,18 @@ func progIDs() []progID {
 	return out
 }
 
-// associationEntries returns the registry values that register exe for PDFs and every format Nib
-// converts. It is kept separate from the code that writes them so the layout can
-// be table-tested from any platform — the same reason assetURL takes goos as a
-// parameter rather than reading runtime.GOOS.
+// offeredProgIDs is what `nib register` writes: PDF and the rows marked `Associate` (ADR-249).
+func offeredProgIDs() []progID {
+	return progIDsWhere(func(f pdfops.Format) bool { return f.Associate })
+}
+
+// everyProgID is what a removal takes out: PDF and EVERY row, because an older Nib registered every row
+// (ADR-215) and a re-register or an unregister must leave none of those behind.
+func everyProgID() []progID { return progIDsWhere(func(pdfops.Format) bool { return true }) }
+
+// associationEntries returns the registry values that register exe for the offered types. It is kept separate
+// from the code that writes them so the layout can be table-tested from any platform — the same reason
+// assetURL takes goos as a parameter rather than reading runtime.GOOS.
 //
 // exe must be an absolute path. Its base name matters: the published binaries
 // are named nib-<version>-windows-amd64.exe, and the Applications key has to
@@ -82,7 +92,8 @@ func associationEntries(exe string) []regEntry {
 	command := `"` + exe + `" "%1"`
 	app := `Applications\` + winBase(exe)
 	out := []regEntry{{app + `\shell\open\command`, "", command}}
-	for _, p := range progIDs() {
+	offered := offeredProgIDs()
+	for _, p := range offered {
 		out = append(out, regEntry{p.ID, "", p.Label}, regEntry{p.ID + `\shell\open\command`, "", command})
 		for _, e := range p.Exts {
 			// Presence of the extension here is what puts the app in the Open-with
@@ -90,18 +101,20 @@ func associationEntries(exe string) []regEntry {
 			out = append(out, regEntry{app + `\SupportedTypes`, e, ""})
 		}
 	}
-	for _, v := range sharedValues() {
+	for _, v := range sharedValuesOf(offered) {
 		out = append(out, regEntry{v.Path, v.Name, ""})
 	}
 	return out
 }
 
-// sharedValues are Nib's values inside keys it does not own: `<ext>\OpenWithProgids` belongs to the
-// extension and carries every other application's registration, so unregister deletes these VALUES and
-// never the keys.
-func sharedValues() []regEntry {
+// sharedValues are the values a removal deletes inside keys Nib does not own, for every type any Nib ever
+// registered: `<ext>\OpenWithProgids` belongs to the extension and carries every other application's
+// registration, so a removal deletes these VALUES and never the keys.
+func sharedValues() []regEntry { return sharedValuesOf(everyProgID()) }
+
+func sharedValuesOf(ps []progID) []regEntry {
 	var out []regEntry
-	for _, p := range progIDs() {
+	for _, p := range ps {
 		for _, e := range p.Exts {
 			out = append(out, regEntry{e + `\OpenWithProgids`, p.ID, ""})
 		}
@@ -109,7 +122,7 @@ func sharedValues() []regEntry {
 	return out
 }
 
-// ownedKeys returns the keys `nib unregister` may delete outright, deepest
+// ownedKeys returns the keys a removal may delete outright, for every type any Nib ever registered, deepest
 // first so each is empty by the time it is removed.
 //
 // <ext>\OpenWithProgids is deliberately NOT in this list: that key is shared with
@@ -119,7 +132,7 @@ func sharedValues() []regEntry {
 func ownedKeys(exe string) []string {
 	app := `Applications\` + winBase(exe)
 	var out []string
-	for _, p := range progIDs() {
+	for _, p := range everyProgID() {
 		out = append(out, p.ID+`\shell\open\command`, p.ID+`\shell\open`, p.ID+`\shell`, p.ID)
 	}
 	return append(out,
@@ -129,4 +142,11 @@ func ownedKeys(exe string) []string {
 		app+`\SupportedTypes`,
 		app,
 	)
+}
+
+// registerPlan is what `nib register` does, in order: remove everything a removal names (so the types an older
+// Nib registered and this one does not are taken back), then write the offered entries. Kept apart from the
+// registry calls so the order is tested on every platform.
+func registerPlan(exe string) (removeValues []regEntry, removeKeys []string, write []regEntry) {
+	return sharedValues(), ownedKeys(exe), associationEntries(exe)
 }

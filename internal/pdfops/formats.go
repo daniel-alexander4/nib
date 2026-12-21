@@ -28,6 +28,10 @@ type Format struct {
 	// Kind is the group a person knows the format by — one of the Kind* names below. Open…'s tooltip lists the
 	// formats under these headings (ADR-217). It is a label for people and decides nothing.
 	Kind string
+	// Associate marks a format the desktop offers Nib for: build/nib.desktop's MimeType and Windows' `nib
+	// register` claim PDF and these rows only (ADR-249). Open…, drag-and-drop and the folder listing still take
+	// every row.
+	Associate bool
 }
 
 // RasterFormatKeys is the one answer to "a picture Nib reads itself": the keys of the rows that are a raster image
@@ -85,7 +89,7 @@ var formats = []Format{
 	{Key: "bmp", Label: "BMP image", Exts: []string{"bmp"}, MIME: []string{"image/bmp"}, Image: true, Family: FamilyImage, Kind: KindImages},
 	{Key: "cbz", Label: "Comic book archive (CBZ)", Exts: []string{"cbz"}, MIME: []string{"application/vnd.comicbook+zip", "application/x-cbz"}, Family: FamilyZip, Kind: KindBooks},
 
-	{Key: "markdown", Label: "Markdown", Exts: []string{"md", "markdown"}, MIME: []string{"text/markdown"}, Family: FamilyText, Kind: KindText},
+	{Key: "markdown", Label: "Markdown", Exts: []string{"md", "markdown"}, MIME: []string{"text/markdown"}, Family: FamilyText, Kind: KindText, Associate: true},
 
 	{Key: "doc", Label: "Word (.doc)", Exts: []string{"doc"}, MIME: []string{"application/msword"}, Tool: ToolLibreOffice, Family: FamilyOLE, Kind: KindOffice},
 	{Key: "docx", Label: "Word", Exts: []string{"docx"}, MIME: []string{mimeOOXML + "wordprocessingml.document"}, Tool: ToolLibreOffice, Family: FamilyZip, Kind: KindOffice},
@@ -105,7 +109,7 @@ var formats = []Format{
 	{Key: "svg", Label: "SVG picture", Exts: []string{"svg"}, MIME: []string{"image/svg+xml"}, Tool: ToolBrowser, Family: FamilySVG, Kind: KindImages},
 	{Key: "mhtml", Label: "Saved web page (MHTML)", Exts: []string{"mhtml", "mht"}, MIME: []string{"multipart/related"}, Tool: ToolBrowser, Family: FamilyMHTML, Kind: KindWeb},
 	{Key: "eml", Label: "Email (.eml)", Exts: []string{"eml"}, MIME: []string{"message/rfc822"}, Tool: ToolBrowser, Family: FamilyEmail, Kind: KindWeb},
-	{Key: "epub", Label: "E-book (EPUB)", Exts: []string{"epub"}, MIME: []string{"application/epub+zip"}, Tool: ToolBrowser, Family: FamilyZip, Kind: KindBooks},
+	{Key: "epub", Label: "E-book (EPUB)", Exts: []string{"epub"}, MIME: []string{"application/epub+zip"}, Tool: ToolBrowser, Family: FamilyZip, Kind: KindBooks, Associate: true},
 	{Key: "odp", Label: "OpenDocument presentation", Exts: []string{"odp"}, MIME: []string{mimeODF + "presentation"}, Tool: ToolLibreOffice, Family: FamilyZip, Kind: KindOffice},
 }
 
@@ -164,8 +168,8 @@ func FormatMIMEs(keep func(Format) bool) []string {
 }
 
 // IsFormatExt reports whether an extension names a row of the table. Every row opens at every route (path,
-// upload, URL, OS hand-off) through `Import` (ADR-185), so the folder listing and the .desktop file offer every
-// row; the `Door` flag that once marked a subset was retired by ADR-215 once it marked them all.
+// upload, URL, OS hand-off) through `Import` (ADR-185), so the folder listing offers every row; the desktop's
+// file associations claim only the `Associate` rows (ADR-249).
 func IsFormatExt(ext string) bool {
 	_, ok := FormatForExt(ext)
 	return ok

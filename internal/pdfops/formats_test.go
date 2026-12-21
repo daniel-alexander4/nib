@@ -232,9 +232,10 @@ func TestTheTableViewsAgree(t *testing.T) {
 	}
 }
 
-// build/nib.desktop's MimeType is the table's: PDF and every row (ADR-215). NIB_REGEN_DESKTOP=1 rewrites it.
+// build/nib.desktop's MimeType is the table's: PDF and the rows marked `Associate` (ADR-249). NIB_REGEN_DESKTOP=1
+// rewrites it.
 func TestTheDesktopFileMimeTypeIsTheTable(t *testing.T) {
-	want := "MimeType=application/pdf;" + strings.Join(FormatMIMEs(func(Format) bool { return true }), ";") + ";"
+	want := "MimeType=application/pdf;" + strings.Join(FormatMIMEs(func(f Format) bool { return f.Associate }), ";") + ";"
 	path := filepath.Join("..", "..", "build", "nib.desktop")
 	data, err := os.ReadFile(path)
 	if err != nil {
@@ -258,5 +259,21 @@ func TestTheDesktopFileMimeTypeIsTheTable(t *testing.T) {
 	}
 	if got != want {
 		t.Fatalf("build/nib.desktop says %q; the format table says %q (NIB_REGEN_DESKTOP=1 go test ./internal/pdfops -run DesktopFile rewrites it)", got, want)
+	}
+}
+
+// Nib is offered by the desktop for PDF, EPUB and Markdown, and for nothing else (ADR-249, Dan's /pending 960).
+func TestTheDesktopOffersNibForPDFEPUBAndMarkdownOnly(t *testing.T) {
+	var got []string
+	for _, f := range Formats() {
+		if f.Associate {
+			got = append(got, f.Key)
+		}
+	}
+	if strings.Join(got, ",") != "markdown,epub" {
+		t.Fatalf("the associated rows are %v, want markdown and epub", got)
+	}
+	if mimes := strings.Join(FormatMIMEs(func(f Format) bool { return f.Associate }), ";"); mimes != "text/markdown;application/epub+zip" {
+		t.Fatalf("the associated MIME types are %q", mimes)
 	}
 }
