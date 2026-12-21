@@ -379,14 +379,21 @@ func addAttachment(pdf []byte, name string, data []byte) ([]byte, error) {
 // optimize pass merges two fonts that differ only in `ABCDEF+` and keeps whichever its map iteration meets first,
 // so rule 7 hashed a different tag on different reads of the same bytes (3 of 2,013 real documents). Rule 7 stays
 // computable, byte for byte, for the records written under it.
-const ContentDigestVersion = 8
+//
+// **Rule 9 is rule 8 followed to any depth** (/pending 967, ADR-248). Rules 7 and 8 hashed `#depth` in place of
+// whatever sat more than 16 levels down, so content about five Form XObjects deep — fewer inside an annotation's /AP —
+// could change without moving the digest; 27 of 2,131 real documents reached the cut. Rule 9 follows every object
+// however deep and refuses (`ErrDigestUnaffordable`) a walk past `digestDepthCeiling` or `digestNodeBudget`, rather
+// than digesting part of the document. Rules 7 and 8 stay computable, byte for byte, for their records, so no open
+// ceremony is stranded.
+const ContentDigestVersion = 9
 
-// ContentDigestRuleReadable reports whether this build can compute ContentDigest under rule v: the current rule
-// only, since rules 5 and 6 were retired together at the pdfcpu v0.16.2 bump (D1). The rule number is bound into the
+// ContentDigestRuleReadable reports whether this build can compute ContentDigest under rule v: rules 7, 8 and 9,
+// since rules 5 and 6 were retired together at the pdfcpu v0.16.2 bump (D1). The rule number is bound into the
 // digest, so a retired rule is not computable by any code that keeps its axes. A record naming any other rule is a
 // version skew (D32), and `ceremony.digestRuleComputable` is the one door that says so where a digest is needed.
 func ContentDigestRuleReadable(v int) bool {
-	return v == ContentDigestVersion || v == 7
+	return v == ContentDigestVersion || v == 8 || v == 7
 }
 
 // ContentDigestRuleRetired reports a rule this build once computed and no longer does — 5 and 6. A RECORD under one is
@@ -396,6 +403,19 @@ func ContentDigestRuleReadable(v int) bool {
 func ContentDigestRuleRetired(v int) bool {
 	return v >= 5 && v < 7
 }
+
+// digestDepthCeiling and digestNodeBudget bound rule 9's walk (/pending 967): past either the digest is refused
+// (`ErrDigestUnaffordable`), never computed over part of the document. Measured over 2,131 real documents: the deepest
+// walk was 93 levels (a credentialing form) and the largest 6.3 million objects (about 9 s), so each bound is about ten
+// times what the corpus reached. Variables only so the refusal's test can lower them; nothing else writes them, and
+// every machine must use the same figures or the same bytes digest on one and are refused on another.
+var (
+	digestDepthCeiling       = 1024
+	digestNodeBudget   int64 = 64 << 20
+)
+
+// ErrDigestUnaffordable is rule 9's refusal of a document whose object graph is deeper or larger than the digest walks.
+var ErrDigestUnaffordable = errors.New("pdfops: this document's objects nest deeper or reach further than the content digest walks")
 
 // ErrDigestRuleUnknown is ContentDigestAt's refusal of a rule this build does not compute.
 var ErrDigestRuleUnknown = errors.New("pdfops: this build does not compute that content-digest rule")
@@ -433,7 +453,7 @@ const CeremonyRecordName = "nib-ceremony.json"
 //
 // # What it covers, and the exclusion list that outlived its own truth
 //
-// **Covered (rule 8, which is rule 6's axes with a font's subset tag left out):** page count; per page the content stream (joined at token boundaries), the
+// **Covered (rule 9, which is rule 6's axes with a font's subset tag left out, followed to any depth):** page count; per page the content stream (joined at token boundaries), the
 // EFFECTIVE MediaBox/CropBox/Rotate and resources — inherited through the page tree — with EVERY kind
 // of resource the page binds followed to its streams (fonts, XObjects, graphics states and their soft
 // masks, patterns, shadings, colour spaces, /Properties, /ProcSet, and any kind not named here),
@@ -524,6 +544,9 @@ func ContentDigestAt(pdf []byte, version int) (string, error) {
 type digestStats struct {
 	decodes  int
 	fastPath bool
+	// nodes and maxDepth are rule 9's walk: every object `hashObjectSeen` was handed, and the deepest it went.
+	nodes    int64
+	maxDepth int
 }
 
 func contentDigest(pdf []byte) (string, *digestStats, error) {
@@ -551,12 +574,14 @@ func digestWithMemo(ctx *model.Context, sc *streamMemo, st *digestStats) (string
 }
 
 // digestRule is the digest under rule `version`, which its callers have already checked is readable
-// (ContentDigestRuleReadable: rules 8 and 7, D1 / P02.S08, /pending 927). The `version >= 6` argument to
+// (ContentDigestRuleReadable: rules 9, 8 and 7, D1 / P02.S08, /pending 927, 967). The `version >= 6` argument to
 // hashEffectivePage is therefore always true; its `everyKind == false` arm is rule 5's and is dead code kept for a
 // later cleanup (ADR-174 Consequences), not a rule this build computes.
 func digestRule(ctx *model.Context, sc *streamMemo, st *digestStats, version int) (string, error) {
 	h := sha256.New()
 	sc.stripFontTags = version >= 8 // every caller hands a memo (digestReadContext, digestWithMemo's tests)
+	sc.wholeDepth, sc.refused, sc.nodes, sc.maxDepth = version >= 9, nil, 0, 0
+	defer func() { st.nodes, st.maxDepth = sc.nodes, sc.maxDepth }()
 	// Every field is length-prefixed through these two helpers — see hashChunk. The first
 	// draft wrote the resource kind and name unprefixed, which is injective by luck rather
 	// than by construction (C3).
@@ -653,6 +678,9 @@ func digestRule(ctx *model.Context, sc *streamMemo, st *digestStats, version int
 	// cannot be made to cancel out.
 	hashEmbeddedFiles(ctx, h, sc)
 	hashCatalogBehaviour(ctx.XRefTable, h, sc)
+	if sc.refused != nil {
+		return "", sc.refused
+	}
 	return hex.EncodeToString(h.Sum(nil)), nil
 }
 
@@ -1140,7 +1168,20 @@ func hashObject(xt *model.XRefTable, o types.Object, h hash.Hash, depth int, sc 
 // carried for the stream memo and for nothing else — it is NEVER hashed, which is the rule this
 // whole function exists to keep (see `hashObject`'s doc above).
 func hashObjectSeen(xt *model.XRefTable, o types.Object, h hash.Hash, depth int, seen map[int]int, sc *streamMemo, num int) {
-	if depth > 16 {
+	switch {
+	case sc != nil && sc.wholeDepth:
+		// Rule 9 (/pending 967): no depth cut. Rules 7 and 8 hashed `#depth` past 16 levels, so content about five
+		// forms deep was outside the digest; rule 9 follows it, and a walk too deep or too large is refused whole.
+		if sc.refused != nil {
+			return
+		}
+		sc.nodes++
+		sc.maxDepth = max(sc.maxDepth, depth)
+		if depth > digestDepthCeiling || sc.nodes > digestNodeBudget {
+			sc.refused = ErrDigestUnaffordable
+			return
+		}
+	case depth > 16:
 		hashChunk(h, []byte("#depth"))
 		return
 	}
@@ -1269,8 +1310,14 @@ type streamMemo struct {
 	// position), carried here because this is the one per-call value every hash function already threads.
 	// Nil outside digestRule.
 	pageAt map[int]int
-	// stripFontTags is rule 8: a font dictionary's name keys are hashed without the `ABCDEF+` subset tag.
+	// stripFontTags is rule 8 and later: a font dictionary's name keys are hashed without the `ABCDEF+` subset tag.
 	stripFontTags bool
+	// wholeDepth is rule 9: the walk follows an object however deep it sits, and a walk past digestDepthCeiling or
+	// digestNodeBudget is refused (`refused`), never cut short.
+	wholeDepth bool
+	refused    error
+	nodes      int64 // objects rule 9's walk was handed, this call
+	maxDepth   int
 }
 
 // pageOf reports the position of page object `num`, under a rule that hashes pages by position.

@@ -55,3 +55,36 @@ func TestReadMirrorNamesAnAmbiguousPageTreeRatherThanCallingTheCopyDamaged(t *te
 		t.Errorf("an intact copy of a malformed document reads as damaged: %v", err)
 	}
 }
+
+// /pending 967: rule 9 refuses a digest whose walk passes its bounds, and the two ceremony surfaces say so: the convener
+// is refused with the sentence, and a stored copy of such a document is named, never called damaged. The paired
+// positive is the same chain under the bound, which convenes.
+func TestADocumentTooDeepToDigestIsRefusedByNameAtConveneAndAtTheMirror(t *testing.T) {
+	cert, key, cfp := identity(t, "Convener")
+	_, _, afp := identity(t, "A")
+	now := time.Date(2026, 8, 24, 0, 0, 0, 0, time.UTC)
+	if _, err := Convene(testpdf.DeepObjectChain(200), conveneReq(t, cfp, afp), cert, key, now); err != nil {
+		t.Fatalf("a chain under the bound: Convene = %v", err)
+	}
+	_, err := Convene(testpdf.DeepObjectChain(1100), conveneReq(t, cfp, afp), cert, key, now)
+	if !errors.Is(err, pdfops.ErrDigestUnaffordable) || !strings.Contains(err.Error(), pdfops.ErrDigestUnaffordable.Error()) {
+		t.Fatalf("Convene = %v; want ErrDigestUnaffordable, verbatim", err)
+	}
+
+	r := draft(t, cfp, afp)
+	r.DocHash = strings.Repeat("0", 64)
+	if err := r.Sign(cert, key); err != nil {
+		t.Fatal(err)
+	}
+	root := t.TempDir()
+	if _, err := WriteMirror(root, r, testpdf.DeepObjectChain(1100)); err != nil {
+		t.Fatal(err)
+	}
+	_, _, err = ReadMirror(root, r.ID, time.Now())
+	if !errors.Is(err, pdfops.ErrDigestUnaffordable) {
+		t.Fatalf("ReadMirror = %v; want ErrDigestUnaffordable", err)
+	}
+	if errors.Is(err, ErrMirrorDamaged) {
+		t.Errorf("an intact copy of a document too deep to digest reads as damaged: %v", err)
+	}
+}

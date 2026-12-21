@@ -216,7 +216,8 @@ func TestEveryExportedFunctionUnderInternalHasAProductionCaller(t *testing.T) {
 			"and cli tests so a timestamp is measured on one fixture whose token encapsulates a TSTInfo (ADR-060).",
 		"PassSkipped": "test-support — a document pdfcpu's optimize pass is skipped for, shared by the pdfread, pdfops " +
 			"and server tests so the skip, the fact and the answer are measured on one fixture (/pending 766 part 7).",
-		"FormChain": "test-support — /pending 706's 400-form comparison shape, the unaffordable-optimize fixture mdpdf's exhibit test takes (ADR-055)",
+		"DeepObjectChain": "test-support — /pending 967's chain of references the content digest walks one level per link, the fixture rule 9's depth refusal is driven by (ADR-248)",
+		"FormChain":       "test-support — /pending 706's 400-form comparison shape, the unaffordable-optimize fixture mdpdf's exhibit test takes (ADR-055)",
 
 		"ConvertStructured":              "interface — mdpdf is a root package other projects import; this is its spelling without Options, which ConvertStructuredWithOptions now serves for nib.",
 		"(documentQuantizer).Quantize":   "interface — image/gif.Options.Quantizer; the encoder dispatches it.",

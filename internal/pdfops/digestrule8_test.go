@@ -72,18 +72,18 @@ func TestRule8IgnoresTheTagAndNothingElseOfAFontName(t *testing.T) {
 }
 
 func TestRule7StaysComputableAndRule8IsCurrent(t *testing.T) {
-	for v, want := range map[int]bool{4: false, 5: false, 6: false, 7: true, 8: true, 9: false} {
+	for v, want := range map[int]bool{4: false, 5: false, 6: false, 7: true, 8: true, 9: true, 10: false} {
 		if got := ContentDigestRuleReadable(v); got != want {
 			t.Errorf("ContentDigestRuleReadable(%d) = %v, want %v", v, got, want)
 		}
 	}
-	for v, want := range map[int]bool{4: false, 5: true, 6: true, 7: false, 8: false} {
+	for v, want := range map[int]bool{4: false, 5: true, 6: true, 7: false, 8: false, 9: false} {
 		if got := ContentDigestRuleRetired(v); got != want {
 			t.Errorf("ContentDigestRuleRetired(%d) = %v, want %v", v, got, want)
 		}
 	}
-	if ContentDigestVersion != 8 {
-		t.Errorf("ContentDigestVersion = %d, want 8", ContentDigestVersion)
+	if ContentDigestVersion != 9 {
+		t.Errorf("ContentDigestVersion = %d, want 9 (rule 8's tag rule and rule 9's whole depth, /pending 967)", ContentDigestVersion)
 	}
 }
 

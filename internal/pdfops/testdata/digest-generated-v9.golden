@@ -1,0 +1,18 @@
+# ContentDigest rule 9 over the generated corpus — /pending 488, ADR-013, ADR-080.
+# <name>\t<input sha256, `-` where the generator is not byte-stable>\t<ContentDigest output>
+# Regenerate with NIB_UPDATE_DIGEST_GOLDENS=1; a regeneration is a ContentDigestVersion decision, not a test fix.
+attachment	-	f75e885d44ec8c39ee135f96c0fa74aec1bb1cbb954fedf61818135d8475ed45
+cropped	-	b1305fd6ff0b5bbfec344c73a7964c47067c4931ed3c4462d4de8e0285381402
+filled-form	-	4916e734566c027203614e9599e09d744e1ff143c725b2f502f07594cd15e969
+form	-	022895bac8d1e1ea3e639baa0b8f0def928a862ce3012a33ff7e4e0abbf8457f
+notes-on-every-page	-	#unstable
+notes-then-nup	-	#unstable
+nup2	-	c2b768d43080bfcd72ad6d10d3200f48f842a4815502268d6516517e45169a62
+optimized	-	fed0f3c211926db011d94f0347a6fc6359326dc0a4678b3f9c206ad8891c5d1e
+rotated	-	ab7a05677b997eb231f5997876fc96597118269a3686896a373e7d58e7704bc4
+tagged-handbuilt	-	673b4215dd9cc6fad47466025a814bfbb2349ea5b06695dbd88956a705e3184a
+text-1page	-	7f310dba06e16396833702a4b3f18ad40e0023dd6798d84caf40f1a4f5a8bf2c
+text-3page	-	fed0f3c211926db011d94f0347a6fc6359326dc0a4678b3f9c206ad8891c5d1e
+title	-	7f310dba06e16396833702a4b3f18ad40e0023dd6798d84caf40f1a4f5a8bf2c
+uaid	-	7f310dba06e16396833702a4b3f18ad40e0023dd6798d84caf40f1a4f5a8bf2c
+watermark	-	#unstable

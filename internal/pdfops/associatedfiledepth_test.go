@@ -61,15 +61,15 @@ func TestAnAssociatedFileIsStrippedFromEveryContainerItCanSitIn(t *testing.T) {
 
 // TestTheRetiredRulesAreExactlyTheOnesBelowTheCurrentRule — P02 close, redproof survivor 10. A bound written `<=` would
 // call a readable rule retired, and ReadMirrorToEnd would then skip the DocHash comparison for every such mirror.
-// Rule 7 is below the current rule 8 and still readable (/pending 927), so the retired ones are 5 and 6.
+// Rules 7 and 8 are below the current rule 9 and still readable (/pending 927, 967), so the retired ones are 5 and 6.
 func TestTheRetiredRulesAreExactlyTheOnesBelowTheCurrentRule(t *testing.T) {
 	cur := ContentDigestVersion
-	for v, want := range map[int]bool{4: false, 5: true, 6: true, 7: false, cur: false, cur + 1: false} {
+	for v, want := range map[int]bool{4: false, 5: true, 6: true, 7: false, 8: false, cur: false, cur + 1: false} {
 		if got := ContentDigestRuleRetired(v); got != want {
 			t.Errorf("ContentDigestRuleRetired(%d) = %v, want %v (current rule %d)", v, got, want, cur)
 		}
 	}
-	if !ContentDigestRuleReadable(cur) || !ContentDigestRuleReadable(7) || ContentDigestRuleReadable(6) {
-		t.Errorf("only rules 7 and %d are readable", cur)
+	if !ContentDigestRuleReadable(cur) || !ContentDigestRuleReadable(8) || !ContentDigestRuleReadable(7) || ContentDigestRuleReadable(6) {
+		t.Errorf("only rules 7, 8 and %d are readable", cur)
 	}
 }

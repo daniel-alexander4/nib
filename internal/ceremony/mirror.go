@@ -521,7 +521,7 @@ func readMirrorAt(dir, id string, now time.Time, toEnd bool) (Record, []byte, er
 			return r, pdf, nil
 		}
 		got, herr := DocumentHashFor(pdf, r)
-		if errors.Is(herr, pdfops.ErrPageTreeAmbiguous) {
+		if errors.Is(herr, pdfops.ErrPageTreeAmbiguous) || errors.Is(herr, pdfops.ErrDigestUnaffordable) {
 			// Named, never "damaged" (/pending 755): the copy is intact, and it is the document's
 			// own page tree that two readers order differently — true of every copy of it, so
 			// telling the user this machine's copy was damaged sends them after the wrong fault.

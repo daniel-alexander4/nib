@@ -122,7 +122,7 @@ func TestTheCeremonyCopyIsTheStoredOneOrNamesWhyNot(t *testing.T) {
 
 	// Stored under a content-digest rule this build does not compute (ADR-143): a version difference in each
 	// direction, which was "unreadable" — a word that sends the user after a fault on their disk.
-	docOld, recOld := documentUnderDigestRule(t, pdfops.ContentDigestVersion-2)
+	docOld, recOld := documentUnderDigestRule(t, 6) // retired with rule 5 (D1); 7 and 8 are still computed
 	docNew, recNew := documentUnderDigestRule(t, pdfops.ContentDigestVersion+1)
 	for doc, rec := range map[*[]byte]ceremony.Record{&docOld: recOld, &docNew: recNew} {
 		if _, err := ceremony.WriteMirror(root, rec, *doc); err != nil {

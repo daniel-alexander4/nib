@@ -128,7 +128,7 @@ func TestADigestRuleSkewNamesWhichBuildIsBehind(t *testing.T) {
 		says, remedy  string
 		mustNotAdvise string
 	}{
-		{"the rule this bump retired", pdfops.ContentDigestVersion - 2, true,
+		{"a rule this build retired", 6, true,
 			"started with an older Nib", "convene it again", "update Nib"},
 		{"a rule long gone", 3, true, "started with an older Nib", "convene it again", "update Nib"},
 		{"a rule this build does not know yet", pdfops.ContentDigestVersion + 1, false,
@@ -338,7 +338,7 @@ func TestARecordUnderARetiredDigestRuleIsARecordButNotAHash(t *testing.T) {
 	}
 	r2 := draft(t, cfp, afp)
 	r2.DocHash = strings.Repeat("0", 64)
-	r2.DigestVersion = pdfops.ContentDigestVersion - 1
+	r2.DigestVersion = 6 // retired (D1); 7 and 8 are still computed
 	if err := r2.Sign(cert, key); err != nil {
 		t.Fatal(err)
 	}

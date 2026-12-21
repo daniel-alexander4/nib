@@ -56,3 +56,19 @@ func AmbiguousPageTrees() map[string][]byte {
 	}
 	return out
 }
+
+// DeepObjectChain is a one-page document whose sticky note names a chain of `links` arrays, each holding a reference to
+// the next: the content digest walks it `links` levels deep (/pending 967). Past 1,023 links, rule 9 refuses the digest.
+func DeepObjectChain(links int) []byte {
+	objs := map[int]string{
+		1: "<< /Type /Catalog /Pages 2 0 R >>",
+		2: "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+		3: "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Annots [4 0 R] >>",
+		4: "<< /Type /Annot /Subtype /Text /Rect [0 0 10 10] /Contents (note) /NibChain 10 0 R >>",
+	}
+	for i := 0; i < links; i++ {
+		objs[10+i] = fmt.Sprintf("[%d 0 R]", 11+i)
+	}
+	objs[10+links] = "[1]"
+	return assemble(objs)
+}

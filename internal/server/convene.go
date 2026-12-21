@@ -12,6 +12,7 @@ import (
 
 	"nib/internal/ceremony"
 	"nib/internal/p2p"
+	"nib/internal/pdfops"
 	"nib/internal/pdfread"
 	"nib/internal/sign"
 	"nib/internal/vault"
@@ -394,6 +395,10 @@ func (s *Server) unconvene(v *vault.Vault, root, id string) {
 func conveneStatus(err error) int {
 	if errors.Is(err, ceremony.ErrAlreadyConvened) {
 		return http.StatusConflict
+	}
+	if errors.Is(err, pdfops.ErrDigestUnaffordable) || errors.Is(err, pdfops.ErrPageTreeAmbiguous) {
+		// The document's own shape, which no request field changes (ADR-072: a refusal about a document is a 422).
+		return http.StatusUnprocessableEntity
 	}
 	if errors.Is(err, ceremony.ErrNoHopBudget) || errors.Is(err, ceremony.ErrNoDeliveryBudget) {
 		// The caller did not supply one, and the caller is this package. A user cannot cause

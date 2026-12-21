@@ -59,7 +59,7 @@ func TestTheArrivalGateRefusesADigestRuleSkewByName(t *testing.T) {
 		is, isNot    error
 		says, remedy string
 	}{
-		{"a rule this build retired", pdfops.ContentDigestVersion - 2, p2p.ErrCeremonyRuleRetired,
+		{"a rule this build retired", 6, p2p.ErrCeremonyRuleRetired,
 			p2p.ErrCeremonyRuleTooNew, "started with an older Nib", "convene it again"},
 		{"a rule this build does not know yet", pdfops.ContentDigestVersion + 1, p2p.ErrCeremonyRuleTooNew,
 			p2p.ErrCeremonyRuleRetired, "started with a newer Nib", "update Nib"},
