@@ -1321,8 +1321,8 @@ read that folder", "that's a file, not a folder" — instead of looking empty.
 **Edit Objects** (Page Functions tab) outlines every picture the page you are on draws. Click one, or Tab to the
 pictures and move between them with the arrow keys, and **Remove from page** (or Delete) takes it off the page; Undo
 brings it back until you close the document. Drag a picture to move it and drag its corner to resize it (Shift keeps
-its proportion), or press Shift and an arrow key to move it and Control, Shift and an arrow key to resize it; Undo
-puts it back. Only a picture drawn straight and on its own moves, and one that cannot says why; its tag and
+its proportion), or press Shift and an arrow key to move it, Control, Shift and an arrow key to resize it, and + or -
+to resize it in proportion; Undo puts it back. Only a picture drawn straight and on its own moves, and one that cannot says why; its tag and
 description stay with it. A picture's description goes with it when its tag held nothing else,
 and the picture leaves the file unless another page or the form still uses it, in which case Nib says so (Redact
 removes it for good). A signed document, one in a signing ceremony, and a picture that is part of a repeated page

@@ -3548,6 +3548,7 @@ function activateView(v) {
   // deliberately stays: it is where the user had got to in the signing walk, which is
   // document progress rather than a pending gesture.
   out.fillTarget = null;
+  forgetObjectFocus(out); // an Edit Objects install still in flight lands behind: it moves no focus when this tab returns
   // Captured before hiding, because a display:none element reports scrollTop 0.
   out.scrollTop = out.container.scrollTop;
   out.pageNumber = out.viewer.currentPageNumber;
@@ -3600,6 +3601,10 @@ function activateView(v) {
   // ── D: repaint the shared chrome ────────────────────────────────────────────
   repaintForActiveView();
   syncTabs(); // the active marker moves with the view
+  // Edit Objects' outlines are laid on a render or a page change, and a return to a tab that is on the page it was on
+  // fires neither: an outline read that ended because its tab went behind (or an edit that landed there) would leave
+  // the tool armed with nothing to pick until the next scroll (/pending 1029). Laid now; a page already laid returns.
+  if (v.objectsMode) drawObjectOutlines(v);
 }
 
 // activeGestures holds one `end` per pointer-capture gesture currently in flight —
@@ -12158,7 +12163,8 @@ function objectNoun(o) { return isDrawing(o) ? 'drawing' : 'picture'; }
 // It lays them once per (document, page, revision): a later render of the same page, a neighbour's render, or a page
 // change that comes back finds them laid and leaves focus where it is.
 async function drawObjectOutlines(owner) {
-  if (owner !== view || !owner.objectsMode || !owner.viewer) return;
+  if (owner !== view) { forgetObjectFocus(owner); return; } // an edit that landed behind: its tab gives no focus later
+  if (!owner.objectsMode || !owner.viewer) return;
   const n = owner.viewer.currentPageNumber || 1;
   const key = `${owner.docMeta && owner.docMeta.id}:${n}:${owner.loadedRev}`;
   const pv0 = owner.viewer.getPageView(n - 1);
@@ -12187,7 +12193,7 @@ async function drawObjectOutlines(owner) {
     const at = want.page === n && owner.docMeta && want.docId === owner.docMeta.id ? list.findIndex((o) => objectId(o) === want.id) : -1;
     if (at >= 0) {
       owner.objectsSelected = objectSelectionRecord(owner, n, list[at]);
-      owner.objectsFocus = at;
+      if (want.focus) owner.objectsFocus = at;
       if (owner === view) reflectObjects();
     }
   }
@@ -12260,6 +12266,14 @@ async function drawObjectOutlines(owner) {
   }
 }
 
+// forgetObjectFocus: an edit gives the keyboard to an outline only while its view is in front (/pending 1029). A view
+// that is behind when its edit lands, or goes behind before the outlines are laid, forgets where focus was to go — its
+// selection still comes back — so returning to its tab leaves focus where the switch put it, not on a picture.
+function forgetObjectFocus(v) {
+  v.objectsFocus = null;
+  if (v.objectsReselect) v.objectsReselect = { ...v.objectsReselect, focus: false };
+}
+
 // objectNoticeFor writes the region only for the view on screen: an edit that lands for a tab behind is not said over
 // the document in front.
 function objectNoticeFor(owner, text) {
@@ -12289,7 +12303,7 @@ function selectedWords(o, label) {
     : `It cannot be removed: ${objectCauseSentence(o.why)}`);
   if (!isDrawing(o) && !o.replaceable && o.replaceWhy) parts.push(`It cannot be replaced: ${objectCauseSentence(o.replaceWhy)}`);
   if (o.movable && isDrawing(o)) parts.push('Drag it, or press Shift and an arrow key, to move it.');
-  else if (o.movable) parts.push('Drag it, or press Shift and an arrow key, to move it; drag its corner, or press Control, Shift and an arrow key, to resize it.');
+  else if (o.movable) parts.push('Drag it, or press Shift and an arrow key, to move it; drag its corner, or press Control, Shift and an arrow key, to resize it; + and - resize it in proportion.');
   else if (o.moveWhy) parts.push(`It cannot be moved: ${objectCauseSentence(o.moveWhy)}`);
   return parts.join(' ');
 }
@@ -12354,7 +12368,7 @@ function enableObjectGestures(owner, n, o, b) {
     }
     moved = true;
     const W = pv.div.clientWidth || 1, H = pv.div.clientHeight || 1;
-    box = gestureBox(mode, from, (e.clientX - sx) / W, (e.clientY - sy) / H, e.shiftKey);
+    box = gestureBox(mode, from, (e.clientX - sx) / W, (e.clientY - sy) / H, e.shiftKey, H / W);
     placeObjectOutline(b, box);
   });
   b.addEventListener('pointercancel', end); // the browser took the pointer: the outline goes back, nothing is sent
@@ -12379,8 +12393,9 @@ function sameBox(a, b) {
 }
 
 // gestureBox is where a drag (mode 'drag') or a corner drag ('resize') of dx, dy (fractions of the page) leaves start:
-// clamped to the page and to OBJECT_MIN_SIDE; `keep` holds the proportion.
-function gestureBox(mode, start, dx, dy, keep) {
+// clamped to the page and to OBJECT_MIN_SIDE; `keep` holds the proportion. `aspect` is the page's height over its
+// width on screen, so the kept corner follows the pointer as the eye sees it.
+function gestureBox(mode, start, dx, dy, keep, aspect = 1) {
   let [x0, y0, x1, y1] = start;
   const w = x1 - x0, h = y1 - y0;
   if (mode === 'drag') {
@@ -12389,29 +12404,42 @@ function gestureBox(mode, start, dx, dy, keep) {
     return [x0, y0, x0 + w, y0 + h];
   }
   if (keep && w > 0 && h > 0) {
-    // The same proportion in page terms (fractions of one page scale together), no side under the least, and inside
-    // the page; where the page has no room for the least, the box stays as it was.
-    const k = Math.min(Math.max((w + dx) / w, OBJECT_MIN_SIDE / w, OBJECT_MIN_SIDE / h), (1 - x0) / w, (1 - y0) / h);
-    if (w * k < OBJECT_MIN_SIDE || h * k < OBJECT_MIN_SIDE) return start.slice();
-    return [x0, y0, x0 + w * k, y0 + h * k];
+    // The corner goes to the point of the box's diagonal nearest the pointer, so a drag down resizes as a drag across
+    // does (/pending 1029: it read dx alone). In screen terms: a page fraction of height is `aspect` of one of width.
+    const a2 = aspect * aspect;
+    return keptBox(start, 1 + (dx * w + dy * h * a2) / (w * w + h * h * a2));
   }
   const nw = Math.max(w + dx, OBJECT_MIN_SIDE), nh = Math.max(h + dy, OBJECT_MIN_SIDE);
   return [x0, y0, Math.min(x0 + nw, 1), Math.min(y0 + nh, 1)];
+}
+
+// keptBox is start scaled by k from its top-left corner, in the same proportion in page terms (fractions of one page
+// scale together), no side under the least, and inside the page; where the page has no room for the least, the box
+// stays as it was. The Shift corner drag and the + and - keys both resize through it.
+function keptBox(start, k) {
+  const [x0, y0, x1, y1] = start;
+  const w = x1 - x0, h = y1 - y0;
+  if (!(w > 0 && h > 0)) return start.slice();
+  const s = Math.min(Math.max(k, OBJECT_MIN_SIDE / w, OBJECT_MIN_SIDE / h), (1 - x0) / w, (1 - y0) / h);
+  if (w * s < OBJECT_MIN_SIDE || h * s < OBJECT_MIN_SIDE) return start.slice();
+  return [x0, y0, x0 + w * s, y0 + h * s];
 }
 
 // A burst of nudges is one move: the box is sent this long after the last press (or at once on Enter), so a burst is
 // one request and one Undo step.
 const OBJECT_NUDGE_WAIT = 600;
 
-// nudgeObject moves (Shift+arrow) or resizes (Control+Shift+arrow, the far edge) the focused picture by KEY_NUDGE_FRAC.
+// nudgeObject moves (Shift+arrow) or resizes (Control+Shift+arrow, the far edge; + and -, keeping the proportion, the
+// longer side by one step: the keyboard's Shift corner drag, /pending 1029) the focused picture by KEY_NUDGE_FRAC.
 function nudgeObject(ev, owner, n, o, b) {
   const d = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[ev.key];
-  if (!d) return false;
+  const grow = { '+': 1, '=': 1, '-': -1 }[ev.key];
+  if (!d && !grow) return false;
   ev.preventDefault();
   const sel = objectSelectionFor(owner);
   if (!sel || objectId(sel) !== objectId(o)) selectObject(owner, n, o, b);
   if (!o.movable) { objectNotice(`It cannot be moved: ${objectCauseSentence(o.moveWhy)}`); return true; }
-  if ((ev.ctrlKey || ev.metaKey) && isDrawing(o)) { objectNotice('A drawing is moved, not resized.'); return true; }
+  if ((grow || ev.ctrlKey || ev.metaKey) && isDrawing(o)) { objectNotice('A drawing is moved, not resized.'); return true; }
   // Said, not swallowed (/pending 979): a nudge while the last change is in flight is not sent.
   if (owner.objectsEditing) { objectNoticeFor(owner, 'Nib is still making the last change; try again when it is done.'); return true; }
   const pending = owner.objectsNudge && owner.objectsNudge.id === objectId(o) ? owner.objectsNudge : null;
@@ -12419,7 +12447,9 @@ function nudgeObject(ev, owner, n, o, b) {
   const from = pending ? pending.box : o.box.slice();
   const step = KEY_NUDGE_FRAC;
   let [x0, y0, x1, y1] = from;
-  if (ev.ctrlKey || ev.metaKey) {
+  if (grow) {
+    [x0, y0, x1, y1] = keptBox(from, 1 + grow * step / Math.max(x1 - x0, y1 - y0));
+  } else if (ev.ctrlKey || ev.metaKey) {
     x1 = Math.min(Math.max(x1 + d[0] * step, x0 + OBJECT_MIN_SIDE), 1);
     y1 = Math.min(Math.max(y1 + d[1] * step, y0 + OBJECT_MIN_SIDE), 1);
   } else {
@@ -12481,7 +12511,7 @@ async function moveSelectedObject(owner, sel, box, b, o) {
     if (b.isConnected) placeObjectOutline(b, o.box);
     return;
   }
-  owner.objectsReselect = owner.objectsPicked || { docId: sel.docId, page: sel.page, id: objectId(sel) };
+  owner.objectsReselect = { ...(owner.objectsPicked || { docId: sel.docId, page: sel.page, id: objectId(sel) }), focus: true };
   objectNoticeFor(owner, movedWords(answer.moved && answer.moved[0], o, answer.canUndo !== false));
   if (owner === view) reflectObjects();
   drawObjectOutlines(owner);
@@ -12503,6 +12533,10 @@ function objectKey(ev, owner, n, o, b) {
       next.focus();
       break;
     }
+    // Plain + and - only: with Control they are the window's zoom, which the outline leaves alone.
+    case '+': case '=': case '-':
+      if (!(ev.ctrlKey || ev.metaKey || ev.altKey)) nudgeObject(ev, owner, n, o, b);
+      break;
     case 'Enter': case ' ':
       ev.preventDefault();
       if (owner.objectsNudge && owner.objectsNudge.id === objectId(o)) { sendObjectNudge(owner); break; }
@@ -12622,7 +12656,7 @@ async function replaceWithPickedFile() {
   const answer = await sendObjectEdit(owner, sel, null, null, swap);
   if (!answer) return;
   // After the reload (which clears it with the rest of the tool's state), as a move does: the same picture, by place.
-  owner.objectsReselect = owner.objectsPicked || { docId: sel.docId, page: sel.page, id: objectId(sel) };
+  owner.objectsReselect = { ...(owner.objectsPicked || { docId: sel.docId, page: sel.page, id: objectId(sel) }), focus: true };
   // The row is the window's, not the document's: an install landing for a tab behind leaves the one in front alone.
   if (owner === view && objectAltFor === objectAltKey(sel)) hideObjectAlt();
   objectNoticeFor(owner, replacedWords(answer.replaced && answer.replaced[0], answer.canUndo !== false));

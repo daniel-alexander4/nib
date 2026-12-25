@@ -25,15 +25,19 @@ const listing = {
 };
 const posts = [];
 let postReply = null;
+let listingHold = null;
 let serverRev = 1;
+// Every open is a document of its own, as the server's are (ids are never reused, ADR-001): with one id for every open,
+// a check that an edit is pinned to its own document could not fail (/pending 1029).
+let opens = 0;
 
-const { document: doc, window: win, settle } = await boot({
+const { document: doc, window: win, settle, calls } = await boot({
   routes: {
     '/api/docs': () => ({ docs: [{ ...OPEN, rev: serverRev }], activeId: OPEN.id }),
-    '/api/open': OPEN,
+    '/api/open': () => ({ ...OPEN, id: `objmove:${++opens}` }),
     '/api/scan': { hidden: [] },
     '/api/page/objects': (opts) => {
-      if ((opts.method || 'GET') === 'GET') return listing;
+      if ((opts.method || 'GET') === 'GET') return listingHold ? listingHold.then(() => listing) : listing;
       const body = JSON.parse(opts.body);
       posts.push(body);
       if (postReply) return postReply();
@@ -58,6 +62,10 @@ PDFViewer.prototype.getPageView = function getPageView() {
   return { div: this.nibPageDiv };
 };
 const pageDiv = () => pageDivs[pageDivs.length - 1];
+const views = () => [...doc.querySelectorAll('#tabstrip .tab')].filter((t) => !t.dataset.apppage);
+const inFront = () => views().findIndex((t) => t.classList.contains('active'));
+// Which document an Edit Objects call was pinned to (ADR-004's header), the last one made.
+const lastObjectsDoc = () => [...calls].reverse().find((c) => c.url.startsWith('/api/page/objects'))?.headers['X-Nib-Doc'];
 
 const $ = (id) => doc.getElementById(id);
 const outlines = () => (pageDiv() ? [...pageDiv().querySelectorAll('.obj-outline')] : []);
@@ -117,11 +125,43 @@ test('the corner resizes, and Shift keeps the proportion', async () => {
   o.click();
   const h = o.querySelector('.obj-resize');
   ptr(h, 'pointerdown', 300, 200);
-  ptr(h, 'pointermove', 400, 200, { shiftKey: true });
-  ptr(h, 'pointerup', 400, 200, { shiftKey: true });
+  ptr(h, 'pointermove', 400, 250, { shiftKey: true });
+  ptr(h, 'pointerup', 400, 250, { shiftKey: true });
   await settleMore();
   assert.equal(posts.length, sent + 1);
-  near(posts[sent].edits[0].box, [0.1, 0.1, 0.4, 0.25], 'a Shift resize');
+  near(posts[sent].edits[0].box, [0.1, 0.1, 0.4, 0.25], 'a Shift resize along the diagonal');
+});
+
+test('a Shift corner drag straight down resizes too: the corner follows the pointer on both axes (/pending 1029)', async () => {
+  const sent = posts.length;
+  const o = outlines()[0];
+  o.click();
+  const h = o.querySelector('.obj-resize');
+  ptr(h, 'pointerdown', 300, 200);
+  ptr(h, 'pointermove', 300, 300, { shiftKey: true });
+  ptr(h, 'pointerup', 300, 300, { shiftKey: true });
+  await settleMore();
+  assert.equal(posts.length, sent + 1, 'a Shift drag down sent nothing: the proportional resize reads only dx');
+  // The box is 0.2 × 0.1: a drag of 0.1 down lands the corner on the diagonal at k = 1 + (0.1 × 0.1) / (0.04 + 0.01).
+  near(posts[sent].edits[0].box, [0.1, 0.1, 0.34, 0.22], 'a Shift drag down');
+});
+
+test('+ and - resize the focused picture in proportion, the longer side one step a press, as one burst', async () => {
+  const sent = posts.length;
+  const o = outlines()[0];
+  o.focus();
+  key(o, '+', { shiftKey: true });
+  key(o, '=');
+  key(o, '-');
+  key(o, '+', { altKey: true }); // with a modifier (Control is the window's zoom) the picture is left alone
+  await settle();
+  assert.equal(posts.length, sent, 'a + was sent before the pause');
+  assert.equal(doc.activeElement, o, 'a + moved focus off the picture');
+  await wait(700);
+  await settleMore();
+  assert.equal(posts.length, sent + 1, `a burst of + and - sent ${posts.length - sent} requests`);
+  // Two presses up and one down from 0.2 × 0.1: (0.21 / 0.2) then (0.22 / 0.21) then (0.21 / 0.22), so 0.21 × 0.105.
+  near(posts[sent].edits[0].box, [0.1, 0.1, 0.31, 0.205], 'a burst of + and -');
 });
 
 test('a burst of Shift+arrow nudges is one move, sent after the pause; Control+Shift resizes', async () => {
@@ -361,5 +401,107 @@ test('a burst pending when another document comes to the front is dropped, not s
   $('openGo').click();
   await wait(700);
   await settleMore();
+  assert.equal(views().length, 2, 'fixture: the second open did not open a second document');
+  assert.equal(inFront(), 1, 'fixture: the document in front is the one the burst was made on');
   assert.equal(posts.length, sent, 'a burst was sent after its document went behind another');
+  // The second document is a document of its own: armed there, Edit Objects asks under its own id, not the first's.
+  $('objectsBtn').click();
+  await settleMore();
+  assert.ok(lastObjectsDoc() && lastObjectsDoc() !== OPEN.id, `the second document asked as ${lastObjectsDoc()}, the first one's id`);
+});
+
+test('an edit that lands while its tab is behind gives no focus when the tab comes back; one landing in front does', async () => {
+  // The strip is laid again on every switch (and gives focus back to the tab at the same place), so a tab is asked
+  // for each time, never held.
+  const go = async (k) => { views()[k].focus(); views()[k].click(); await settleMore(); };
+  // The first document's page is the first page div laid (each viewer lays its own).
+  const first = () => [...pageDivs[0].querySelectorAll('.obj-outline')];
+  await go(0);
+  assert.equal(inFront(), 0, 'fixture: the first document is not in front');
+  if (!first().length) { $('objectsBtn').click(); await settleMore(); }
+  assert.equal(first().length, 3, 'fixture: Edit Objects is not armed on the first document');
+  let release;
+  const held = new Promise((r) => { release = r; });
+  postReply = () => held.then(() => {
+    serverRev += 1;
+    return new Response(JSON.stringify({ ...OPEN, rev: serverRev, canUndo: true, removed: [{ page: 1, ordinal: 0 }], moved: [] }),
+      { headers: { 'Content-Type': 'application/json' } });
+  });
+  const sent = posts.length;
+  const o = first()[0];
+  o.focus();
+  key(o, 'Delete');
+  await settle();
+  assert.equal(posts.length, sent + 1, 'fixture: the removal was not sent');
+  assert.equal(lastObjectsDoc(), OPEN.id, 'the removal was not pinned to the document it was made on');
+  await go(1); // the user goes to the other document while the removal is in flight
+  assert.equal(doc.activeElement, views()[1], 'fixture: the second tab does not hold the keyboard');
+  release();
+  await settleMore();
+  postReply = null;
+  await go(0); // and comes back, from the keyboard on the tab
+  assert.equal(first().length, 3, 'fixture: the outlines were not laid again on the first document');
+  assert.equal(doc.activeElement, views()[0], `coming back to the tab moved focus to ${doc.activeElement && (doc.activeElement.dataset.ordinal ?? doc.activeElement.className)}`);
+  // The paired positive, in front: a removal there gives the keyboard to the outline that took its place.
+  const p = first()[1];
+  p.focus();
+  key(p, 'Delete');
+  await settleMore();
+  const now = doc.activeElement;
+  assert.ok(now && now.classList.contains('obj-outline') && now.dataset.ordinal === '1',
+    `a removal in front left focus on ${now && (now.dataset.ordinal ?? now.className)}`);
+});
+
+// held answers a POST /api/page/objects only once released.
+function holdPosts(reply) {
+  let release;
+  const held = new Promise((r) => { release = r; });
+  postReply = () => held.then(() => {
+    serverRev += 1;
+    return new Response(JSON.stringify({ ...OPEN, rev: serverRev, canUndo: true, ...reply }), { headers: { 'Content-Type': 'application/json' } });
+  });
+  return () => { release(); };
+}
+const goTab = async (k) => { views()[k].focus(); views()[k].click(); await settleMore(); };
+const firstDoc = () => [...pageDivs[0].querySelectorAll('.obj-outline')];
+
+test('a move that lands while its tab is behind selects the picture again on return, and leaves focus on the tab', async () => {
+  await goTab(0);
+  assert.equal(inFront(), 0, 'fixture: the first document is not in front');
+  const release = holdPosts({ removed: [], moved: [{ page: 1, ordinal: 1, box: [0.6, 0.5, 0.9, 0.7], linksOver: 0 }] });
+  const sent = posts.length;
+  const o = firstDoc()[1];
+  o.click();
+  ptr(o, 'pointerdown', 600, 600);
+  ptr(o, 'pointermove', 700, 600);
+  ptr(o, 'pointerup', 700, 600);
+  await settle();
+  assert.equal(posts.length, sent + 1, 'fixture: the move was not sent');
+  await goTab(1);
+  release();
+  await settleMore();
+  postReply = null;
+  await goTab(0);
+  assert.ok(firstDoc().length === 3 && firstDoc()[1].classList.contains('selected'), 'the moved picture is not selected again on return');
+  assert.equal(doc.activeElement, views()[0], `coming back moved focus to ${doc.activeElement && (doc.activeElement.dataset.ordinal ?? doc.activeElement.className)}`);
+});
+
+test('an edit whose page is still being read when its tab goes behind gives no focus when the tab comes back', async () => {
+  await goTab(0);
+  const release = holdPosts({ removed: [{ page: 1, ordinal: 0 }], moved: [] });
+  let readBack;
+  listingHold = new Promise((r) => { readBack = r; });
+  const o = firstDoc()[0];
+  o.focus();
+  key(o, 'Delete');
+  release();
+  await settleMore(); // landed in front: the page's new listing is being read
+  postReply = null;
+  await goTab(1);
+  readBack();
+  listingHold = null;
+  await settleMore();
+  await goTab(0);
+  assert.equal(firstDoc().length, 3, 'fixture: the outlines were not laid again on the first document');
+  assert.equal(doc.activeElement, views()[0], `coming back moved focus to ${doc.activeElement && (doc.activeElement.dataset.ordinal ?? doc.activeElement.className)}`);
 });
