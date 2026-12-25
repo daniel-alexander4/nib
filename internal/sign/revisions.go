@@ -144,6 +144,58 @@ type sweepStats struct {
 	// once and decoded at most once, plus the bytes of every `/Contents` compared against a
 	// decoding of equal length.
 	forward int
+	// contentsRead counts the `/Contents` values read, and contentsParsed those parsed as PKCS#7: one per record whose
+	// `/Contents` is direct, one per distinct OBJECT for those naming it by reference (/pending 1030).
+	contentsRead, contentsParsed int
+}
+
+// contentsOf is what the sweep reads from a `/Contents`: its bytes, their PKCS#7 parse and what the record keeps of
+// it. Read once per indirect object (`sweep`'s memo), so it is shared between records and must never be written to
+// after `readContents` — `signerProof` is copied out of the blob and only read thereafter.
+type contentsOf struct {
+	raw          string
+	tried        bool // parse ran
+	parsed       bool // pkcs7.Parse accepted it
+	tst          bool // its encapsulated content parses as a TSTInfo
+	proof        *signerProof
+	bag          string
+	named        string
+	namedSubject string
+}
+
+// readContents reads c, the value of a record's `/Contents`, once; it is parsed only when a record asks (`parse`).
+func readContents(c dpdf.Value, st *sweepStats) *contentsOf {
+	st.contentsRead++
+	return &contentsOf{raw: c.RawString()}
+}
+
+// parse is the PKCS#7 reading of the bytes, made the first time a record asks — exactly where the sweep parsed before
+// the memo (a record of another `/Filter` is never parsed) — and kept.
+func (out *contentsOf) parse(st *sweepStats) {
+	if out.tried {
+		return
+	}
+	out.tried = true
+	st.contentsParsed++
+	p7, err := pkcs7.Parse([]byte(out.raw))
+	if err != nil {
+		return
+	}
+	out.parsed, out.tst = true, isTSTInfo(p7.Content)
+	out.proof = proofOf(p7)
+	out.bag = bagKey(rawsOf(p7.Certificates))
+	// GetOnlySigner is nil for a bag that names no certificate it carries, and for the
+	// multi-SignerInfo shape a PDF signature never has. Either way nib cannot say who signed.
+	if cert := p7.GetOnlySigner(); cert != nil {
+		out.named = hex.EncodeToString(fingerprintOf(cert))
+		out.namedSubject = subjectOf(cert)
+	}
+}
+
+// contentsRef is an indirect `/Contents`' object number and generation: the memo's key.
+type contentsRef struct {
+	id  uint32
+	gen uint16
 }
 
 // gapMemo holds, per distinct gap start, what conjuncts (7) and (8) learned by walking the token
@@ -221,6 +273,11 @@ func sweep(pdf []byte) (revs []Revision, st sweepStats, err error) {
 	}
 	lib := 0
 	memo := &gapMemo{at: map[int64]*gapToken{}}
+	// **One read per `/Contents` OBJECT** (/pending 1030). Resolving an indirect object reads it from the file again
+	// each time, so N dictionaries naming one B-byte `/Contents` cost N×B to read and N parses before any ceiling binds:
+	// measured, 4,000 records sharing a 256 KiB blob — a 1 MB file — took 1m50s to sweep. Keyed on the reference the
+	// dictionary holds (`KeyRef`, which resolves nothing), so a hit reads nothing at all.
+	shared := map[contentsRef]*contentsOf{}
 	for _, x := range r.Xref() {
 		ptr := x.Ptr()
 		v := r.Resolve(ptr, ptr)
@@ -231,12 +288,23 @@ func sweep(pdf []byte) (revs []Revision, st sweepStats, err error) {
 			continue
 		}
 		stream := x.Stream()
+		var cs *contentsOf
+		ref, indirect := v.KeyRef("Contents")
+		if indirect {
+			key := contentsRef{ref.GetID(), ref.GetGen()}
+			if cs = shared[key]; cs == nil {
+				cs = readContents(v.Key("Contents"), &st)
+				shared[key] = cs
+			}
+		} else {
+			cs = readContents(v.Key("Contents"), &st)
+		}
 		rev := Revision{
 			Obj: ptr.GetID(), Gen: ptr.GetGen(),
 			Type: typ, Filter: filter, SubFilter: v.Key("SubFilter").Name(),
 			libPos:      -1,
 			offset:      x.Offset(),
-			hasContents: len(v.Key("Contents").RawString()) > 0,
+			hasContents: len(cs.raw) > 0,
 			underPerms:  perms[ptr.GetID()],
 			name:        v.Key("Name").Text(),
 			reason:      v.Key("Reason").Text(),
@@ -250,8 +318,7 @@ func sweep(pdf []byte) (revs []Revision, st sweepStats, err error) {
 			revs = append(revs, rev)
 			continue
 		}
-		p7, perr := pkcs7.Parse([]byte(v.Key("Contents").RawString()))
-		if perr != nil {
+		if cs.parse(&st); !cs.parsed {
 			rev.Cause = CauseUnparseableContents
 			revs = append(revs, rev)
 			continue
@@ -262,22 +329,15 @@ func sweep(pdf []byte) (revs []Revision, st sweepStats, err error) {
 		// signature encapsulates nothing, and the `adbe.pkcs7.sha1` shape encapsulates a digest. The
 		// library does not expose eContentType, so the test is that `Content` parses as a TSTInfo
 		// (/pending 990): "any content" let a relabelled sha1-shape signature read as a timestamp.
-		if rev.Timestamp && !isTSTInfo(p7.Content) {
+		if rev.Timestamp && !cs.tst {
 			rev.Timestamp = false
 		}
 		if sigFlags {
 			rev.libPos = lib
 			lib++
 		}
-		rev.proof = proofOf(p7)
-		rev.bag = bagKey(rawsOf(p7.Certificates))
-		// GetOnlySigner is nil for a bag that names no certificate it carries, and for the
-		// multi-SignerInfo shape a PDF signature never has. Either way nib cannot say who signed.
-		if cert := p7.GetOnlySigner(); cert != nil {
-			rev.named = hex.EncodeToString(fingerprintOf(cert))
-			rev.namedSubject = subjectOf(cert)
-		}
-		rev.conjunct, rev.gapStart, rev.gapEnd = structureOf(pdf, v, br, rev.ByteRange, allInts, stream.GetID() != 0, memo)
+		rev.proof, rev.bag, rev.named, rev.namedSubject = cs.proof, cs.bag, cs.named, cs.namedSubject
+		rev.conjunct, rev.gapStart, rev.gapEnd = structureOf(pdf, v, br, rev.ByteRange, allInts, stream.GetID() != 0, cs.raw, indirect, memo)
 		revs = append(revs, rev)
 	}
 	st.scanned = assignGapOwners(pdf, revs)
@@ -352,7 +412,10 @@ func byteRangeOf(br dpdf.Value) ([]int64, bool) {
 // **A copied dictionary is what this refuses** (/pending 687): a new dictionary carrying the
 // victim's `/Contents` and `/ByteRange` verifies as a second signer under the victim's fingerprint,
 // and a last-pair rule alone would let it end coverage anywhere the attacker likes.
-func structureOf(data []byte, v, br dpdf.Value, vals []int64, allInts, inObjStm bool, memo *gapMemo) (conj int, gs, ge int64) {
+//
+// want is the record's `/Contents` as the sweep read it, and indirect whether the dictionary names it by reference:
+// both are the sweep's one read (/pending 1030), never a second resolve here.
+func structureOf(data []byte, v, br dpdf.Value, vals []int64, allInts, inObjStm bool, want string, indirect bool, memo *gapMemo) (conj int, gs, ge int64) {
 	n := len(vals)
 	// (1) a direct array of integers, even length >= 4. An indirect array resolves with the
 	// referenced object as its parent, so a parent other than this dictionary is an indirection.
@@ -412,7 +475,6 @@ func structureOf(data []byte, v, br dpdf.Value, vals []int64, allInts, inObjStm 
 	// (8) its strict decoding is this dictionary's `/Contents`. The decoded LENGTH is known from
 	// the walk, so a `/Contents` of any other length is refused without reading the token again;
 	// one of the right length is compared against the token's decoding, made once per gap.
-	want := v.Key("Contents").RawString()
 	if int64(len(want)) != (tok.digits+1)/2 {
 		return 8, gs, ge
 	}
@@ -424,9 +486,8 @@ func structureOf(data []byte, v, br dpdf.Value, vals []int64, allInts, inObjStm 
 	if string(tok.decoded) != want {
 		return 8, gs, ge
 	}
-	contents := v.Key("Contents")
 	// (9) `/Contents` is a direct string: an indirect one is some other object's bytes.
-	if contents.Kind() != dpdf.String || contents.GetPtr() != v.GetPtr() {
+	if indirect || v.Key("Contents").Kind() != dpdf.String {
 		return 9, gs, ge
 	}
 	// (10) the dictionary is not in an object stream: a compressed `/Contents` has no file offset,

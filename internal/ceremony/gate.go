@@ -313,6 +313,10 @@ func (g *CandidateGate) Accept(sealed []byte, now time.Time) error {
 		// and one (host, transport) has one port — which is what a party actually has. A peer that
 		// moves ports to displace its own working candidate is denying itself the connection.
 		if i, ok := g.heldOnSameHost(a); ok {
+			// The address it replaces is no longer held, so it is no longer SEEN: a mapping that moves BACK to it is
+			// a move again (/pending 1030). Left in `seen`, the return read as a re-offer of something the gate holds,
+			// and the race stayed on the port that had just expired: /pending 20's harm, one refresh later.
+			delete(g.seen, g.addrs[i])
 			g.seen[a] = true
 			g.addrs[i] = a
 			g.stats.MovedPort++

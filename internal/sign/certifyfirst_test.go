@@ -48,10 +48,21 @@ func TestACertificationIsOnlyEverTheFirstSignature(t *testing.T) {
 		t.Fatalf("STIMULUS: the nested document reads %s with %d signers, want valid with one", st.State, len(st.Signers))
 	}
 
+	// A signature no field names (/pending 1030): the field is empty and the signature is reachable only through the
+	// xref, which is where the library and nib's own Verify find it. Before, both refusals asked the field tree alone.
+	xo := newIdentity(t, "Erin")
+	hiddenObjs := baseObjs(sigDict("1", ""))
+	hiddenObjs[3] = sobj{num: 4, body: "<</FT/Sig/T(Signature1)>>"}
+	hidden := fillSig(t, synthRevision(t, nil, hiddenObjs, 1), "1", nil, detached(t, xo))
+	if st := Verify(hidden); st.State != Valid || len(st.Signers) != 1 {
+		t.Fatalf("STIMULUS: the field-less signature reads %s with %d signers, want valid with one", st.State, len(st.Signers))
+	}
+
 	for _, c := range []struct {
 		name string
 		doc  []byte
 	}{
+		{"signed where no field names the signature", hidden},
 		{"approval-signed", approved},
 		{"certified", certified},
 		{"signed in a field nested under /Kids", nested},

@@ -199,7 +199,10 @@ func SignApproval(pdfBytes, certPEM, keyPEM []byte, opts Options) ([]byte, error
 // refuse, when set, is a caller's own precondition over the document the library is about to sign,
 // asked of the SAME reader so the gate is paid once — `SignApproval`'s certification refusal, and the
 // certifying paths' refusal of a document already signed.
-func runSign(pdfBytes []byte, data sign.SignData, refuse func(*dpdf.Reader) error) ([]byte, error) {
+//
+// swept is the revision sweep of the same bytes, for a refusal that asks where the verifier looks (`refuseSigned`):
+// those bytes have just been through pdfcpu's gate in `libraryReader` (ADR-041), and the sweep runs only if asked.
+func runSign(pdfBytes []byte, data sign.SignData, refuse func(r *dpdf.Reader, swept func() ([]Revision, error)) error) ([]byte, error) {
 	in, err := readableBySigner(pdfBytes)
 	if err != nil {
 		return nil, err
@@ -212,7 +215,7 @@ func runSign(pdfBytes []byte, data sign.SignData, refuse func(*dpdf.Reader) erro
 		return nil, ErrEncryptedDocument
 	}
 	if refuse != nil {
-		if err := refuse(rdr); err != nil {
+		if err := refuse(rdr, func() ([]Revision, error) { return sweepRevisions(in) }); err != nil {
 			return nil, err
 		}
 	}
@@ -527,7 +530,7 @@ func certifiedIn(r *dpdf.Reader) (certified bool, err error) {
 }
 
 // refuseCertified is `SignApproval`'s precondition, run by `runSign` over the reader it opened.
-func refuseCertified(r *dpdf.Reader) error {
+func refuseCertified(r *dpdf.Reader, _ func() ([]Revision, error)) error {
 	certified, err := certifiedIn(r)
 	if err != nil {
 		return err
@@ -564,7 +567,14 @@ var ErrAlreadySigned = errors.New("this document is already signed, and a certif
 // gate on a signed document reads, plus a certification the field tree does not hold — the catalog's `/Perms
 // /DocMDP`. Where the reader cannot answer, the reader's error is the refusal: `HasSignatureBlob` falls back to a
 // byte scan for `/ByteRange` there, and that is right for "is this unsigned" and would be a false sentence here.
-func refuseSigned(r *dpdf.Reader) error {
+//
+// **And the xref, which is where the verifier looks** (/pending 1030, ADR-051's shape): the field tree is a list the
+// document writes about itself, so a signature no field names passed both questions above and was certified over,
+// and nib's own `Verify` — which enumerates the xref — then listed it ahead of the certification. The third question
+// is `Verify`'s own, `anyCheckableBlob` over the sweep's records, so this refusal and the verdict cannot disagree
+// about whether a document is signed (its one exemption, a well-formed `/Perms` usage-rights signature the library
+// never enumerates, stays one here).
+func refuseSigned(r *dpdf.Reader, swept func() ([]Revision, error)) error {
 	signed, err := signedFieldIn(r)
 	if err != nil {
 		return err
@@ -577,6 +587,13 @@ func refuseSigned(r *dpdf.Reader) error {
 		return err
 	}
 	if certified {
+		return ErrAlreadySigned
+	}
+	revs, err := swept()
+	if err != nil {
+		return err
+	}
+	if anyCheckableBlob(revs) {
 		return ErrAlreadySigned
 	}
 	return nil

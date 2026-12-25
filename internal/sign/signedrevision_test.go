@@ -598,7 +598,8 @@ func TestEverySweepRunsBehindThePdfcpuGate(t *testing.T) {
 					return true
 				}
 				switch id.Name {
-				case "pdfcpuRead", "pdfcpuCanRead":
+				// libraryReader is a gate by delegation: its first statement is pdfcpu's read, held below.
+				case "pdfcpuRead", "pdfcpuCanRead", "libraryReader":
 					if gate == token.NoPos || call.Pos() < gate {
 						gate = call.Pos()
 					}
@@ -618,6 +619,11 @@ func TestEverySweepRunsBehindThePdfcpuGate(t *testing.T) {
 					"ADR-041's gate never saw", fset.Position(sweep), fd.Name.Name)
 			}
 		}
+	}
+	// libraryReader counts as a gate above only because pdfcpu's read is the first thing it does: held here, by its body.
+	if !libraryReaderGatesFirst(t, fset, files) {
+		t.Error("libraryReader no longer begins with pdfcpuCanRead, so it is no gate — runSign's sweep (/pending 1030) " +
+			"would then reach the digitorus reader on bytes pdfcpu never read")
 	}
 	// STIMULUS: verifyIndexed and signedAsIntended both sweep, so a clean result is not a blind walk.
 	if callers < 2 {
@@ -1504,4 +1510,39 @@ func TestThePrescreenChargesItsForwardScan(t *testing.T) {
 	case <-time.After(30 * time.Second):
 		t.Fatal("30,000 pseudo-objects did not finish in 30 s")
 	}
+}
+
+// libraryReaderGatesFirst says libraryReader's first statement is `if err := pdfcpuCanRead(…); …`.
+func libraryReaderGatesFirst(t *testing.T, fset *token.FileSet, files []string) bool {
+	t.Helper()
+	for _, f := range files {
+		if strings.HasSuffix(f, "_test.go") {
+			continue
+		}
+		file, err := parser.ParseFile(fset, f, nil, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, d := range file.Decls {
+			fd, ok := d.(*ast.FuncDecl)
+			if !ok || fd.Name.Name != "libraryReader" || fd.Body == nil || len(fd.Body.List) == 0 {
+				continue
+			}
+			is, ok := fd.Body.List[0].(*ast.IfStmt)
+			if !ok || is.Init == nil {
+				return false
+			}
+			as, ok := is.Init.(*ast.AssignStmt)
+			if !ok || len(as.Rhs) != 1 {
+				return false
+			}
+			call, ok := as.Rhs[0].(*ast.CallExpr)
+			if !ok {
+				return false
+			}
+			id, ok := call.Fun.(*ast.Ident)
+			return ok && id.Name == "pdfcpuCanRead"
+		}
+	}
+	return false
 }

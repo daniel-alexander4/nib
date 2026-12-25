@@ -1,0 +1,11 @@
+--- a/internal/sign/identity.go
++++ b/internal/sign/identity.go
+@@ -593,7 +593,7 @@
+ 	if err != nil {
+ 		return err
+ 	}
+-	if anyCheckableBlob(revs) {
++	if false && anyCheckableBlob(revs) {
+ 		return ErrAlreadySigned
+ 	}
+ 	return nil

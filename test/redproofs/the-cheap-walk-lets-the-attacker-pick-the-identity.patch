@@ -1,9 +1,9 @@
 --- a/internal/sign/revisions.go
 +++ b/internal/sign/revisions.go
-@@ -158,8 +158,17 @@
- 	sigFlags := !r.Trailer().Key("Root").Key("AcroForm").Key("SigFlags").IsNull()
- 	lib := 0
- 	memo := &gapMemo{at: map[int64]*gapToken{}}
+@@ -278,8 +278,17 @@
+ 	// measured, 4,000 records sharing a 256 KiB blob — a 1 MB file — took 1m50s to sweep. Keyed on the reference the
+ 	// dictionary holds (`KeyRef`, which resolves nothing), so a hit reads nothing at all.
+ 	shared := map[contentsRef]*contentsOf{}
 +	listed := map[uint32]bool{}
 +	fs := r.Trailer().Key("Root").Key("AcroForm").Key("Fields")
 +	for i := 0; i < fs.Len(); i++ {

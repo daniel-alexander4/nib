@@ -875,6 +875,21 @@ func (v Value) GetPtr() objptr {
 	return v.ptr
 }
 
+// KeyRef is the reference v's dictionary holds under key, without resolving it, and whether it holds one (nib,
+// NOTICE.nib divergence 11): an accessor that changes no reading.
+func (v Value) KeyRef(key string) (objptr, bool) {
+	x, ok := v.data.(dict)
+	if !ok {
+		strm, ok := v.data.(stream)
+		if !ok {
+			return objptr{}, false
+		}
+		x = strm.hdr
+	}
+	p, ok := x[name(key)].(objptr)
+	return p, ok
+}
+
 // Keys returns a sorted list of the keys in the dictionary v.
 // If v is a stream, Keys applies to the stream's header dictionary.
 // If v.Kind() != Dict and v.Kind() != Stream, Keys returns nil.

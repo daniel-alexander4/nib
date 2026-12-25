@@ -8,7 +8,7 @@ pins v0.1.2. The upstream licence is LICENSE, unchanged (BSD-style, The Go Autho
 
 Why: /pending 758, ADR-066 (which supersedes ADR-041's refusal of this option in part); lex.go:
 /pending 761, ADR-068 (which widens ADR-066's read.go-only scope to this one lex.go change); encryption:
-/pending 889, ADR-170 (divergence 10, in both files).
+/pending 889, ADR-170 (divergence 10, in both files); an accessor: /pending 1030 (divergence 11).
 
 What changed in read.go (and, for divergences 4 and 10, lex.go)
 -------------------------------------------------------
@@ -120,6 +120,11 @@ all 16, so 40-bit RC4 decrypted to noise). A 16-byte AES string — a vector and
 decrypted, declared: /Metadata under /EncryptMetadata false, a cross-reference stream read through Value.Reader,
 /Identity and /Crypt stream filters; revision 4's
 /EncryptMetadata false key step is not taken. internal/sign's aesverify_test.go holds it.
+
+11. (/pending 1030) `Value.KeyRef` answers the reference a dictionary holds under a key without resolving it,
+which upstream offered no way to ask: `Key` resolves, and resolving an indirect object reads it from the file again
+every time. It adds an accessor and changes no reading. internal/sign's sweep keys its per-`/Contents` memo on it, so
+N signature dictionaries naming one indirect `/Contents` read and parse it once, not N times.
 
 internal/sign's TestAnObjectStreamReachedThroughItselfIsRefusedNotRecursed and
 TestAnExtendsCycleReachedBeforeTheScreenIsRefusedNotSpun hold 8 and 9; the fuzz test below never generates either

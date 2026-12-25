@@ -994,6 +994,33 @@ func TestAMovedPortIsNotADuplicateAndNotAReoffer(t *testing.T) {
 	}
 }
 
+// TestAPortThatMovesBackIsTakenBack is /pending 1030. A router's refresh can hand back the port it moved away from;
+// the replaced address stayed in `seen`, so its return counted as a re-offer and the gate kept the expired port.
+// The paired arm: the port the gate holds, offered again, is still a re-offer and moves nothing.
+func TestAPortThatMovesBackIsTakenBack(t *testing.T) {
+	g, inv, certA, keyA, fpA := gateFor(t)
+	a, b := ep("93.184.216.10:34154"), ep("93.184.216.10:41999")
+	for _, addr := range []Endpoint{a, b, a} {
+		if err := g.Accept(sealAddrs(t, inv, certA, keyA, fpA, []Endpoint{addr}), time.Now()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if held := g.Candidates(); len(held) != 1 || held[0] != a {
+		t.Fatalf("after a port moved away and back the gate holds %v, want only %v: the race dials the port that expired", held, a)
+	}
+	if st := g.Stats(); st.MovedPort != 2 || st.Reoffered != 0 {
+		t.Errorf("a move away and back counted MovedPort %d, Reoffered %d; want 2 and 0", st.MovedPort, st.Reoffered)
+	}
+	before := g.Stats()
+	if err := g.Accept(sealAddrs(t, inv, certA, keyA, fpA, []Endpoint{a}), time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if after := g.Stats(); after.Reoffered != before.Reoffered+1 || after.MovedPort != before.MovedPort {
+		t.Errorf("the held port offered again counted Reoffered %d -> %d, MovedPort %d -> %d; want a re-offer only",
+			before.Reoffered, after.Reoffered, before.MovedPort, after.MovedPort)
+	}
+}
+
 // TestOneHostOnTwoTransportsIsTwoCandidates is the second arm of the match rule, and it exists
 // because a mutation pass found the first arm alone did not cover it.
 //

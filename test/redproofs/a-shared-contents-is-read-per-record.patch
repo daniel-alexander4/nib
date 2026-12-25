@@ -1,0 +1,11 @@
+--- a/internal/sign/revisions.go
++++ b/internal/sign/revisions.go
+@@ -292,7 +292,7 @@
+ 		ref, indirect := v.KeyRef("Contents")
+ 		if indirect {
+ 			key := contentsRef{ref.GetID(), ref.GetGen()}
+-			if cs = shared[key]; cs == nil {
++			if cs = nil; cs == nil {
+ 				cs = readContents(v.Key("Contents"), &st)
+ 				shared[key] = cs
+ 			}
