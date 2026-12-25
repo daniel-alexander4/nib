@@ -1850,6 +1850,7 @@ isn't a known command (a PDF path, or nothing) still opens the app as usual.
 | `nib merge IN… -o OUT` | Concatenate PDFs, images or any other document Nib opens (Markdown, text, CSV, Word and the rest), in order, into one — each is converted exactly as opening it would. `--bookmark-per-file` adds one top-level bookmark per input at its first page, its own outline nested beneath. |
 | `nib sanitize IN -o OUT` | Strip identifying metadata and active content — JavaScript, auto-actions, embedded files (or `-w FILE…`). `--fields` also removes form fields that are in the form's list and on none of its pages, with what was typed in them; `--web-capture` also removes the record of the web pages the document was captured from — a record Nib could not read in full refuses every other change until it is gone. |
 | `nib sign IN -o OUT --cert ID.p12` | Certify a PDF with an imported `.p12` identity. |
+| `nib sign IN -o OUT --vault` | Certify a PDF with this computer's own Nib identity, as Finalize does, and print the key that signed. |
 | `nib rotate IN -o OUT --deg N` | Rotate pages by 90/180/270° (`--pages 1-3,5` to limit; or `-w FILE…`). |
 | `nib pages IN -o OUT --keep SEL` | Keep/reorder pages (`--keep 1-3,5`) or delete them (`--remove 2,4`). The result is the same document — its title, ID, metadata and attached files stay, whether it is written beside the input (`-o`) or over it (`-w`); for an excerpt that carries none of them, use `nib split`. |
 | `nib split IN --out-dir DIR …` | Burst into one file per chunk (`--every N`), range (`--ranges 1-3,4-8`), or `--bookmarks`. |
@@ -1966,6 +1967,14 @@ want; the original then survives either way.
 set — a no-echo prompt, so it's never on the command line where other processes
 could see it. Add `--tsa URL` to fix the signing time with an RFC3161 timestamp
 authority.
+
+`nib sign --vault` signs with the identity Finalize uses, from the vault on this computer,
+and prints `signed with key …` in the form `nib verify` names a signer, so a script can
+check it before publishing. It opens the vault the way Nib does, from your SSH key and the
+post-quantum key file beside it, and asks for nothing; a passphrase-protected SSH key is
+refused, and a vault with no identity is refused rather than given a new one. Anything
+that runs as you and can read those two files can sign as you this way, which was
+already true of the files themselves.
 
 `nib watch DIR --do open|timestamp|optimize|sanitize|ua` runs that operation on each PDF
 dropped into `DIR` and keeps running until you stop it (Ctrl-C) — the "process
