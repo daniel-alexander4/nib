@@ -1,0 +1,10 @@
+--- a/internal/cli/commands.go
++++ b/internal/cli/commands.go
+@@ -1811,6 +1811,7 @@
+ 	if note := pdfops.SigningLabelNote(pdf, sign.HasSignatureBlob(pdf)); note != "" {
+ 		errf("note: %s: %s", inputName(in), note)
+ 	}
++	cert, key, _ = sign.GenerateIdentity("Nib User")
+ 	signed, unchecked, err := signdoc.Native(pdf, cert, key, reason, tsa, time.Now().UTC())
+ 	if unchecked != nil {
+ 		errf("warning: the PDF/UA or PDF/A identification could not be checked, so %s is signed as it was read — "+

@@ -8,12 +8,12 @@ import (
 	"mime"
 	"mime/multipart"
 	"net/http"
-	"net/url"
 	"time"
 
 	"nib/internal/pdfops"
 	"nib/internal/pdfread"
 	"nib/internal/sign"
+	"nib/internal/signdoc"
 	"nib/internal/vault"
 )
 
@@ -60,13 +60,11 @@ func (s *Server) handleFinalize(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	// The timestamp authority is user-supplied and dialed by the signing library;
-	// allow only an http(s) URL through (public TSAs are commonly plain http).
-	if p.TSAURL != "" {
-		if u, err := url.Parse(p.TSAURL); err != nil || requireHTTPScheme(u) != nil {
-			httpError(w, http.StatusBadRequest, "timestamp authority must be an http(s) URL")
-			return
-		}
+	// The timestamp authority is user-supplied and dialed by the signing library; signdoc's one check allows only an
+	// http(s) URL through. Asked here too, before the watermark is stamped, so the refusal costs nothing.
+	if err := signdoc.CheckTSA(p.TSAURL); err != nil {
+		httpError(w, http.StatusBadRequest, err.Error())
+		return
 	}
 
 	// Bake the watermark onto every page as content, then certify invisibly: the
@@ -87,47 +85,43 @@ func (s *Server) handleFinalize(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	// A signature is a change nib cannot verify kept the document PDF/UA conformant, so the
-	// identification goes BEFORE it (`/pending 492`) — never after, which would break the signature.
-	// A document already carrying one keeps its claim rather than lose that signature.
-	// A failed check signs the bytes as they were, and ADR-032 says so — "passed through too, logged".
-	// It was not logged here (`/pending 504`), so a claim the signature then sealed left no trace.
-	// The one error that IS a refusal (ADR-145): pages that are only a placeholder for a dynamic XFA form are not
-	// signed — the signature would seal a page reading "Please wait…".
-	if dropped, derr := pdfops.DropUAIdentificationUnlessSigned(pdfBytes, sign.HasSignatureBlob(pdfBytes)); errors.Is(derr, pdfread.ErrDynamicXFA) {
-		httpError(w, http.StatusUnprocessableEntity, derr.Error())
-		return
-	} else if derr != nil {
-		log.Printf("finalize: the PDF/UA or PDF/A identification could not be checked, so the document is signed "+
-			"as it was read — if it claims PDF/UA, the signature now seals that claim: %v", derr)
-	} else {
-		pdfBytes = dropped
-	}
-
-	// Sign with the native vault identity (default) or, when chosen, an imported
-	// PKCS#12 certificate decoded fresh from its passphrase for this one signature.
-	opts := sign.Options{Reason: p.Reason, When: time.Now(), TSAURL: p.TSAURL}
+	// Sign with the native vault identity (default) or, when chosen, an imported PKCS#12 certificate decoded fresh
+	// from its passphrase for this one signature. Both go through signdoc.Prepare first: the PDF/UA or PDF/A
+	// identification is dropped BEFORE the signature (ADR-032, `/pending 492`), a dynamic XFA placeholder is refused
+	// (ADR-145), and a check that could not run signs the bytes as read and is logged (`/pending 504`). The native
+	// signature is signdoc.Native, the one `nib sign --vault` makes too (ADR-252).
 	var signed []byte
+	var unchecked error
 	if p.SignAs == "external" {
 		es, ok := v.ExternalSigner()
 		if !ok {
 			httpError(w, http.StatusBadRequest, "no imported signing certificate")
 			return
 		}
-		signed, err = sign.SignExternal(pdfBytes, es.P12, p.Passphrase, opts)
+		var prepared []byte
+		if prepared, unchecked, err = signdoc.Prepare(pdfBytes); err == nil {
+			signed, err = sign.SignExternal(prepared, es.P12, p.Passphrase, sign.Options{Reason: p.Reason, When: time.Now(), TSAURL: p.TSAURL})
+		}
 		if errors.Is(err, sign.ErrWrongPassphrase) {
 			// 422, not 401 — see handleExternalSignerImport (/pending 506).
 			httpError(w, http.StatusUnprocessableEntity, "wrong passphrase")
 			return
 		}
 	} else {
-		opts.Name = "Nib User"
 		cert, key, ierr := identity(v)
 		if ierr != nil {
 			httpError(w, http.StatusInternalServerError, "could not load signing identity")
 			return
 		}
-		signed, err = sign.Sign(pdfBytes, cert, key, opts)
+		signed, unchecked, err = signdoc.Native(pdfBytes, cert, key, p.Reason, p.TSAURL, time.Now())
+	}
+	if unchecked != nil {
+		log.Printf("finalize: the PDF/UA or PDF/A identification could not be checked, so the document is signed "+
+			"as it was read — if it claims PDF/UA, the signature now seals that claim: %v", unchecked)
+	}
+	if errors.Is(err, pdfread.ErrDynamicXFA) {
+		httpError(w, http.StatusUnprocessableEntity, err.Error())
+		return
 	}
 	// A document already signed is refused by the signer (/pending 810): a certification can only be the first
 	// signature; so is an encrypted one (/pending 889, ADR-170). 400 and the sentence, as the watermark refusal above — never 422, which the modal reads as the

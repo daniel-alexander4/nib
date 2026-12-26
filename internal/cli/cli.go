@@ -109,6 +109,7 @@ var capabilities = []string{
 	"export-formula-pictures", // `nib export` writes a formula as a picture in docx, odt, pptx, html and epub (PLAN-pdf-maths P02, ADR-231)
 	"export-title-author",     // `nib export --title T --author A` (/pending 1015)
 	"export-cover",            // `nib export --format epub --cover IMAGE` marks the book's cover (/pending 1016)
+	"sign-vault",              // `nib sign --vault` certifies with the vault's own identity and prints its key (ADR-252)
 }
 
 // printVersion answers `nib version`: "nib 2.18.0", or with --json {"version","api","commands","capabilities"}.
@@ -321,6 +322,7 @@ These subcommands run headlessly, without a browser:
   nib sanitize IN -o OUT          strip metadata and active content (JS, actions)
                                   (--fields: also form fields that are on no page)
   nib sign IN -o OUT --cert C.p12 certify a PDF with an imported .p12 identity
+  nib sign IN -o OUT --vault      certify with this computer's own Nib identity, as Finalize does
   nib rotate IN -o OUT --deg N    rotate pages (90/180/270; --pages to limit)
   nib pages IN -o OUT --keep SEL  keep/reorder (or --remove) pages, e.g. 1-3,5
   nib split IN --out-dir DIR …    burst into files by --every N, --ranges, or --bookmarks
@@ -373,7 +375,9 @@ on failure (verify: 2 when a signature is invalid or absent; export: 3 when it r
 
 sign reads the .p12 passphrase from --password-file FILE, the NIB_P12_PASSWORD
 environment variable, or a no-echo terminal prompt — never from the command
-line. Run "nib <command> -h" for a command's own flags.
+line. sign --vault opens the vault from your SSH key and its post-quantum key
+file and asks for nothing, so anything running as you can sign as you with it.
+Run "nib <command> -h" for a command's own flags.
 `)
 }
 

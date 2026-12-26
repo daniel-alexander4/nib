@@ -44,6 +44,8 @@ and a new one is an addition. The ones there are:
   `epub` (when pdftocairo is found), and counts every formula in its `--json` facts. A nib without the key has no `export` formula keys.
 - `export-title-author` — `nib export` takes `--title` and `--author`. A nib without the key titles every export "Document" and names no author.
 - `export-cover` — `nib export --format epub` takes `--cover IMAGE` and marks that picture as the book's cover.
+- `sign-vault` — `nib sign IN -o OUT --vault` certifies with the vault's own identity, as Finalize does, and prints
+  `signed with key <hex>` on stderr in the form `nib verify` names a signer. A nib without the key has no `--vault`.
 
 ## `nib export --format FORMAT IN -o OUT [--title T] [--author A] [--cover IMAGE] [--json] [--strict]`
 

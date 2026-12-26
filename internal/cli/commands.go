@@ -23,9 +23,10 @@ import (
 	"nib/internal/ots"
 	"nib/internal/p2p"
 	"nib/internal/pdfops"
-	"nib/internal/pdfread"
 	"nib/internal/sign"
+	"nib/internal/signdoc"
 	"nib/internal/uacheck"
+	"nib/internal/vault"
 )
 
 // --- PDF-output transforms: IN [...] -o OUT -----------------------------------
@@ -1681,13 +1682,19 @@ func cmdText(args []string) int {
 func cmdSign(args []string) int {
 	fs := flag.NewFlagSet("nib sign", flag.ContinueOnError)
 	var out, cert, passFile, reason, name, tsa string
+	var useVault bool
 	outFlag(fs, &out)
-	fs.StringVar(&cert, "cert", "", "PKCS#12 (.p12/.pfx) identity `FILE` (required)")
-	fs.StringVar(&passFile, "password-file", "", "read the .p12 passphrase from `FILE` (else $NIB_P12_PASSWORD)")
+	fs.StringVar(&cert, "cert", "", "PKCS#12 (.p12/.pfx) identity `FILE` (this, or --vault)")
+	fs.BoolVar(&useVault, "vault", false, "certify with this computer's own Nib identity, the one Finalize signs with (this, or --cert)")
+	fs.StringVar(&passFile, "password-file", "", "read the .p12 passphrase from `FILE` (else $NIB_P12_PASSWORD); --cert only")
 	fs.StringVar(&reason, "reason", "Signed with Nib", "signature reason")
-	fs.StringVar(&name, "name", "", "signer name (default: the certificate's common name)")
+	fs.StringVar(&name, "name", "", "signer name (default: the certificate's common name); --cert only")
 	fs.StringVar(&tsa, "tsa", "", "RFC3161 timestamp authority `URL` to fix the signing time")
-	fs.Usage = usageFunc(fs, "nib sign IN -o OUT --cert C.p12", "Certify a PDF with an imported .p12 identity. The passphrase comes from\n--password-file or $NIB_P12_PASSWORD, or a no-echo terminal prompt — never the\ncommand line.")
+	fs.Usage = usageFunc(fs, "nib sign IN -o OUT (--cert C.p12 | --vault)", "Certify a PDF.\n\n"+
+		"--cert signs with an imported .p12 identity. The passphrase comes from\n--password-file or $NIB_P12_PASSWORD, or a no-echo terminal prompt — never the\ncommand line.\n\n"+
+		"--vault signs with this computer's own Nib identity, as Finalize does in the\nwindow, and prints the key that signed as \"nib verify\" prints it. It opens the\n"+
+		"vault the way Nib does, from your SSH key and the post-quantum key file beside\nit, and asks for nothing: a passphrase-protected SSH key is refused. It never\n"+
+		"creates an identity. Anything that runs as you and can read those two files can\nsign as you this way; that was already true of the files themselves (ADR-252).")
 	if code, ok := parse(fs, args); !ok {
 		return code
 	}
@@ -1695,8 +1702,19 @@ func cmdSign(args []string) int {
 	if code != 0 {
 		return code
 	}
+	if useVault {
+		if cert != "" {
+			errf("--vault and --cert are two different signers: give one")
+			return 1
+		}
+		if name != "" || passFile != "" {
+			errf("--name and --password-file are for --cert: --vault signs as Finalize does")
+			return 1
+		}
+		return signWithVault(in, out, reason, tsa)
+	}
 	if cert == "" {
-		errf("missing --cert (the .p12 identity)")
+		errf("missing --cert (the .p12 identity) or --vault")
 		return 1
 	}
 	pass, err := passphrase(passFile)
@@ -1714,23 +1732,9 @@ func cmdSign(args []string) int {
 		errf("%v", err)
 		return 1
 	}
-	// A signature is a change nib cannot verify kept the document PDF/UA conformant, so the identification
-	// goes BEFORE it (`/pending 492`); an already-signed input keeps it rather than lose its signature.
-	// A document pdfcpu cannot read is signed as it was read, per ADR-032 ("passed through too, logged").
-	// This dropped the error silently (`/pending 504`), so a claim the signature then sealed permanently
-	// left no trace. Warned, not refused: the ADR decides a metadata step never costs the signature.
-	// Said BEFORE the signature, and never a refusal (ADR-147, `/pending 520`): what signing does to a label.
-	if note := pdfops.SigningLabelNote(pdf, sign.HasSignatureBlob(pdf)); note != "" {
-		errf("note: %s: %s", inputName(in), note)
-	}
-	if dropped, derr := pdfops.DropUAIdentificationUnlessSigned(pdf, sign.HasSignatureBlob(pdf)); errors.Is(derr, pdfread.ErrDynamicXFA) {
-		errf("%s: %v", inputName(in), derr) // ADR-145: the one error from this door that is a refusal
+	pdf, ok := preparedForSigning(in, pdf)
+	if !ok {
 		return 1
-	} else if derr != nil {
-		errf("warning: the PDF/UA or PDF/A identification could not be checked, so %s is signed as it was read — "+
-			"if it claims PDF/UA, the signature now seals that claim: %v", inputName(in), derr)
-	} else {
-		pdf = dropped
 	}
 	signed, err := sign.SignExternal(pdf, p12, pass, sign.Options{Name: name, Reason: reason, When: time.Now().UTC(), TSAURL: tsa})
 	if err != nil {
@@ -1744,6 +1748,83 @@ func cmdSign(args []string) int {
 		return 1
 	}
 	return writeOut(out, signed)
+}
+
+// preparedForSigning says what signing does to a label, then runs signdoc.Prepare. The label note is said BEFORE the
+// signature and is never a refusal (ADR-147, `/pending 520`); a check that could not run is warned, not refused
+// (ADR-032, `/pending 504`), because a metadata step never costs the signature; a dynamic XFA placeholder is the one
+// refusal (ADR-145).
+func preparedForSigning(in string, pdf []byte) ([]byte, bool) {
+	if note := pdfops.SigningLabelNote(pdf, sign.HasSignatureBlob(pdf)); note != "" {
+		errf("note: %s: %s", inputName(in), note)
+	}
+	out, unchecked, err := signdoc.Prepare(pdf)
+	if err != nil {
+		errf("%s: %v", inputName(in), err)
+		return nil, false
+	}
+	if unchecked != nil {
+		errf("warning: the PDF/UA or PDF/A identification could not be checked, so %s is signed as it was read — "+
+			"if it claims PDF/UA, the signature now seals that claim: %v", inputName(in), unchecked)
+	}
+	return out, true
+}
+
+// signWithVault is `nib sign --vault` (ADR-252): the vault's own identity, through signdoc.Native, the pipeline
+// Finalize's native signature takes. The vault is opened as the window opens it (vault.OpenSSH: the SSH key, and the
+// post-quantum key file a version-3 vault needs) and only READ: no AutoSetup, no upgrade, no write. It never mints —
+// `SetIdentityIfAbsent` is not on this path — so a vault with no identity is refused, never signed with a new key.
+func signWithVault(in, out, reason, tsa string) int {
+	if err := signdoc.CheckTSA(tsa); err != nil {
+		errf("%v", err)
+		return 1
+	}
+	pdf, err := readInput(in)
+	if err != nil {
+		errf("%v", err)
+		return 1
+	}
+	dir := vault.DefaultDir()
+	if !vault.Exists(dir) {
+		errf("no Nib vault at %s: open Nib once to set one up", dir)
+		return 1
+	}
+	v, err := vault.OpenSSH(dir)
+	if err != nil {
+		if errors.Is(err, vault.ErrKeyLocked) {
+			errf("the vault did not open: your SSH key is passphrase-protected, and nib sign --vault never asks for a passphrase")
+		} else {
+			errf("the vault did not open: %v", err)
+		}
+		return 1
+	}
+	cert, key, ok := v.Identity()
+	if !ok {
+		errf("the vault holds no signing identity, and nib sign --vault never makes one: sign once with Finalize in Nib first")
+		return 1
+	}
+	fp, err := sign.Fingerprint(cert)
+	if err != nil {
+		errf("the vault's signing certificate does not read: %v", err)
+		return 1
+	}
+	if note := pdfops.SigningLabelNote(pdf, sign.HasSignatureBlob(pdf)); note != "" {
+		errf("note: %s: %s", inputName(in), note)
+	}
+	signed, unchecked, err := signdoc.Native(pdf, cert, key, reason, tsa, time.Now().UTC())
+	if unchecked != nil {
+		errf("warning: the PDF/UA or PDF/A identification could not be checked, so %s is signed as it was read — "+
+			"if it claims PDF/UA, the signature now seals that claim: %v", inputName(in), unchecked)
+	}
+	if err != nil {
+		errf("%s: %v", inputName(in), err)
+		return 1
+	}
+	if code := writeOut(out, signed); code != 0 {
+		return code
+	}
+	errf("signed with key %x", fp) // stderr, as `nib verify` names a signer ("key <hex>"), so -o - stays the PDF alone
+	return 0
 }
 
 // passphrase sources the .p12 passphrase, never from argv: --password-file wins,
