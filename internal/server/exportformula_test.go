@@ -382,8 +382,10 @@ func skipNoPdftocairo(t *testing.T) {
 
 // TestAFormulaPictureIsSizedAndLoweredInEveryWriter (P02.S02b T05, D6's size-and-place pin): one inline formula picture
 // (30 x 12 pt, 3 pt below its line) between two words, and one display (100 x 20 pt). Every picture-carrying writer sets
-// the inline one IN its paragraph at its size in points, lowered by its depth, and the display at its size with no
-// lowering; pptx sets the picture at the formula's own place on the slide and does not write its text again.
+// the inline one IN its paragraph at its size, lowered by its depth, and the display at its size with no lowering; pptx
+// sets the picture at the formula's own place on the slide and does not write its text again. The web page and the
+// e-book size a picture in ems of its line's type (ADR-253: the inline one's 10 pt line makes 3 em wide, 0.3 em down)
+// and in points when the read gave no type size (the display here), and write no height either way.
 func TestAFormulaPictureIsSizedAndLoweredInEveryWriter(t *testing.T) {
 	var buf bytes.Buffer
 	if err := png.Encode(&buf, image.NewGray(image.Rect(0, 0, 4, 2))); err != nil {
@@ -392,7 +394,7 @@ func TestAFormulaPictureIsSizedAndLoweredInEveryWriter(t *testing.T) {
 	pic := func(w, h float64) *docmodel.Image {
 		return &docmodel.Image{Data: buf.Bytes(), Ext: "png", Width: 4, Height: 2, WidthPt: w, HeightPt: h}
 	}
-	inline := &docmodel.Math{Outcome: docmodel.MathOutcomePicture, Picture: pic(30, 12), DepthPt: 3}
+	inline := &docmodel.Math{Outcome: docmodel.MathOutcomePicture, Picture: pic(30, 12), DepthPt: 3, EmPt: 10}
 	display := &docmodel.Math{Outcome: docmodel.MathOutcomePicture, Picture: pic(100, 20)}
 	doc := docmodel.Document{Meta: docmodel.Meta{Title: "t", Lang: "en"}, Blocks: []docmodel.Block{
 		{Kind: docmodel.Paragraph, Spans: []docmodel.Span{{Text: "alpha "}, {Text: "x^2", Math: inline}, {Text: " omega"}}},
@@ -414,8 +416,8 @@ func TestAFormulaPictureIsSizedAndLoweredInEveryWriter(t *testing.T) {
 		}
 	}
 	must("html", string(write("html")),
-		`<p>alpha <img class="formula" alt="x\^2" src="data:image/png;base64,[^"]+" style="width:30\.00pt;height:12\.00pt;vertical-align:-3\.00pt"> omega</p>`,
-		`<p class="formula"><img class="formula" alt="y = 1" src="data:image/png;base64,[^"]+" style="width:100\.00pt;height:20\.00pt"></p>`)
+		`<p>alpha <img class="formula" alt="x\^2" src="data:image/png;base64,[^"]+" style="width:3\.000em;vertical-align:-0\.300em"> omega</p>`,
+		`<p class="formula"><img class="formula" alt="y = 1" src="data:image/png;base64,[^"]+" style="width:100\.00pt"></p>`)
 	ep := wtest.Open(t, write("epub"))
 	var body, opf string
 	for _, n := range ep.Order {
@@ -426,8 +428,8 @@ func TestAFormulaPictureIsSizedAndLoweredInEveryWriter(t *testing.T) {
 			opf = string(ep.Files[n])
 		}
 	}
-	must("epub", body, `<p>alpha <img class="formula" alt="x\^2" src="images/img-1\.png" style="width:30\.00pt;height:12\.00pt;vertical-align:-3\.00pt"/> omega</p>`,
-		`<p class="formula"><img class="formula" alt="y = 1" src="images/img-2\.png" style="width:100\.00pt;height:20\.00pt"/></p>`)
+	must("epub", body, `<p>alpha <img class="formula" alt="x\^2" src="images/img-1\.png" style="width:3\.000em;vertical-align:-0\.300em"/> omega</p>`,
+		`<p class="formula"><img class="formula" alt="y = 1" src="images/img-2\.png" style="width:100\.00pt"/></p>`)
 	must("epub", opf, `href="images/img-1\.png"`, `href="images/img-2\.png"`)
 	dx := wtest.Open(t, write("docx"))
 	must("docx", string(dx.Files["word/document.xml"]),
