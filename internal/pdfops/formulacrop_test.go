@@ -961,3 +961,28 @@ func TestATempDirThatCannotBeMadeIsCounted(t *testing.T) {
 		t.Fatalf("the child failed: %v\n%s", err, out)
 	}
 }
+
+// TestACroppedFormulaCarriesItsTypeSizeInPoints is /pending 1024: the picture's answer carries the formula's type size
+// as the read measured it in user space, times the page's /UserUnit — the same unit as WidthPt, so a writer's ratio of
+// the two is the formula's width in ems of its own type whatever the page's unit. A request with no size answers none.
+func TestACroppedFormulaCarriesItsTypeSizeInPoints(t *testing.T) {
+	for _, c := range []struct {
+		unit, size, want float64
+	}{
+		{1, 10, 10},
+		{2, 10, 20},
+		{0, 12, 12}, // no /UserUnit reads as 1
+		{1, 0, 0},
+	} {
+		pg := &ExportPage{Page: 1, Width: 612, Height: 792, UserUnit: c.unit}
+		got := pictureOf([]byte("png"), 208, 50, pg, FormulaRequest{Page: 1, Rect: MapRect{0.1, 0.1, 0.2, 0.2}, Baseline: 0.19, Size: c.size})
+		if got.EmPt != c.want {
+			t.Errorf("unit %v, size %v: EmPt %v, want %v", c.unit, c.size, got.EmPt, c.want)
+		}
+		if c.size > 0 {
+			if em := got.WidthPt / got.EmPt; math.Abs(em-208*72.0/formulaCropDPI/c.size) > 1e-9 {
+				t.Errorf("unit %v: the width in ems %v moves with the page's unit", c.unit, em)
+			}
+		}
+	}
+}

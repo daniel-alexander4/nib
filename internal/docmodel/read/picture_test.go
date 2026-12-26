@@ -92,6 +92,10 @@ func TestEveryFormulaWrittenIsCroppedWhereItStands(t *testing.T) {
 		if display[i] && m.DepthPt != 0 {
 			t.Errorf("the display formula has a depth %.2f", m.DepthPt)
 		}
+		// /pending 1024: the type size a reflowing writer sizes the picture in ems of — the fixture is set at 10 pt.
+		if m.EmPt < 9.5 || m.EmPt > 10.5 {
+			t.Errorf("formula %d's type size is %.2f pt, want the fixture's 10", i, m.EmPt)
+		}
 		if !display[i] && (m.DepthPt < 0 || m.DepthPt >= im.HeightPt) {
 			t.Errorf("formula %d's depth %.2f is outside its height %.2f", i, m.DepthPt, im.HeightPt)
 		}
@@ -118,13 +122,18 @@ func TestEveryFormulaWrittenIsCroppedWhereItStands(t *testing.T) {
 	if n := td.Report.Formulas; len(tm) != 8 || n.Picture != 8 || n.Total() != 8 {
 		t.Errorf("tagged: %d formulas, %+v; want 8 pictures", len(tm), n)
 	}
+	for i, m := range tm {
+		if m.Picture != nil && (m.EmPt < 9.5 || m.EmPt > 10.5) {
+			t.Errorf("tagged formula %d's type size is %.2f pt, want the fixture's 10: the tree's formula takes its region's size", i, m.EmPt)
+		}
+	}
 	plain, err := Read(context.Background(), pdf, Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
 	pm, _ := mathsOf(plain)
 	for _, m := range pm {
-		if m.Outcome != docmodel.MathOutcomeAltOnly || m.Cause != docmodel.MathCauseNotAsked || m.Picture != nil {
+		if m.Outcome != docmodel.MathOutcomeAltOnly || m.Cause != docmodel.MathCauseNotAsked || m.Picture != nil || m.EmPt != 0 {
 			t.Errorf("not asked: %+v", m)
 		}
 	}

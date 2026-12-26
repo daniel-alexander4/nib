@@ -2324,9 +2324,9 @@ func accentOver(b, a mathAtom) bool {
 
 // exportMath is a formula run's region and reading as a span carries it: the ONE conversion, for exportpage.go's styled
 // cut and its unstyled one. It lives here, beside the run it reads, because the grouping census keeps textRun out of
-// exportpage.go.
-func (r textRun) exportMath(sp displaySpace) *ExportMath {
-	m := &ExportMath{Rect: sp.rect(r.mathBox), Display: r.display, Tree: r.mathTree, Parse: r.mathParse,
+// exportpage.go. lineSize is the size of the line the run stands on (`textLine.size`), the formula's `Size`.
+func (r textRun) exportMath(sp displaySpace, lineSize float64) *ExportMath {
+	m := &ExportMath{Rect: sp.rect(r.mathBox), Display: r.display, Size: lineSize, Tree: r.mathTree, Parse: r.mathParse,
 		ParseTime: r.mathParseTime, ParseGlyphs: r.mathParseGlyphs, Vector: r.vector}
 	m.Baseline = m.Rect[3]
 	if sp.rot == 0 {

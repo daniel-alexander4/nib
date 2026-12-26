@@ -46,6 +46,8 @@ type FormulaRequest struct {
 	Rect     MapRect
 	Baseline float64
 	Display  bool
+	// Size is the formula's type size in user space (ExportMath.Size), 0 when the read gave none.
+	Size float64
 	// NoRegion says the read found no region of the page for this formula (a tree formula the join gave none): the
 	// door cuts nothing and answers alt-only, cause `no-region` — never a crop of something wider than the formula.
 	NoRegion bool
@@ -54,12 +56,14 @@ type FormulaRequest struct {
 // FormulaCrop is the door's answer for one request: Outcome is docmodel.MathOutcomePicture with the picture, or
 // docmodel.MathOutcomeAltOnly with the Cause. The picture is a PNG; Width and Height are its pixels, WidthPt and HeightPt
 // its size on the page in points (pixels at formulaCropDPI, times the page's /UserUnit), DepthPt how far an inline
-// formula reaches below its baseline.
+// formula reaches below its baseline. EmPt is the formula's type size in points (FormulaRequest.Size × /UserUnit), 0
+// when the request carried none.
 type FormulaCrop struct {
 	Outcome, Cause             string
 	Data                       []byte
 	Width, Height              int
 	WidthPt, HeightPt, DepthPt float64
+	EmPt                       float64
 }
 
 const (
@@ -379,6 +383,9 @@ func pictureOf(body []byte, w, h int, pg *ExportPage, rq FormulaRequest) Formula
 		WidthPt: float64(w) * pt, HeightPt: float64(h) * pt}
 	if !rq.Display {
 		c.DepthPt = math.Min(math.Max((rq.Rect[3]-rq.Baseline)*pg.Height*unit, 0), c.HeightPt)
+	}
+	if rq.Size > 0 && !math.IsInf(rq.Size, 0) {
+		c.EmPt = rq.Size * unit
 	}
 	return c
 }

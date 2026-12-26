@@ -55,6 +55,10 @@ type Math struct {
 	// DepthPt is how far an inline formula's picture reaches below the line's baseline, in points: a writer lowers the
 	// picture by it so the formula sits on the line. 0 for a display.
 	DepthPt float64
+	// EmPt is the formula's own type size on its page, in points, set with the picture: a reflowing writer (the web page
+	// and the e-book) sizes the picture in ems of it, so the formula follows the reader's text size (/pending 1024).
+	// 0 when the read could not say; Word and OpenDocument keep the picture in points.
+	EmPt float64
 	// Tree is the formula as `mathgeom` read it (P03.S01), nil where it was not asked for or the parser refused; Parse
 	// is the parser's cause then ("" with a tree, and where nothing was asked).
 	Tree  *mathml.Node

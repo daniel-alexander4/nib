@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/base64"
 	stdhtml "html"
+	"math"
 	"strconv"
 	"strings"
 
@@ -236,16 +237,25 @@ func pictured(s docmodel.Span) bool {
 	return s.Math != nil && s.Math.Outcome == docmodel.MathOutcomePicture && s.Math.Picture != nil
 }
 
-// formulaImg is a formula's picture as an `<img>`, alt already escaped: sized in points as it stood on its page, and an
-// inline one lowered by its depth below the baseline so it sits on the line. In XHTML the picture is a member of the
-// package (`images/img-N.png`), in HTML a `data:` URL the page's policy allows.
+// formulaImg is a formula's picture as an `<img>`, alt already escaped: as wide as it stood on its page in ems of its own
+// type size (`Math.EmPt`), so it grows with the reader's text as the words do, and an inline one lowered by its depth
+// below the baseline, in ems too, so it sits on the line (/pending 1024). Points where the read gave no type size.
+//
+// **No height is written.** The style sheet's `height:auto` keeps the picture's own proportion, so `max-width:100%`
+// shrinks a formula wider than the screen whole; an inline height beat `height:auto` and squashed it to the width.
+// In XHTML the picture is a member of the package (`images/img-N.png`), in HTML a `data:` URL the page's policy allows.
 func (r *render) formulaImg(m *docmodel.Math, alt string, display bool) string {
 	im := m.Picture
 	style := ""
 	if im.WidthPt > 0 && im.HeightPt > 0 {
-		style = "width:" + pt(im.WidthPt) + ";height:" + pt(im.HeightPt)
+		size := pt
+		w, d := im.WidthPt, m.DepthPt
+		if em := m.EmPt; em > 0 && !math.IsInf(em, 0) {
+			size, w, d = ems, w/em, d/em
+		}
+		style = "width:" + size(w)
 		if !display {
-			style += ";vertical-align:-" + pt(m.DepthPt)
+			style += ";vertical-align:-" + size(d)
 		}
 		style = " style=\"" + style + "\""
 	}
@@ -260,6 +270,9 @@ func (r *render) formulaImg(m *docmodel.Math, alt string, display bool) string {
 
 // pt is a length in points for a style.
 func pt(v float64) string { return strconv.FormatFloat(v, 'f', 2, 64) + "pt" }
+
+// ems is a length in ems for a style.
+func ems(v float64) string { return strconv.FormatFloat(v, 'f', 3, 64) + "em" }
 
 // plainSpans is spans with their Math taken off: a display formula's paragraph says it is one, so its text is not
 // marked twice.

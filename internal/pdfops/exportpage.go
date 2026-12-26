@@ -48,6 +48,11 @@ type ExportMath struct {
 	// depth is 0 — declared: at 90 and 270 the line runs down the display, and at 180 the "below" of the line is up it.
 	Baseline float64
 	Display  bool
+	// Size is the type size of the formula's line in user space — its largest run: for an inline formula the sentence it
+	// sits in, so one made only of script-size glyphs (an inline \frac12) is still sized against its words; for a display
+	// on a line of its own, its own. What a reflowing writer sizes the picture against, so the formula grows with the
+	// reader's text as the words do (/pending 1024).
+	Size float64
 	// Tree is the formula read by `mathgeom.Parse`, and Parse the parser's cause where it read none ("" with a tree);
 	// both are set only under ExportOptions.Formulas, and ParseTime is what the parse took (the instrument's max and p99).
 	Tree      *mathml.Node
@@ -447,7 +452,7 @@ func unstyledLine(sp displaySpace, ln textLine) []ExportSpan {
 		}
 		s := ExportSpan{Text: r.text}
 		if r.math > 0 {
-			s.Math = r.exportMath(sp)
+			s.Math = r.exportMath(sp, ln.size)
 		}
 		out = append(out, s)
 	}
@@ -472,7 +477,7 @@ func lineSpans(sp displaySpace, links PageLinkSet, ln textLine) []ExportSpan {
 		if r.math > 0 {
 			// The space the line joined after the formula is in its cut (`joinRuns` writes it before the next run's start);
 			// it is the text's, not the formula's.
-			s.Math = r.exportMath(sp)
+			s.Math = r.exportMath(sp, ln.size)
 			if t := strings.TrimRight(s.Text, " "); t != s.Text {
 				out = append(out, ExportSpan{Text: t, Math: s.Math}, ExportSpan{Text: s.Text[len(t):]})
 				continue

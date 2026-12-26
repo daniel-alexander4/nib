@@ -256,7 +256,7 @@ func spansAt(p pdfops.ExportParagraph, page int, where map[*docmodel.Math]pdfops
 
 // requestOf is a carve-out region as a crop request.
 func requestOf(page int, m *pdfops.ExportMath) pdfops.FormulaRequest {
-	return pdfops.FormulaRequest{Page: page, Rect: m.Rect, Baseline: m.Baseline, Display: m.Display}
+	return pdfops.FormulaRequest{Page: page, Rect: m.Rect, Baseline: m.Baseline, Display: m.Display, Size: m.Size}
 }
 
 // formulasWritten appends to maths and reqs each formula the page's final blocks write, in reading order and once: its
@@ -322,10 +322,10 @@ func Pictures(ctx context.Context, pdf []byte, pages []pdfops.ExportPage, reqs [
 // applyCrop gives a formula the door's answer.
 func applyCrop(m *docmodel.Math, c pdfops.FormulaCrop) {
 	m.Outcome, m.Cause = c.Outcome, c.Cause
-	m.Picture, m.DepthPt = nil, 0
+	m.Picture, m.DepthPt, m.EmPt = nil, 0, 0
 	if c.Outcome == docmodel.MathOutcomePicture {
 		m.Picture = &docmodel.Image{Data: c.Data, Ext: "png", Width: c.Width, Height: c.Height, WidthPt: c.WidthPt, HeightPt: c.HeightPt}
-		m.DepthPt = c.DepthPt
+		m.DepthPt, m.EmPt = c.DepthPt, c.EmPt
 	}
 }
 
