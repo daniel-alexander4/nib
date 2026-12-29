@@ -1345,7 +1345,8 @@ read that folder", "that's a file, not a folder" — instead of looking empty.
 pictures and move between them with the arrow keys, and **Remove from page** (or Delete) takes it off the page; Undo
 brings it back until you close the document. Drag a picture to move it and drag its corner to resize it (Shift keeps
 its proportion), or press Shift and an arrow key to move it, Control, Shift and an arrow key to resize it, and + or -
-to resize it in proportion; Undo puts it back. Only a picture drawn straight and on its own moves, and one that cannot says why; its tag and
+to resize it in proportion; Undo puts it back. Only a picture drawn straight and on its own moves, and one that cannot says why. A picture
+the file trims to its own outline moves with that outline, so it is still seen whole; its tag and
 description stay with it. A picture's description goes with it when its tag held nothing else,
 and the picture leaves the file unless another page or the form still uses it, in which case Nib says so (Redact
 removes it for good). A signed document, one in a signing ceremony, and a picture that is part of a repeated page

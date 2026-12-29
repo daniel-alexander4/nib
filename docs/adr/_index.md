@@ -1134,6 +1134,8 @@ home today.
   — extends ADR-170 §4: `runSign` reads `/P`; without bits 4 and 6 (a new signature field) the refusal is `ErrSigningForbidden`, which `Is` `ErrEncryptedDocument`; Nib does not offer to lift the lock
 - [ADR-255](255-a-contents-page-links-each-line-to-its-page.md) — **A contents page links each line to its page, and Combine bookmarks each file when asked**
   — /pending 402: `linkContents` (page-object `/Dest`, title not linked, tagged documents not linked, `ContentsReport.Linked`); Combine's `bookmarks=1` through `BookmarkMergedFiles`
+- [ADR-256](256-a-picture-moves-with-a-clip-that-is-its-own-box.md) — **A picture moves with a clip that is its own box**
+  — extends ADR-221 §1, /pending 977: `ownClipAround` (bytes `re W n q … cm <image> Q Q`), `ownClipFollows` (prior clip page-open, clip = picture box, outer unturned), the move rewrites the `re` and the after-check reads the clip back
 - [ADR-257](257-a-folder-is-searched-by-reading-its-pdfs-and-keeping-nothing.md) — **A folder is searched by reading its PDFs, keeping their text in memory only**
   — /pending 395: `internal/foldersearch` through `pdfops.SearchText`; causes `no-text`/`encrypted`/`too-large`/`unreadable`, `stopped`; memory cache keyed by path+size+mtime, forgotten at `Shutdown`; `GET /api/foldersearch`, *Search a folder*, `nib search`
 - [ADR-258](258-the-assistant-is-a-model-the-user-runs-on-this-computer.md) — **The assistant is a model the user runs on this computer, switched on in Settings**

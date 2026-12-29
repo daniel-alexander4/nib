@@ -113,6 +113,11 @@ func (w *runWalker) markImage(kind markKind, gs runGState, src []byte, span opSp
 				im.outer, im.outerOK = inv.mul(gs.ctm), true
 			}
 			im.alone = aloneInBracket(src, span, gs.place)
+			if im.alone && gs.ownClip.start >= 0 {
+				if ops, ok := ownClipAround(src, gs.ownClip, gs.place, span); ok {
+					im.ownClip, im.ownClipBefore, im.ownClipBeforeRough = ops, gs.ownClipPrev, gs.ownClipPrevRough
+				}
+			}
 		}
 		w.draws++
 		im.seq, im.layerOff, im.translucent, im.clipped = w.draws, w.layerOff(), gs.extGState, !boxWithin(b.box, gs.clip)
@@ -248,6 +253,12 @@ type drawnImage struct {
 	clipBox   [4]float64
 	clipRough bool
 	alone     bool
+	// ownClip is the four operand tokens of the `re` whose clip is this picture's own, when the bytes around it are
+	// exactly `q x y w h re W n q a b c d e f cm <image> Q Q` (`ownClipAround`); nil otherwise. ownClipBefore is the
+	// clip as it stood before that `re`, ownClipBeforeRough whether it was rough (/pending 977, ADR-256).
+	ownClip            []opSpan
+	ownClipBefore      [4]float64
+	ownClipBeforeRough bool
 	// painter is SHA-256 over the image's own operator bytes and nothing around them: what a moved picture must
 	// still be after the move, whose `cm` (and so whose digest) it changed.
 	painter [32]byte

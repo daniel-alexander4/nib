@@ -484,6 +484,13 @@ type runGState struct {
 	// clipRough says a clip in force is not what clip's box says it is: a path that is not one rectangle drawn
 	// straight, or text set to clip (`Tr` 4-7). Read only under keepDrawings, where a path's shape is kept.
 	clipRough bool
+	// ownClip is the path of the LAST clip set at this level when it is one `re` alone ended by `W n` (or `W* n`), from
+	// its first operand through the `n`, else {-1, -1}; ownClipPrev and ownClipPrevRough are the clip as it stood
+	// before it. A picture whose clip is exactly its own box moves with that clip (/pending 977, ADR-256). Read only under
+	// keepDrawings, where a path's operators are counted.
+	ownClip          opSpan
+	ownClipPrev      [4]float64
+	ownClipPrevRough bool
 	// fillPattern and strokePattern say the current fill or stroke colour is a pattern (`scn`/`SCN` naming one): what
 	// the path paints is the pattern's, laid in the pattern's own space, so moving the path slides it over a pattern
 	// that stays put (PLAN-image-edit P03.S03). Read only under keepDrawings.
@@ -505,7 +512,7 @@ func isFillColourOp(op []byte) bool { return len(op) > 0 && op[0] >= 'a' && op[0
 func newRunGState() runGState {
 	inf := math.Inf(1)
 	return runGState{ctm: runIdentity, th: 1, lw: 1, fill: "0 g", stroke: "0 G", fillSpace: "DeviceGray", strokeSpace: "DeviceGray",
-		clip: [4]float64{-inf, -inf, inf, inf}, place: opSpan{-1, -1}, placeM: runIdentity}
+		clip: [4]float64{-inf, -inf, inf, inf}, place: opSpan{-1, -1}, placeM: runIdentity, ownClip: opSpan{-1, -1}}
 }
 
 // runFont is what the walk needs from a font dictionary.
@@ -1303,6 +1310,11 @@ func (w *runWalker) walk(src []byte, res types.Dict, gs runGState, depth int, vi
 			gs.clip, clipping = clipTo(gs.clip, path, clipping)
 			path = markBox{}
 		case "n":
+			// Any later clip at this level stands between this one and a picture, which ownClipAround's bytes refuse, so
+			// nothing else resets it; the exact shape of the path is ownClipAround's to judge too.
+			if clipping && w.keepDrawings && drawn.rects == 1 && drawn.span.start >= 0 {
+				gs.ownClip, gs.ownClipPrev, gs.ownClipPrevRough = opSpan{drawn.span.start, tok.End}, gs.clip, gs.clipRough
+			}
 			gs.clipRough = gs.clipRough || (clipping && !straightRect(drawn, gs.ctm))
 			gs.clip, clipping = clipTo(gs.clip, path, clipping)
 			path = markBox{}

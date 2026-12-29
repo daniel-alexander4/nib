@@ -8,7 +8,9 @@ import (
 	"fmt"
 	"math"
 	"sort"
+	"strings"
 
+	"nib/internal/contentstream"
 	"nib/internal/pdfread"
 )
 
@@ -157,6 +159,7 @@ type PageObject struct {
 	userBox [4]float64
 	plain   bool
 	painter [32]byte
+	clipBox [4]float64 // the clip in force where it is drawn, in user space: a moved own clip's after-check (ADR-256)
 	// members are a drawing's paths, in the order the page draws them, and memberAt where each is in the walk's list
 	// (`pageRuns.paths`); nil for a picture. A drawing has no one span: span is {-1, -1}.
 	members  []drawnPath
@@ -219,7 +222,7 @@ func pageObjectsOf(nr int, sp displaySpace, pr pageRuns, tagging map[int]objectT
 	for i, im := range pr.images {
 		o := PageObject{Page: nr, Object: ObjectPicture, Ordinal: i, Kind: "image", Digest: addressDigest(im.digest, twins[im.digest]), QDepth: im.qDepth,
 			InForm: im.inForm, Tagged: im.marked, Decoration: im.artifact, MCID: im.mcid, Stream: im.stm, span: im.span, objNr: im.objNr,
-			operator: hex.EncodeToString(im.digest[:]), userBox: im.box, plain: im.plain, painter: im.painter}
+			operator: hex.EncodeToString(im.digest[:]), userBox: im.box, plain: im.plain, painter: im.painter, clipBox: im.clipBox}
 		if im.objNr == 0 {
 			o.Kind = "inline"
 		}
@@ -432,6 +435,11 @@ func objectMovability(im drawnImage, sp displaySpace, onPage bool) (bool, string
 	case im.clipRough || !clipLeavesPageOpen(sp.box, im.clipBox):
 		// Only a clip that leaves the whole displayed page open: under a tighter one nearly every move is cut, so a
 		// picture listed movable would refuse almost every box it was dragged to (measured: 20 of 394 corpus moves).
+		// The exception is a clip that IS the picture's box, drawn around it alone: it moves with the picture, so the
+		// picture is still seen whole wherever it goes (/pending 977, ADR-256).
+		if !im.clipRough && ownClipFollows(im, sp) {
+			return true, ""
+		}
 		return false, WhyClipped
 	}
 	return true, ""
@@ -556,4 +564,98 @@ func isDelimiter(c byte) bool {
 		return true
 	}
 	return false
+}
+
+// ownClipAround is the four operand tokens of a picture's own clip — the `re` of path (`runGState.ownClip`: its first
+// operand through its `n`) — when the bytes from it on are exactly `x y w h re W n q a b c d e f cm <image> Q Q`,
+// white space apart: after the clipping path comes only the picture's own bracket, and the next `Q` ends the level the
+// clip was set at, so moving the `re` with the `cm` moves the clip and nothing else drawn under it (/pending 977,
+// ADR-256). What that level drew BEFORE the clip is not under it and does not matter. place and span are the picture's
+// `cm` and operator, as `aloneInBracket` has already judged them.
+func ownClipAround(src []byte, path, place, span opSpan) ([]opSpan, bool) {
+	if path.start < 0 || path.end > place.start || place.start < 0 || span.end > len(src) || span.start < place.end {
+		return nil, false
+	}
+	white := func(c byte) bool { return c == 0 || c == '\t' || c == '\n' || c == '\f' || c == '\r' || c == ' ' }
+	// The path is four numbers, `re`, `W` or `W*`, `n`.
+	var nums []opSpan
+	var ops []string
+	for _, t := range contentstream.Tokenize(src[path.start:path.end]) {
+		switch t.Kind {
+		case contentstream.Whitespace:
+		case contentstream.Operand:
+			if !plainNumber(t.Bytes(src[path.start:path.end])) || len(ops) > 0 {
+				return nil, false
+			}
+			nums = append(nums, opSpan{path.start + t.Start, path.start + t.End})
+		case contentstream.Operator:
+			ops = append(ops, string(t.Bytes(src[path.start:path.end])))
+		default:
+			return nil, false
+		}
+	}
+	if len(nums) != 4 || len(ops) != 3 || ops[0] != "re" || (ops[1] != "W" && ops[1] != "W*") || ops[2] != "n" {
+		return nil, false
+	}
+	// Between the path and the picture's `cm`: white space, the picture's `q`, white space.
+	mid := strings.TrimFunc(string(src[path.end:place.start]), func(r rune) bool { return r < 128 && white(byte(r)) })
+	if mid != "q" {
+		return nil, false
+	}
+	// After the picture: white space, its `Q`, white space, the outer `Q`, then the end or a token boundary.
+	j := span.end
+	for k := 0; k < 2; k++ {
+		start := j
+		for j < len(src) && white(src[j]) {
+			j++
+		}
+		if j >= len(src) || src[j] != 'Q' || (k == 1 && j == start) {
+			return nil, false
+		}
+		j++
+	}
+	if j < len(src) && !white(src[j]) && !isDelimiter(src[j]) {
+		return nil, false
+	}
+	return nums, true
+}
+
+// ownClipFollows says a picture's clip is its own box and may move with it: the shape `ownClipAround` reads, a clip
+// before it that left the displayed page open and was not rough, the clip now in force equal to the picture's box
+// (to displayEpsilon of the page), and an outer matrix without turn or slant, so the moved `re` is still a rectangle
+// that is the moved picture's box.
+func ownClipFollows(im drawnImage, sp displaySpace) bool {
+	if len(im.ownClip) != 4 || im.ownClipBeforeRough || !clipLeavesPageOpen(sp.box, im.ownClipBefore) {
+		return false
+	}
+	if im.outer[1] != 0 || im.outer[2] != 0 || im.outer[0] == 0 || im.outer[3] == 0 {
+		return false
+	}
+	tol := displayEpsilon * math.Max(sp.box[2]-sp.box[0], sp.box[3]-sp.box[1])
+	for k := range im.box {
+		if math.Abs(im.clipBox[k]-im.box[k]) > math.Max(tol, 1e-3) {
+			return false
+		}
+	}
+	return true
+}
+
+// ownClipMoved is the `re`'s four operands for target (user space): the corner and size in the outer matrix's space,
+// which ownClipFollows holds to a scale and a translation.
+func ownClipMoved(target [4]float64, outer runMatrix) ([4][]byte, bool) {
+	inv, ok := outer.inverse()
+	if !ok {
+		return [4][]byte{}, false
+	}
+	x0, y0 := inv.apply(target[0], target[1])
+	x1, y1 := inv.apply(target[2], target[3])
+	v := [4]float64{math.Min(x0, x1), math.Min(y0, y1), math.Abs(x1 - x0), math.Abs(y1 - y0)}
+	var out [4][]byte
+	for k, f := range v {
+		if !finite(f) {
+			return [4][]byte{}, false
+		}
+		out[k] = []byte(num(f))
+	}
+	return out, true
 }

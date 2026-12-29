@@ -819,6 +819,7 @@ func removeOnPage(ctx *model.Context, tree *structTree, treeErr error, pg pdfrea
 	var unowned []int
 	sp := newDisplaySpace(pg)
 	moved := map[int][4]float64{}
+	clipMoved := map[int]bool{}
 	replaced := map[int]replacedWant{}
 	type newName struct {
 		name string
@@ -887,6 +888,18 @@ func removeOnPage(ctx *model.Context, tree *structTree, treeErr error, pg pdfrea
 				return pageRemoval{}, false, RefuseObject(WhyUnreadableBox, nr, e.Ordinal, nil)
 			}
 			edit.Replace(im.place.start, im.place.end, cm)
+			// A clip that is the picture's own box goes with it (/pending 977, ADR-256): its `re` is rewritten to the
+			// target, so the moved picture is seen whole; the after-check reads the clip back at the new box.
+			if !clipLeavesPageOpen(sp.box, im.clipBox) {
+				ops, ok := ownClipMoved(target, im.outer)
+				if !ok || !ownClipFollows(im, sp) {
+					return pageRemoval{}, false, RefuseObject(WhyClipped, nr, e.Ordinal, nil)
+				}
+				for k, s := range im.ownClip {
+					edit.Replace(s.start, s.end, ops[k])
+				}
+				clipMoved[e.Ordinal] = true
+			}
 			carryBBoxes(ctx, edit, src, pr, im, tagging[e.Ordinal].owner, target)
 			moved[e.Ordinal] = target
 			plan.movedAnswers = append(plan.movedAnswers, MovedObject{Page: nr, Object: ObjectPicture, Ordinal: e.Ordinal,
@@ -1028,7 +1041,7 @@ func removeOnPage(ctx *model.Context, tree *structTree, treeErr error, pg pdfrea
 			if plan.moved == nil {
 				plan.moved = map[int]movedWant{}
 			}
-			plan.moved[len(plan.want)] = movedWant{box: b, painter: o.painter}
+			plan.moved[len(plan.want)] = movedWant{box: b, painter: o.painter, clip: clipMoved[i]}
 			plan.want = append(plan.want, "")
 			continue
 		}
@@ -1244,7 +1257,7 @@ func rewriteAgrees(p pageRemoval, got []PageObject, text []string) error {
 		if m, moved := p.moved[i]; moved {
 			// Where it was asked, drawn straight (a turned or mirrored matrix can fill the same box), and by the
 			// same operator bytes (a different picture can sit in the same box).
-			if !boxesAgree(o.userBox, m.box) || !o.plain || o.painter != m.painter {
+			if !boxesAgree(o.userBox, m.box) || !o.plain || o.painter != m.painter || (m.clip && !boxesAgree(o.clipBox, m.box)) {
 				return RefuseObject(CauseRewriteDiffers, p.page, -1, fmt.Errorf("page %d's picture %d is not the picture it moved, where it was moved to", p.page, i+1))
 			}
 			continue
@@ -1288,6 +1301,7 @@ func pathsAgree(p pageRemoval, got []drawnPath) error {
 type movedWant struct {
 	box     [4]float64
 	painter [32]byte
+	clip    bool // its own clip moved with it, so the clip read back must be the new box (ADR-256)
 }
 
 // moveTolerance is how far, in user-space units (points unless the page sets `/UserUnit`), a moved picture's edges may
