@@ -278,6 +278,7 @@
            coloured, cannot be scrolled and vanishes when the mouse leaves the button. -->
       <button id="openMenuItem" aria-describedby="openFormats">Open…</button>
       <button id="openRecentBtn" title="Open a file you have opened before">Open Recent…</button>
+      <button class="pageentry" data-apppage="searchFolderPage" title="Find words in every PDF in a folder">Search a folder…</button>
       <!-- Shown only where Nib found scanimage (`applyStatus`, /pending 903, ADR-213); hidden here so a machine
            without it never sees a button that cannot work, even before /api/status answers. -->
       <button id="scannerBtn" title="Scan pages straight from a scanner into a new document" hidden>Scan…</button>
@@ -918,6 +919,32 @@
            `TestTheHelperPageLinksAreTheVendors` holds each to `pdfops.MissingTool.Vendor`. The indicator is written by
            `paintHelpers` from /api/status; Check again asks again. A red line in Open…'s panel opens this page at its
            program (`goHelper`). -->
+      <!-- Search a folder (/pending 395, ADR-257): something you are led through, so a page (ADR-105). The results are
+           built from text nodes by `renderFolderSearch`; a hit opens its file at its page. -->
+      <section id="searchFolderPage" class="sheet apppage" data-group="File" data-menu="file" data-title="Search a folder" role="region" aria-labelledby="searchFolderPageTitle" hidden>
+        <div class="pagebody">
+          <p class="pagekicker">File</p>
+          <h2 id="searchFolderPageTitle" tabindex="-1">Search a folder</h2>
+          <p class="pagelead">Find words in every PDF in a folder and the folders inside it. Capital letters and line
+            breaks do not matter. Nothing is sent anywhere, and nothing about your files is saved: what Nib reads is kept
+            in memory to make the next search quicker, and forgotten when Nib quits.</p>
+          <div class="setrow">
+            <label>Folder <input id="folderSearchDir" type="text" spellcheck="false" placeholder="~/Documents" /></label>
+            <label>Words <input id="folderSearchWords" type="search" placeholder="lease agreement" /></label>
+            <button id="folderSearchGo" type="button" class="primary">Search</button>
+            <p id="folderSearchStatus" class="sethelp" role="status" aria-live="polite"></p>
+          </div>
+          <div class="setrow">
+            <ul id="folderSearchHits" class="foldersearchhits"></ul>
+            <details id="folderSearchSkipped" hidden>
+              <summary id="folderSearchSkippedSummary"></summary>
+              <p class="sethelp">A scan with no text layer has no words to find: open it and run OCR (Text from scan),
+                and it is searched next time.</p>
+              <ul id="folderSearchSkippedList"></ul>
+            </details>
+          </div>
+        </div>
+      </section>
       <section id="settingsHelpersPage" class="sheet apppage" data-group="Settings" data-menu="settings" data-title="Helper Programs" role="region" aria-labelledby="settingsHelpersPageTitle" hidden>
         <div class="pagebody">
           <p class="pagekicker">Settings</p>

@@ -2577,3 +2577,8 @@ body.presenting .presentbar { display: flex; }
 /* The note's Helper Programs link (#saveAsHelper): the page's text colour, as .libhint's, never the browser's blue (ADR-218). */
 #saveAsNote a { color: var(--text); text-decoration: underline; }
 #saveAsNote a:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; border-radius: 2px; }
+
+/* Search a folder (/pending 395, ADR-257): one button per page found, the file's name first. */
+.foldersearchhits { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.foldersearchhit { width: 100%; text-align: left; white-space: normal; line-height: 1.4; cursor: pointer; }
+#folderSearchSkippedList { margin: 4px 0 0; padding-left: 18px; overflow-wrap: anywhere; }

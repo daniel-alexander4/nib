@@ -1274,6 +1274,14 @@ filesystem. Browsing opens the file *by path*, so it can be saved back in place
 and is listed in **Open Recent…** (the button beside Open…) — unlike dragging a file onto the window, which
 uploads a copy with nowhere to save to.
 
+**Search a folder…** (beside Open Recent…) finds words in every PDF in a folder and the folders inside it, eight levels
+down. Capital letters and line breaks do not matter. Each page that holds the words is listed with the words around
+them, and pressing one opens that file at that page. Files it could not read are listed with the reason: a scan with no
+text layer (open it and run OCR, and it is found next time), one that needs a password, or one that is not a PDF.
+Hidden folders and links out of the folder are not followed. Nothing is sent anywhere and nothing about your files is
+saved: what Nib read is kept in memory, to make the next search of the same folder quick, and forgotten when Nib quits.
+On the command line, `nib search DIR WORDS... [--json]`.
+
 **Closing Nib closes its documents.** Starting it again opens only what you asked it to open.
 What was open when you closed — the files, in tab order — is offered back as **Resume last
 session** in the empty window. It reopens them from disk: a document that never had a file
@@ -1889,6 +1897,7 @@ isn't a known command (a PDF path, or nothing) still opens the app as usual.
 | `nib fields IN [--json]` | List a form's fields — the names `nib fill` takes — each with its type, flags, tooltip (`/TU`, e.g. "Line 1a"), label (an XFA form's own printed text for the field — IRS forms carry no `/TU`, but their template says "6b. Taxable amount."; the text listing shows the tooltip, else the label), page and rectangle. Rectangles are `[llx lly urx ury]` in the page's own user space (points, origin bottom-left, `/Rotate` not applied); a field the form lists but no page draws says so (`onPage: false`). Prints no value — `export-xfdf` is for what a form holds. |
 | `nib info IN [--json]` | List each page's size as shown, in points — the visible box (the crop box, else the media box) with `/Rotate` applied — and its `/Rotate`, media box and crop box as the file gives them (`[llx lly urx ury]`, the page's own user space). |
 | `nib text IN [--json]` | List the text every page prints and where: one run per line, with page, `left top right bottom` and size in points on the page as shown (origin top left), and the text. The whole document is read in one pass. Runs come in the order the page draws them, not reading order, and are one show operator's text — a producer that sets one letter at a time gives one letter a run, and a gap inside one wide enough to part two words reads as a space. A page that sets no text (a scan) or has text Nib cannot read says so on stderr (`noText`, `unread` in the JSON). |
+| `nib search DIR WORDS... [--json]` | Find the words in every PDF under a folder (eight levels down; hidden folders and links skipped), without regard to case or spacing: one line `path:page: words around the first` per page that holds them. Files it could not read are named on stderr with the reason (no text layer, a password, too large, not a PDF), and a search stopped at a cap (2,000 files, 500 pages) says so. Exit 0 with hits, 2 with none. |
 | `nib attachments IN [--json]` | List embedded files; `--extract ID -o OUT` pulls one out (the id `--json` lists, or a name only one file carries), `--add FILE -o OUT` embeds one. |
 | `nib outline IN [--json]` | List the document's bookmark outline (indented by level, or JSON). `--propose` lists what the document's headings would give, writing nothing; `--set FILE -o OUT` (or `-w`) replaces the outline with a JSON list of `{title, page, level}`. |
 | `nib register` / `nib unregister` | **Windows only.** Add or remove Nib from Explorer's "Open with" menu for PDF, EPUB and Markdown files (per-user, no admin; a register also takes back the other types an older Nib registered). Windows reserves the *default* handler for the user to pick. |

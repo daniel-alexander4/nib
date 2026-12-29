@@ -3,6 +3,7 @@ package server
 import (
 	"errors"
 
+	"nib/internal/foldersearch"
 	"nib/internal/pdfops"
 	"nib/internal/tempdir"
 )
@@ -23,5 +24,6 @@ func (s *Server) Shutdown() int {
 	s.shuttingDown.Store(true)
 	n := pdfops.KillConverters()
 	tempdir.CloseAll()
+	foldersearch.Forget() // the text a folder search read goes with the process (ADR-257)
 	return n
 }

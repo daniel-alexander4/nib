@@ -4765,6 +4765,88 @@ function paintHelpers(st) {
 }
 if ($('helpersRecheck')) $('helpersRecheck').onclick = () => refreshStatus();
 
+// --- Search a folder (/pending 395, ADR-257) ------------------------------------
+// The server reads every PDF under the folder; the window shows the pages that hold the words, each a button that opens
+// its file at its page, and the files it could not read with their cause. Text nodes only: a file's name and its words
+// are a document's, never markup.
+const FOLDER_SKIPPED_WORDS = {
+  'no-text': 'a scan with no text layer',
+  encrypted: 'it needs a password',
+  'too-large': 'larger than a search reads',
+  unreadable: 'it does not read as a PDF',
+};
+const FOLDER_STOPPED_WORDS = {
+  files: 'It stopped after 2,000 files; search a smaller folder to see the rest.',
+  hits: 'It stopped after 500 pages; use more words to narrow it.',
+  time: 'It stopped after two minutes; search again and it carries on faster from what it has read.',
+};
+function baseName(p) { return String(p).split(/[\\/]/).pop(); }
+function renderFolderSearch(res) {
+  const hits = $('folderSearchHits');
+  hits.replaceChildren();
+  for (const h of res.hits || []) {
+    const li = document.createElement('li');
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'foldersearchhit';
+    const head = document.createElement('strong');
+    head.textContent = `${baseName(h.path)}, page ${h.page}` + (h.count > 1 ? ` (${h.count} times)` : '');
+    const where = document.createElement('span');
+    where.className = 'libhint';
+    where.textContent = h.path;
+    const snip = document.createElement('span');
+    snip.textContent = h.snippet;
+    b.append(head, document.createElement('br'), snip, document.createElement('br'), where);
+    b.onclick = () => openFolderHit(h.path, h.page);
+    li.append(b);
+    hits.append(li);
+  }
+  const skipped = res.skipped || [];
+  $('folderSearchSkipped').hidden = skipped.length === 0;
+  $('folderSearchSkippedSummary').textContent = `${skipped.length} file${skipped.length === 1 ? ' was' : 's were'} not searched`;
+  const list = $('folderSearchSkippedList');
+  list.replaceChildren();
+  for (const s of skipped) {
+    const li = document.createElement('li');
+    li.textContent = `${s.path}: ${FOLDER_SKIPPED_WORDS[s.cause] || s.cause}`;
+    list.append(li);
+  }
+  const n = (res.hits || []).length;
+  let say = n ? `Found on ${n} page${n === 1 ? '' : 's'} in ${res.files} PDF${res.files === 1 ? '' : 's'} searched.`
+    : `Not found in the ${res.files} PDF${res.files === 1 ? '' : 's'} searched.`;
+  if (res.partial) say += ` ${res.partial} of them have scanned pages with no text, which were not searched.`;
+  if (res.stopped) say += ' ' + (FOLDER_STOPPED_WORDS[res.stopped] || '');
+  $('folderSearchStatus').textContent = say;
+}
+async function runFolderSearch() {
+  const dir = $('folderSearchDir').value.trim();
+  const words = $('folderSearchWords').value.trim();
+  if (!dir || !words) { $('folderSearchStatus').textContent = 'Type a folder and the words to find.'; return; }
+  $('folderSearchGo').disabled = true;
+  $('folderSearchStatus').textContent = 'Searching…';
+  try {
+    const res = await apiFetch('/api/foldersearch?' + ['dir=' + encodeURIComponent(dir), 'q=' + encodeURIComponent(words)].join('&'), { unpinned: true });
+    if (!res.ok) { $('folderSearchStatus').textContent = await errText(res, 'could not search that folder'); return; }
+    renderFolderSearch(await res.json());
+  } finally {
+    $('folderSearchGo').disabled = false;
+  }
+}
+// openFolderHit opens the file and shows its page: at once where the pages are laid out, else when they are.
+async function openFolderHit(path, page) {
+  await openPath(path);
+  const v = view;
+  if (!v || !v.pdfDocument || baseName(v.docMeta && v.docMeta.path) !== baseName(path)) return;
+  if (v.viewer.pagesCount) v.viewer.currentPageNumber = Math.min(page, v.pdfDocument.numPages);
+  else restorePageAfterLoad(v, page, v.docGen);
+}
+if ($('folderSearchGo')) {
+  $('folderSearchGo').onclick = runFolderSearch;
+  for (const id of ['folderSearchDir', 'folderSearchWords']) {
+    $(id).addEventListener('keydown', (e) => { if (e.key === 'Enter') runFolderSearch(); });
+  }
+}
+
 // goHelper opens Settings → Helper Programs at one program's section (ADR-218): the page through `goCard`, then the
 // section brought into view and its heading focused, as `goFeature` does for a card.
 function goHelper(key) {

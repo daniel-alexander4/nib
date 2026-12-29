@@ -20,6 +20,7 @@ import (
 
 	"golang.org/x/term"
 
+	"nib/internal/foldersearch"
 	"nib/internal/ots"
 	"nib/internal/p2p"
 	"nib/internal/pdfops"
@@ -2514,4 +2515,60 @@ func stampMany(fs *flag.FlagSet, out, stampsPath string, asJSON bool) int {
 		errf("stamped %d text line(s) and %d picture(s); %d shrunk, %d wrapped, %d overran their box", rep.Text, rep.Images, rep.Shrunk, rep.Wrapped, rep.Overran)
 	}
 	return 0
+}
+
+// cmdSearch is `nib search DIR WORDS...` (/pending 395, ADR-257): the window's Search a folder…, through the same
+// package. A hit is a line `path:page: snippet` on stdout; a file it could not read is a line on stderr with its cause,
+// and a search stopped at a cap says which. Exit 0 with hits, 2 with none, 1 on a refusal.
+func cmdSearch(args []string) int {
+	fs := flag.NewFlagSet("nib search", flag.ContinueOnError)
+	var asJSON bool
+	fs.BoolVar(&asJSON, "json", false, "emit the result as JSON: hits, files read, files skipped with their cause, and why it stopped")
+	fs.Usage = usageFunc(fs, "nib search DIR WORDS... [--json]", "Find the words in every PDF under a folder (eight levels down, hidden folders and links skipped), without regard to case or spacing. One line per page that holds them: path, page, the words around the first. Files it could not read (a scan with no text layer, a password, too large, not a PDF) are named on stderr.")
+	if code, ok := parse(fs, args); !ok {
+		return code
+	}
+	if fs.NArg() < 2 {
+		errf("expected a folder and the words to find, got %d arguments", fs.NArg())
+		return 1
+	}
+	res, err := foldersearch.Search(context.Background(), fs.Arg(0), strings.Join(fs.Args()[1:], " "), foldersearch.Options{})
+	if err != nil {
+		errf("%v", err)
+		return 1
+	}
+	if asJSON {
+		b, _ := json.Marshal(res)
+		fmt.Println(string(b))
+	} else {
+		for _, h := range res.Hits {
+			fmt.Printf("%s:%d: %s\n", termText(h.Path), h.Page, termText(h.Snippet))
+		}
+	}
+	for _, s := range res.Skipped {
+		errf("%s: not searched (%s)", termText(s.Path), skippedWords[s.Cause])
+	}
+	if res.Partial > 0 {
+		errf("%d file(s) have pages with no text (a scan inside a document), which were not searched", res.Partial)
+	}
+	if res.Stopped != "" {
+		errf("the search stopped early: %s", stoppedWords[res.Stopped])
+	}
+	if len(res.Hits) == 0 {
+		return 2
+	}
+	return 0
+}
+
+var skippedWords = map[string]string{
+	foldersearch.CauseNoText:     "no page has text: a scan without a text layer — run OCR on it first",
+	foldersearch.CauseEncrypted:  "it needs a password",
+	foldersearch.CauseTooLarge:   "it is larger than a search reads",
+	foldersearch.CauseUnreadable: "it does not read as a PDF",
+}
+
+var stoppedWords = map[string]string{
+	foldersearch.StopFiles: "it read as many files as one search reads (2,000)",
+	foldersearch.StopHits:  "it found as many pages as one search lists (500)",
+	foldersearch.StopTime:  "it ran out of time",
 }

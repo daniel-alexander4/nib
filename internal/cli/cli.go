@@ -161,7 +161,7 @@ func headless() bool { return os.Getenv("NIB_HEADLESS") == "1" }
 // not named here must be the one that cannot lose a font. `TestNoVerbWritesThePdfcpuConfiguration` runs each of these
 // beside the verbs that draw, and fails on the "embedded faces are unavailable" degrade.
 var statelessVerbs = map[string]bool{
-	"fields": true, "text": true, "info": true, "export-xfdf": true, "merge": true, "split": true,
+	"fields": true, "text": true, "info": true, "export-xfdf": true, "merge": true, "split": true, "search": true,
 	"flatten": true, "images": true,
 	// export draws no text with a pdfcpu font: it reads the document and writes another format. Only a document with
 	// formulas, in a format that carries pictures, makes a scratch directory (the crop door's, `internal/tempdir`).
@@ -287,6 +287,7 @@ var commands = map[string]func([]string) int{
 	"fields":      cmdFields,
 	"info":        cmdInfo,
 	"text":        cmdText,
+	"search":      cmdSearch,
 	"pdfa":        cmdPDFA,
 	"ua":          cmdUA,
 	"tag":         cmdTag,
@@ -338,6 +339,7 @@ These subcommands run headlessly, without a browser:
   nib tag commit IN -o OUT --review REVIEW.json   write a reviewed proposal (or -w IN)
   nib tag edit IN -o OUT --edits EDITS.json       correct the existing tree, as one batch (or -w IN)
   nib office IN -o OUT             convert a document (.md/.docx/.xlsx/.odt/…) to PDF (office formats need LibreOffice)
+  nib search DIR WORDS... [--json] find the words in every PDF under a folder (and name the files it could not read)
   nib pagenum IN -o OUT           stamp running page numbers / Bates numbering
                                   (--continuous threads one counter across FILE…)
   nib stamp IN -o OUT             put text, a diagonal watermark or a logo on every page (--text/--watermark/--image, --pages)
