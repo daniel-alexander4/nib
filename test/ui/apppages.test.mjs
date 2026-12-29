@@ -494,7 +494,9 @@ test('a shut card shows its name and nothing in it; its header opens it, by mous
   await page.keyboard.press('Tab');
   assert.equal(await page.evaluate(() => document.activeElement.closest('details')?.id), 'featuresUpdatesCard', 'Tab from a shut card\'s header went into the card');
   await page.click('#featuresAdvancedCard > summary');
-  assert.equal((await seen()).featuresAdvancedCard.inputs, 4, 'clicking the header did not open the card');
+  // Five switches (discovery, rendezvous, ceremonies, timestamps, the assistant); the assistant's address and model
+  // fields stay hidden while its switch is off (ADR-258), so they are not counted.
+  assert.equal((await seen()).featuresAdvancedCard.inputs, 5, 'clicking the header did not open the card');
   assert.equal((await seen()).featuresMenuCard.inputs, 3, 'opening one card shut another');
   await page.focus('#featuresUpdatesCard > summary');
   await page.keyboard.press('Enter');
