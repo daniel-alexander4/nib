@@ -30,6 +30,8 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"nib/internal/addrscope"
 )
 
 // DefaultEndpoint is Ollama's OpenAI-compatible chat address.
@@ -55,24 +57,16 @@ func CheckEndpoint(raw string) (*url.URL, error) {
 	if err != nil || u.Scheme != "http" || u.User != nil || u.Opaque != "" || u.Host == "" {
 		return nil, ErrNotLocal
 	}
-	host := u.Hostname()
-	if host != "localhost" {
-		ip := net.ParseIP(host)
-		if ip == nil || !ip.IsLoopback() {
-			return nil, ErrNotLocal
-		}
+	if !addrscope.Loopback(u.Hostname()) {
+		return nil, ErrNotLocal
 	}
 	return u, nil
 }
 
 // dialLoopback refuses, at the socket, any address that is not loopback: the resolved address is what is checked,
-// never the name.
+// never the name. The rule is addrscope's (one table, ADR-009).
 func dialLoopback(network, address string, _ syscall.RawConn) error {
-	host, _, err := net.SplitHostPort(address)
-	if err != nil {
-		return ErrNotLocal
-	}
-	if ip := net.ParseIP(host); ip == nil || !ip.IsLoopback() {
+	if addrscope.RefuseNonLoopbackDialAddress(address) != nil {
 		return ErrNotLocal
 	}
 	return nil

@@ -198,11 +198,13 @@ func TestBothDialHooksCallTheSharedPredicate(t *testing.T) {
 			}
 			dialers++
 			body := string(src[fset.Position(fn.Body.Pos()).Offset:fset.Position(fn.Body.End()).Offset])
-			if strings.Contains(body, "RefuseNonPublicDialAddress") {
+			// Two predicates live here, one per policy: public hosts only, and this computer only (ADR-258). A hook
+			// delegates to one of them or it is another copy of the table.
+			if strings.Contains(body, "RefuseNonPublicDialAddress") || strings.Contains(body, "RefuseNonLoopbackDialAddress") {
 				delegating++
 			} else {
 				t.Errorf("%s: %s is a dial-control hook that does NOT delegate to "+
-					"addrscope.RefuseNonPublicDialAddress — a fourth copy of the address "+
+					"addrscope.RefuseNonPublicDialAddress or RefuseNonLoopbackDialAddress — a fourth copy of the address "+
 					"table, and the copies are how one of them stays weak", p, fn.Name.Name)
 			}
 			return true
@@ -219,6 +221,21 @@ func TestBothDialHooksCallTheSharedPredicate(t *testing.T) {
 			"internal/server and internal/cli — the matcher has gone blind", dialers)
 	}
 	t.Logf("%d dial-control hook(s), %d delegating", dialers, delegating)
+}
+
+// TestTheLoopbackDialRuleRefusesEverythingOffThisComputer — the assistant's dial hook (ADR-258).
+func TestTheLoopbackDialRuleRefusesEverythingOffThisComputer(t *testing.T) {
+	for _, a := range []string{"127.0.0.1:11434", "127.9.9.9:1", "[::1]:11434", "[::ffff:127.0.0.1]:80"} {
+		if err := RefuseNonLoopbackDialAddress(a); err != nil {
+			t.Errorf("%s refused: %v", a, err)
+		}
+	}
+	for _, a := range []string{"10.0.0.1:11434", "192.168.1.2:80", "[2001:db8::1]:80", "0.0.0.0:11434", "[::]:80",
+		"100.64.0.1:80", "localhost:11434", "nonsense"} {
+		if err := RefuseNonLoopbackDialAddress(a); err == nil {
+			t.Errorf("%s allowed", a)
+		}
+	}
 }
 
 // TestLoopbackIsOneRule pins the predicate that replaced five of them. The rows that matter

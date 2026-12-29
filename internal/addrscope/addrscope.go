@@ -264,6 +264,25 @@ func RefuseNonPublicDialAddress(address string) error {
 	return nil
 }
 
+// RefuseNonLoopbackDialAddress is the `net.Dialer.Control` predicate for a dialer that must reach this computer and
+// nothing else — the assistant's model server (/pending 905, ADR-258). It is RefuseNonPublicDialAddress's opposite and
+// lives beside it so that the two dial rules are in one place. Like that hook it runs after resolution, so a
+// `localhost` a hosts file points elsewhere is refused at the socket; the name itself never reaches it.
+func RefuseNonLoopbackDialAddress(address string) error {
+	host, _, err := net.SplitHostPort(address)
+	if err != nil {
+		return err
+	}
+	a, err := netip.ParseAddr(host)
+	if err != nil {
+		return fmt.Errorf("could not parse dial address %q", address)
+	}
+	if !a.Unmap().IsLoopback() {
+		return fmt.Errorf("refusing to connect to %s, which is not on this computer", a)
+	}
+	return nil
+}
+
 // Loopback reports whether host names the local machine's loopback interface. host may
 // carry a port, may be an IP in either family, may be a bracketed v6 literal, and may be
 // the name "localhost".
