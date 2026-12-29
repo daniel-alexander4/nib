@@ -138,7 +138,9 @@ fi
 # /api/ssh/migrate and gets out of the way when the vault opens (/pending 11).
 # 138 since v2.71.0 (pqkeymissing.test.mjs, pqkeysline.test.mjs): the vault's post-quantum key file is named when it
 # is missing, in the keys dialog and at a backup (/pending 985) — each its own boot, answering its own key routes.
-Nib_expect_files=138
+# 139 since v2.73.0 (combinebookmarks.test.mjs): Combine sends `bookmarks` only while its box is ticked, and the box is
+# clear at every opening (/pending 402) — its own boot, answering /api/combine itself.
+Nib_expect_files=139
 nib_population jsdom test/jsdom "$Nib_expect_files" "$Nib_out" || exit $?
 
 exit "$Nib_code"
