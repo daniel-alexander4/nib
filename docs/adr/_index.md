@@ -1130,3 +1130,5 @@ home today.
   — `nib sign --vault`: `vault.OpenSSH` read-only, never mints, `signdoc.Native` is the one pipeline for Finalize and the CLI, prints `signed with key <hex>`, no further gate (a same-user process could already open the vault)
 - [ADR-253](253-a-formula-picture-is-sized-in-ems-of-its-line.md) — **A formula's picture in the web page and the e-book is sized in ems of its line**
   — extends ADR-230: `ExportMath.Size` is the line's type size, carried to `Math.EmPt` (× `/UserUnit`); `formulaImg` writes width and drop in ems and no height, so `height:auto` keeps the proportion; Word, OpenDocument and PowerPoint keep points
+- [ADR-254](254-a-signer-honours-a-documents-own-permissions.md) — **A signer honours an encrypted document's own permissions, and says when they refuse it**
+  — extends ADR-170 §4: `runSign` reads `/P`; without bits 4 and 6 (a new signature field) the refusal is `ErrSigningForbidden`, which `Is` `ErrEncryptedDocument`; Nib does not offer to lift the lock

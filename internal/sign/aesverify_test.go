@@ -250,7 +250,44 @@ func readsAsStored(t *testing.T, c aesCase, doc []byte) {
 
 // Every signing path passes `runSign`, which refuses an encrypted document by name: the library writes its signature
 // and the catalog it re-emits unencrypted into it. Before the reader read AES this was refused only by accident.
+//
+// /pending 891: which sentence depends on the document's own permissions. pdfcpu's default (`PermissionsPrint`, the
+// shape every encrypted offer measured for 891 has) allows no new field, so the refusal says the document forbids a
+// signature; one that allows everything (what Nib's own Protect writes) is refused as encrypted, not as locked.
 func TestAnEncryptedDocumentIsNotSigned(t *testing.T) {
+	base, err := testpdf.Text("the lease")
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := newIdentity(t, "Jane Roe")
+	for _, c := range []struct {
+		name   string
+		perms  model.PermissionFlags
+		locked bool
+	}{
+		{"print only (a counterparty's offer)", model.PermissionsPrint, true},
+		{"modify but no form fields", model.PermissionsPrint | model.PermissionModify, true},
+		{"form fields but no modify", model.PermissionsPrint | model.PermissionModAnnFillForm, true},
+		{"every permission (Nib's own Protect)", model.PermissionsAll &^ 3, false},
+	} {
+		conf := model.NewAESConfiguration("", "owner", 128)
+		conf.Cmd = model.ENCRYPT
+		conf.Permissions = c.perms
+		var enc bytes.Buffer
+		if err := api.Encrypt(context.Background(), bytes.NewReader(base), &enc, conf); err != nil {
+			t.Fatalf("setup %s: %v", c.name, err)
+		}
+		out, err := SignApproval(enc.Bytes(), id.certPEM, id.keyPEM, Options{Name: "Jane Roe", Reason: "r"})
+		if out != nil || !errors.Is(err, ErrEncryptedDocument) {
+			t.Errorf("%s: signing answered %v with %d bytes, want an encrypted-document refusal", c.name, err, len(out))
+		}
+		if got := errors.Is(err, ErrSigningForbidden); got != c.locked {
+			t.Errorf("%s: refused as locked against signing = %v, want %v (%v)", c.name, got, c.locked, err)
+		}
+	}
+}
+
+func TestAnEncryptedDocumentIsNotSignedAtEitherKeyLength(t *testing.T) {
 	base, err := testpdf.Text("the lease")
 	if err != nil {
 		t.Fatal(err)

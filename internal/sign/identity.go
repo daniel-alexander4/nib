@@ -211,7 +211,10 @@ func runSign(pdfBytes []byte, data sign.SignData, refuse func(r *dpdf.Reader, sw
 	if err != nil {
 		return nil, err
 	}
-	if rdr.Trailer().Key("Encrypt").Kind() != dpdf.Null {
+	if enc := rdr.Trailer().Key("Encrypt"); enc.Kind() != dpdf.Null {
+		if forbidsANewSignature(enc.Key("P")) {
+			return nil, ErrSigningForbidden
+		}
 		return nil, ErrEncryptedDocument
 	}
 	if refuse != nil {
@@ -548,6 +551,36 @@ func refuseCertified(r *dpdf.Reader, _ func() ([]Revision, error)) error {
 // read was signed into exactly that.
 var ErrEncryptedDocument = errors.New("this document is encrypted, and Nib cannot sign an encrypted document — the " +
 	"signature would be written into it unencrypted and no reader could check it — so nothing was signed")
+
+// ErrSigningForbidden refuses an encrypted document whose own permissions (`/P`, ISO 32000-1 Table 22) do not allow
+// a signature to be added (/pending 891): adding one is creating a signature field, which takes bit 4 (modify) AND bit
+// 6 (annotations and form fields). Every encrypted document measured for 891 was locked this way — the forms engine
+// that encrypts a counterparty's offer also forbids any further signature — so this is the refusal a user meets, and
+// it says why: the document says no, not Nib. It `Is` ErrEncryptedDocument, so every caller that answers that one
+// answers this one the same way. A conforming signer refuses such a document even once it can write an encrypted
+// update; RemovePassword lifting the lock would rewrite the file and break the signature it already carries.
+var ErrSigningForbidden error = signingForbidden{}
+
+type signingForbidden struct{}
+
+func (signingForbidden) Error() string {
+	return "this document's own permissions do not allow a signature to be added — whoever locked it allowed no " +
+		"new form fields — so nothing was signed; ask the sender for a copy that allows signing, or sign it where " +
+		"they asked you to"
+}
+
+func (signingForbidden) Is(target error) bool { return target == ErrEncryptedDocument }
+
+// forbidsANewSignature reads an encryption dictionary's `/P`: a signature is a new field, so it needs bits 4 and 6
+// (0x8 and 0x20). A `/P` that is not an integer says nothing, and the document is refused as encrypted.
+func forbidsANewSignature(p dpdf.Value) bool {
+	if p.Kind() != dpdf.Integer {
+		return false
+	}
+	const modify, annotateAndFill = 1 << 3, 1 << 5
+	bits := p.Int64()
+	return bits&modify == 0 || bits&annotateAndFill == 0
+}
 
 // ErrAlreadySigned refuses to certify a document that already carries a signature (/pending 810).
 var ErrAlreadySigned = errors.New("this document is already signed, and a certification (Finalize) can only be " +

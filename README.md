@@ -791,6 +791,10 @@ optionally with a trusted RFC-3161 timestamp. Any later edit breaks the signatur
 — that's the point. **Secure → Signing certificate** saves your public certificate so others can verify it's you.
 A certification can only be a document's first signature, so Finalize (and `nib sign`)
 refuses a document that is already signed rather than break the signature it carries.
+Nib does not sign an encrypted document either, by any of its signing paths. When the document's own permissions forbid
+adding a signature, as the offers and addenda an e-signing service sends usually do, Nib says that the document is
+locked against signing and suggests asking the sender for a copy that allows it. Lifting the lock with Remove Password
+would rewrite the file and break the signature it already carries.
 
 **Keep a copy for my records.** Off unless you tick it, every time. When ticked, Finalize also saves the exact signed
 file to `~/nib/signed/` (named `kept_<document>_<date-time>-<code>.pdf`) before handing it to you, so if a signed
