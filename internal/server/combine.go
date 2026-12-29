@@ -3,6 +3,8 @@ package server
 import (
 	"errors"
 	"net/http"
+	"path/filepath"
+	"strings"
 
 	"nib/internal/pdfops"
 	"nib/internal/sign"
@@ -30,6 +32,7 @@ func (s *Server) handleCombine(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	pdfs := make([][]byte, 0, len(headers))
+	files := make([]pdfops.MergedFile, 0, len(headers))
 	held := 0
 	for _, fh := range headers {
 		f, err := fh.Open()
@@ -64,11 +67,20 @@ func (s *Server) handleCombine(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		pdfs = append(pdfs, doc)
+		files = append(files, pdfops.MergedFile{Title: strings.TrimSuffix(fh.Filename, filepath.Ext(fh.Filename)), PDF: doc})
 	}
 	combined, err := pdfops.Combine(pdfs)
 	if err != nil {
 		httpError(w, http.StatusInternalServerError, "could not combine the PDFs: "+err.Error())
 		return
+	}
+	// One bookmark per file, when asked (/pending 402): the same door as `nib merge --bookmark-per-file`, so a bundle's
+	// contents page (Page Functions → Contents page…) lists the files and links each line to its first page.
+	if r.FormValue("bookmarks") == "1" {
+		if combined, err = pdfops.BookmarkMergedFiles(combined, files); err != nil {
+			httpError(w, http.StatusInternalServerError, "could not bookmark the combined files: "+err.Error())
+			return
+		}
 	}
 	installed, cerr := s.addDocCapped(&document{path: "", name: "combined.pdf", data: combined, sig: sign.Verify(combined)})
 	if cerr != nil {

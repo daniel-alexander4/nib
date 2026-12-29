@@ -34,7 +34,7 @@ func TestContentsInsertsThePageAndSaysSo(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("contents exit = %d: %s", code, said)
 	}
-	if !strings.Contains(said, "2 entries from the bookmarks on 1 page(s)") {
+	if !strings.Contains(said, "2 entries from the bookmarks on 1 page(s), each a link to its page") {
 		t.Errorf("stderr %q does not say what was made", said)
 	}
 	if n, _ := pdfops.PageCount(readPDF(t, out)); n != 4 {

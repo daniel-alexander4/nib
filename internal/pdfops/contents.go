@@ -25,8 +25,9 @@ import (
 //
 // k blank pages, sized as the neighbour page, carrying a title and one line per entry: the title at its indent, the
 // page number at the right margin. They are pdfcpu text stamps — artifacts, in nib's own embedded face — so a tagged
-// document gains no untagged content. The entries are NOT links in this version (declared): a link on a page of a tagged
-// document must itself be tagged, and the bookmarks are the clickable form.
+// document gains no untagged content. Each entry line is a link to the page object it names (`linkContents`, /pending
+// 402, ADR-255), except in a tagged document (declared): a link there must itself be tagged, and the bookmarks are the
+// clickable form.
 //
 // # What shifts, and the rule for each
 //
@@ -51,6 +52,9 @@ type ContentsReport struct {
 	Entries int    `json:"entries"`
 	Pages   int    `json:"pages"`  // contents pages inserted
 	Source  string `json:"source"` // given | bookmarks | headings
+	// Linked says each line is a link to the page it names (/pending 402). A tagged document's lines are not: a link
+	// there must itself be tagged (a Link element holding an OBJR), and a contents page's text is an artifact.
+	Linked bool `json:"linked"`
 }
 
 const (
@@ -169,7 +173,83 @@ func InsertContents(pdf []byte, opt ContentsOptions) ([]byte, ContentsReport, er
 	if out, err = stampContents(out, opt.After, pages, width); err != nil {
 		return nil, ContentsReport{}, err
 	}
+	// 4. the links, one over each line, to the page it names (/pending 402: an index you can click is a bundle's).
+	if out, rep.Linked, err = linkContents(out, opt.After, pages); err != nil {
+		return nil, ContentsReport{}, err
+	}
 	return out, rep, nil
+}
+
+// linkContents puts a link annotation over every entry line of the k contents pages after `after`, its destination
+// the page OBJECT the line's number names (so a later reorder still lands on the same page, as a bookmark does). The
+// box is the line's own band, from the indent to the right margin, measured in the contents page's displayed box the
+// way the stamp placed it (`position:tl` is the crop box's top-left). A tagged document is left unlinked: a link
+// annotation there needs a Link element and its `/StructParent`, which this page does not write (declared).
+func linkContents(pdf []byte, after int, pages [][]contentsLine) ([]byte, bool, error) {
+	linked := false
+	out, err := writeMutated(pdf, func(ctx *model.Context) error {
+		root, err := ctx.Catalog()
+		if err != nil {
+			return err
+		}
+		if _, tagged := root["StructTreeRoot"]; tagged {
+			return nil
+		}
+		bg := context.Background()
+		for i, lines := range pages {
+			pageDict, _, attrs, err := ctx.PageDict(bg, after+1+i, false)
+			if err != nil {
+				return err
+			}
+			box := attrs.MediaBox
+			if attrs.CropBox != nil {
+				box = attrs.CropBox
+			}
+			if box == nil {
+				return fmt.Errorf("pdfops: contents page %d declares no box", after+1+i)
+			}
+			annots, _ := ctx.DereferenceArray(pageDict["Annots"])
+			y := contentsMargin
+			for _, ln := range lines {
+				if ln.title {
+					y += 2 * contentsLeading
+					continue
+				}
+				_, target, _, err := ctx.PageDict(bg, ln.number, false)
+				if err != nil {
+					return err
+				}
+				if target == nil {
+					return fmt.Errorf("pdfops: page %d has no object to link to", ln.number)
+				}
+				top := box.UR.Y - y + contentsLeading - float64(contentsSize)
+				link := types.Dict{
+					"Type":    types.Name("Annot"),
+					"Subtype": types.Name("Link"),
+					"Rect": types.Array{
+						types.Float(box.LL.X + contentsMargin + contentsIndent*float64(ln.level)), types.Float(top - contentsLeading),
+						types.Float(box.UR.X - contentsMargin), types.Float(top),
+					},
+					"Border": types.Array{types.Integer(0), types.Integer(0), types.Integer(0)},
+					"F":      types.Integer(4), // print
+					"Dest":   types.Array{*target, types.Name("Fit")},
+				}
+				ref, err := ctx.IndRefForNewObject(link)
+				if err != nil {
+					return err
+				}
+				annots = append(annots, *ref)
+				y += contentsLeading
+			}
+			pageDict["Annots"] = annots
+		}
+		linked = true
+		return nil
+	})
+	if err != nil {
+		return nil, false, err
+	}
+	return out, linked, nil
 }
 
 // layoutContents breaks the lines into pages for a block of k pages inserted after `after`.

@@ -126,7 +126,11 @@ func cmdContents(args []string) int {
 		if err != nil {
 			return nil, err
 		}
-		errf("contents: %d entries from the %s on %d page(s)", rep.Entries, rep.Source, rep.Pages)
+		linked := "each a link to its page"
+		if !rep.Linked {
+			linked = "not linked: the document is tagged"
+		}
+		errf("contents: %d entries from the %s on %d page(s), %s", rep.Entries, rep.Source, rep.Pages, linked)
 		return res, nil
 	})
 }

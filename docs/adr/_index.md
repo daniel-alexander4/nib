@@ -1132,3 +1132,5 @@ home today.
   — extends ADR-230: `ExportMath.Size` is the line's type size, carried to `Math.EmPt` (× `/UserUnit`); `formulaImg` writes width and drop in ems and no height, so `height:auto` keeps the proportion; Word, OpenDocument and PowerPoint keep points
 - [ADR-254](254-a-signer-honours-a-documents-own-permissions.md) — **A signer honours an encrypted document's own permissions, and says when they refuse it**
   — extends ADR-170 §4: `runSign` reads `/P`; without bits 4 and 6 (a new signature field) the refusal is `ErrSigningForbidden`, which `Is` `ErrEncryptedDocument`; Nib does not offer to lift the lock
+- [ADR-255](255-a-contents-page-links-each-line-to-its-page.md) — **A contents page links each line to its page, and Combine bookmarks each file when asked**
+  — /pending 402: `linkContents` (page-object `/Dest`, title not linked, tagged documents not linked, `ContentsReport.Linked`); Combine's `bookmarks=1` through `BookmarkMergedFiles`

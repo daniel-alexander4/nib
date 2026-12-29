@@ -1341,7 +1341,12 @@ line.
 — PDFs, or pictures (PNG, JPEG, TIFF, WebP), each of which becomes a page the way
 *Open an image* makes one, at its physical size — arrange them with ↑ ↓, and they merge top-to-bottom into a new document — then
 reorder individual pages across them by dragging thumbnails. It works even with
-nothing open, and the result is a new, unsigned document (Save As to keep it).
+nothing open, and the result is a new, unsigned document (Save As to keep it). Tick **Bookmark each file** and
+each file gets a bookmark named from its file name, with its own bookmarks beneath it.
+
+**A bundle** (a court bundle, a closing binder) is three steps. Combine the files with *Bookmark each file*
+ticked, then add a **Contents page…** that lists them, then number the pages with **Page numbers…**. Each line of
+the contents page opens the file it names, in this window and in any PDF reader.
 
 Changed your mind? **↶ Undo** / **↷ Redo** (the arrows in the toolbar, or Ctrl+Z /
 Ctrl+Shift+Z) step back and forth through document operations — rotate, delete, reorder,
@@ -1376,7 +1381,8 @@ bookmarks — or, where it has none, the headings Nib finds — with the page nu
 will have once the page is in: the title at its indent, the number at the right margin. To correct the
 list first, use *Edit outline…* (*Fill from headings* proposes one) and Save it. Choose where it goes
 (*after page 0* is the front) and how many levels to show. The new pages carry no page label and every
-other page keeps the one it had; the entries are not links — the bookmarks are. On the command
+other page keeps the one it had. Each entry is a link to its page (the whole line, title to page number), except in
+a tagged document, where a link would have to be tagged too and the bookmarks are the clickable form. On the command
 line, `nib contents IN -o OUT [--after N --depth 1-3 --title T]`. **Stamp every page…** puts one more thing on every page,
 or only the pages you name (`1-3,5`, `even`): a line of text such as a footer or
 header at any of nine positions, a large diagonal text watermark, or a picture such

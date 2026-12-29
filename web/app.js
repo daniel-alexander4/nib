@@ -84,7 +84,7 @@ const els = {
   menubar: $('menubar'), toolbar: $('toolbar'), openMenuItem: $('openMenuItem'),
   docLang: $('docLang'),
   officeMissing: $('officeMissing'), officeRecheck: $('officeRecheck'), psMissing: $('psMissing'), psRecheck: $('psRecheck'), scannerBtn: $('scannerBtn'), heifMissing: $('heifMissing'), heifRecheck: $('heifRecheck'), browserMissing: $('browserMissing'), browserRecheck: $('browserRecheck'),
-  combineBtn: $('combineBtn'), combineModal: $('combineModal'), combineList: $('combineList'),
+  combineBtn: $('combineBtn'), combineModal: $('combineModal'), combineList: $('combineList'), combineBookmarks: $('combineBookmarks'),
   combineAddBtn: $('combineAddBtn'), combineInput: $('combineInput'),
   combineCancel: $('combineCancel'), combineGo: $('combineGo'),
   compareBtn: $('compareBtn'), compareModal: $('compareModal'), compareBody: $('compareBody'),
@@ -4910,6 +4910,7 @@ function renderCombineList() {
 }
 els.combineBtn.onclick = () => {
   combineFiles = [];
+  els.combineBookmarks.checked = false; // off at every opening, as the command line's --bookmark-per-file is (/pending 402)
   renderCombineList();
   els.combineModal.hidden = false;
 };
@@ -4924,6 +4925,7 @@ els.combineGo.onclick = async () => {
   if (combineFiles.length < 2) return;
   const form = new FormData();
   for (const f of combineFiles) form.append('file', f, f.name);
+  if (els.combineBookmarks.checked) form.append('bookmarks', '1');
   const res = await apiFetch('/api/combine', { method: 'POST', body: form });
   // errText rather than a fixed string, so the cap refusal reaches the user with its
   // own wording instead of "could not combine the PDFs", which would be a lie: the
