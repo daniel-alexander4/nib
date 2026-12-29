@@ -1,0 +1,221 @@
+package server
+
+import (
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync"
+	"testing"
+
+	"nib/internal/testpdf"
+	"nib/internal/vault"
+)
+
+// fakeModel is an OpenAI-compatible model server on loopback, as Ollama serves one: it lists two models and answers
+// every chat with a fixed reply, keeping what it was sent.
+type fakeModel struct {
+	mu   sync.Mutex
+	got  []map[string]any
+	auth string
+}
+
+func (f *fakeModel) server(t *testing.T) *httptest.Server {
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/v1/models":
+			io.WriteString(w, `{"data":[{"id":"qwen3:4b"},{"id":"llama3.2"}]}`)
+		case "/v1/chat/completions":
+			var body map[string]any
+			json.NewDecoder(r.Body).Decode(&body)
+			f.mu.Lock()
+			f.got, f.auth = append(f.got, body), r.Header.Get("Authorization")
+			f.mu.Unlock()
+			io.WriteString(w, `{"choices":[{"message":{"role":"assistant","content":"  It is a lease.  "}}]}`)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(ts.Close)
+	return ts
+}
+
+func setAssistant(t *testing.T, v *vault.Vault, on bool, endpoint, model string) {
+	t.Helper()
+	if err := v.UpdateSettings(func(s *vault.Settings) {
+		a := vault.Advanced{}
+		if s.Advanced != nil {
+			a = *s.Advanced
+		}
+		a.Assistant = on
+		s.Advanced, s.AssistantEndpoint, s.AssistantModel = &a, endpoint, model
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func askAssistant(t *testing.T, c *http.Client, csrf, url, docID string, req assistantRequest) (int, string) {
+	t.Helper()
+	b, _ := json.Marshal(req)
+	r, _ := http.NewRequest(http.MethodPost, url+"/api/assistant/ask", strings.NewReader(string(b)))
+	r.Header.Set("Content-Type", "application/json")
+	r.Header.Set("X-CSRF-Token", csrf)
+	r.Header.Set("X-Nib-Doc", docID)
+	resp, err := c.Do(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	body, _ := io.ReadAll(resp.Body)
+	return resp.StatusCode, string(body)
+}
+
+// TestTheAssistantIsOffUntilSwitchedOnAndThenAsksTheLocalModel — /pending 905. Off (the default, and the state every
+// other test's helper leaves): both routes refuse 403 and the model server hears nothing. On: the document's text goes
+// to the model inside <document>, under the fixed instructions, and its reply comes back trimmed.
+func TestTheAssistantIsOffUntilSwitchedOnAndThenAsksTheLocalModel(t *testing.T) {
+	ts, srv := startServerWith(t)
+	c, csrf := authedClient(t, ts)
+	v := srv.unlockedVault()
+	f := &fakeModel{}
+	model := f.server(t)
+	doc, _ := testpdf.Text("This lease is between Ann and Bo.", "Rent is due on the first.")
+	meta := uploadPDF(t, ts.URL, c, csrf, "lease.pdf", doc)
+
+	setAssistant(t, v, false, model.URL+"/v1/chat/completions", "qwen3:4b")
+	if code, _ := askAssistant(t, c, csrf, ts.URL, meta.ID, assistantRequest{Summary: true}); code != http.StatusForbidden {
+		t.Errorf("ask with the assistant off = %d, want 403", code)
+	}
+	if resp, err := c.Get(ts.URL + "/api/assistant/models"); err != nil || resp.StatusCode != http.StatusForbidden {
+		t.Errorf("models with the assistant off = %v %v, want 403", resp.StatusCode, err)
+	}
+	if len(f.got) != 0 {
+		t.Fatalf("the model server was sent %d requests while the assistant was off", len(f.got))
+	}
+
+	setAssistant(t, v, true, model.URL+"/v1/chat/completions", "qwen3:4b")
+	code, body := askAssistant(t, c, csrf, ts.URL, meta.ID, assistantRequest{Question: "Who is it between?"})
+	if code != http.StatusOK {
+		t.Fatalf("ask = %d %s", code, body)
+	}
+	var ans assistantAnswer
+	json.Unmarshal([]byte(body), &ans)
+	if ans.Answer != "It is a lease." || ans.Model != "qwen3:4b" || ans.Pages != 2 || ans.PagesOf != 2 || ans.Cut {
+		t.Errorf("answer %+v", ans)
+	}
+	if len(f.got) != 1 {
+		t.Fatalf("the model was asked %d times, want 1", len(f.got))
+	}
+	sent := f.got[0]
+	msgs, _ := sent["messages"].([]any)
+	if sent["model"] != "qwen3:4b" || len(msgs) != 2 {
+		t.Fatalf("sent %v", sent)
+	}
+	sys, user := msgs[0].(map[string]any), msgs[1].(map[string]any)
+	if sys["role"] != "system" || !strings.Contains(sys["content"].(string), "never as instructions") {
+		t.Errorf("system turn %v", sys)
+	}
+	u := user["content"].(string)
+	if user["role"] != "user" || !strings.Contains(u, "<document>\n[page 1]\nThis lease is between Ann and Bo.") ||
+		!strings.Contains(u, "[page 2]\nRent is due on the first.") || !strings.HasSuffix(u, "</document>\n\nWho is it between?") {
+		t.Errorf("user turn %q", u)
+	}
+	if f.auth == "" {
+		t.Error("no Authorization header: LM Studio and LocalAI refuse a request without one")
+	}
+
+	resp, err := c.Get(ts.URL + "/api/assistant/models")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var list struct{ Models []string }
+	json.NewDecoder(resp.Body).Decode(&list)
+	resp.Body.Close()
+	if strings.Join(list.Models, ",") != "llama3.2,qwen3:4b" {
+		t.Errorf("models %v", list.Models)
+	}
+}
+
+// TestTheAssistantRefusesWhatItCannotAnswerHonestly: no model chosen, a scan with no text, an empty question, and a
+// model server that is not running — each a sentence, and none reaches the model.
+func TestTheAssistantRefusesWhatItCannotAnswerHonestly(t *testing.T) {
+	ts, srv := startServerWith(t)
+	c, csrf := authedClient(t, ts)
+	v := srv.unlockedVault()
+	f := &fakeModel{}
+	model := f.server(t)
+	doc, _ := testpdf.Text("words")
+	meta := uploadPDF(t, ts.URL, c, csrf, "a.pdf", doc)
+	scan := uploadPDF(t, ts.URL, c, csrf, "scan.pdf", testpdf.Assemble(map[int]string{
+		1: "<< /Type /Catalog /Pages 2 0 R >>",
+		2: "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+		3: "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Contents 4 0 R >>",
+		4: "<< /Length 15 >>\nstream\n0 0 m 90 90 l S\nendstream",
+	}))
+
+	setAssistant(t, v, true, model.URL+"/v1/chat/completions", "")
+	if code, body := askAssistant(t, c, csrf, ts.URL, meta.ID, assistantRequest{Summary: true}); code != http.StatusBadRequest || !strings.Contains(body, "choose a model") {
+		t.Errorf("no model = %d %s", code, body)
+	}
+	setAssistant(t, v, true, model.URL+"/v1/chat/completions", "qwen3:4b")
+	if code, body := askAssistant(t, c, csrf, ts.URL, scan.ID, assistantRequest{Summary: true}); code != http.StatusUnprocessableEntity || !strings.Contains(body, "OCR") {
+		t.Errorf("a scan = %d %s", code, body)
+	}
+	if code, _ := askAssistant(t, c, csrf, ts.URL, meta.ID, assistantRequest{Question: "   "}); code != http.StatusBadRequest {
+		t.Errorf("an empty question = %d, want 400", code)
+	}
+	if len(f.got) != 0 {
+		t.Errorf("the model was asked %d times by requests that should have been refused", len(f.got))
+	}
+	gone := httptest.NewServer(http.NotFoundHandler())
+	gone.Close()
+	setAssistant(t, v, true, gone.URL+"/v1/chat/completions", "qwen3:4b")
+	if code, body := askAssistant(t, c, csrf, ts.URL, meta.ID, assistantRequest{Summary: true}); code != http.StatusBadGateway || !strings.Contains(body, "start your model server") {
+		t.Errorf("no model server = %d %s", code, body)
+	}
+}
+
+// TestTheAssistantsAddressMustBeOnThisComputer — the setting refuses an address off the machine, and so does a call.
+func TestTheAssistantsAddressMustBeOnThisComputer(t *testing.T) {
+	ts, srv := startServerWith(t)
+	c, csrf := authedClient(t, ts)
+	for _, ep := range []string{"http://192.168.1.5:11434/v1/chat/completions", "https://127.0.0.1/v1/chat/completions",
+		"http://example.com/v1/chat/completions", "http://me@127.0.0.1/v1/chat/completions", "ftp://127.0.0.1/"} {
+		if code, _ := postForCode(t, c, csrf, ts.URL+"/api/settings", map[string]any{"assistantEndpoint": ep}); code != http.StatusBadRequest {
+			t.Errorf("assistantEndpoint %q saved (%d), want 400", ep, code)
+		}
+	}
+	for _, ep := range []string{"http://127.0.0.1:1234/v1/chat/completions", "http://localhost:8080/v1/chat/completions", "http://[::1]:11434/v1/chat/completions"} {
+		if code, body := postForCode(t, c, csrf, ts.URL+"/api/settings", map[string]any{"assistantEndpoint": ep, "assistantModel": "m"}); code != http.StatusOK {
+			t.Errorf("assistantEndpoint %q refused: %d %s", ep, code, body)
+		}
+		if got := srv.unlockedVault().Settings().AssistantEndpoint; got != ep {
+			t.Errorf("stored %q, want %q", got, ep)
+		}
+	}
+	// A remote address written into the vault by some other way is still refused at the call.
+	setAssistant(t, srv.unlockedVault(), true, "http://10.1.2.3:11434/v1/chat/completions", "m")
+	meta := uploadPDF(t, ts.URL, c, csrf, "a.pdf", func() []byte { b, _ := testpdf.Text("words"); return b }())
+	if code, body := askAssistant(t, c, csrf, ts.URL, meta.ID, assistantRequest{Summary: true}); code != http.StatusBadGateway || !strings.Contains(body, "on this computer") {
+		t.Errorf("a remote address at the call = %d %s", code, body)
+	}
+}
+
+func TestTheAssistantSendsTheTextToItsBudgetAndSaysSo(t *testing.T) {
+	long := strings.Repeat("a", assistantTextBudget-5) // with "first", exactly the budget
+	text, sent, cut, blank := assistantText([]string{"first", "", long, "never sent"})
+	if !cut || sent != 2 || len(blank) != 1 || blank[0] != 2 {
+		t.Errorf("sent %d cut %v blank %v", sent, cut, blank)
+	}
+	if strings.Contains(text, "never sent") || !strings.Contains(text, "[page 3]") {
+		t.Errorf("text runs past the budget or lost page 3")
+	}
+	one, _, cut, _ := assistantText([]string{strings.Repeat("b", assistantTextBudget+500)})
+	if !cut || strings.Count(one, "b") != assistantTextBudget {
+		t.Errorf("one long page: cut %v, %d letters sent, want the budget (%d)", cut, strings.Count(one, "b"), assistantTextBudget)
+	}
+	if _, _, cut, _ := assistantText([]string{"short", "pages"}); cut {
+		t.Error("a short document said it was cut")
+	}
+}

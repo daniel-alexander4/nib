@@ -237,8 +237,12 @@ type Settings struct {
 	// voice list belongs to the browser, so the client falls back to the default and still speaks.
 	// No `contentsVersion` bump: an older build that drops these keys returns the user to the default
 	// voice, which is the harmless class, not the ceremony-secrets class the version exists for.
-	ReadAloudVoice string  `json:"readAloudVoice,omitempty"`
-	ReadAloudRate  float64 `json:"readAloudRate,omitempty"`
+	ReadAloudVoice string `json:"readAloudVoice,omitempty"`
+	// AssistantEndpoint and AssistantModel are where the local model server answers and which model it runs
+	// (/pending 905, ADR-258). Empty endpoint is `assistant.DefaultEndpoint` (Ollama's); empty model is "not chosen".
+	AssistantEndpoint string  `json:"assistantEndpoint,omitempty"`
+	AssistantModel    string  `json:"assistantModel,omitempty"`
+	ReadAloudRate     float64 `json:"readAloudRate,omitempty"`
 	// DownloadDir is the folder a downloaded update is written to (ADR-102). Empty — the default and
 	// the absence, per ViewLayout's rule — means "wherever the browser Nib's window runs in downloads
 	// to". Stored absolute and cleaned; the server checks it is still a folder each time it is used,
@@ -297,6 +301,10 @@ type Advanced struct {
 	// something the product does on their behalf. Stated rather than fixed, because a switch whose
 	// scope is unwritten reads as broken the first time someone tests it from a shell.
 	Timestamp bool `json:"timestamp,omitempty"`
+	// Assistant gates the local-model assistant (/pending 905, ADR-258): off unless switched on, never seeded on. It
+	// talks only to a model server on this computer, but it sends a document's text to another program, so it is the
+	// user's act and nothing else's.
+	Assistant bool `json:"assistant,omitempty"`
 }
 
 // ExternalSigner is an imported PKCS#12 signing identity (the user's own /

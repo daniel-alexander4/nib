@@ -34,6 +34,7 @@ const (
 	featDiscovery
 	featRendezvous
 	featTimestamp
+	featAssistant
 )
 
 func (f advancedFeature) String() string {
@@ -46,6 +47,8 @@ func (f advancedFeature) String() string {
 		return "remote peer rendezvous"
 	case featTimestamp:
 		return "timestamping"
+	case featAssistant:
+		return "the assistant"
 	}
 	return "that feature"
 }
@@ -73,6 +76,8 @@ func advancedOn(v *vault.Vault, f advancedFeature) bool {
 		return a.Rendezvous
 	case featTimestamp:
 		return a.Timestamp
+	case featAssistant:
+		return a.Assistant
 	}
 	return false
 }

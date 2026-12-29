@@ -182,6 +182,7 @@ type advancedStatus struct {
 	Discovery  bool `json:"discovery"`
 	Rendezvous bool `json:"rendezvous"`
 	Timestamp  bool `json:"timestamp"`
+	Assistant  bool `json:"assistant"`
 }
 
 // requireUnlocked guards protected routes: the caller must hold the session (ADR-053, through
@@ -273,21 +274,23 @@ func (s *Server) upgradeToPostQuantum(v *vault.Vault) {
 // --- status ------------------------------------------------------------------
 
 type statusResponse struct {
-	State             string   `json:"state"`                    // ready | setup | migrate | key-missing | key-locked | pq-key-missing | vault-unreadable
-	Problem           string   `json:"problem,omitempty"`        // why the vault could not be read (vault-unreadable)
-	VaultPath         string   `json:"vaultPath,omitempty"`      // the file that could not be read (vault-unreadable)
-	Candidates        []string `json:"candidates,omitempty"`     // detected ~/.ssh keys
-	DefaultKeyPath    string   `json:"defaultKeyPath,omitempty"` // where a new key would be created
-	KeyPath           string   `json:"keyPath,omitempty"`        // enrolled key path (key-missing)
-	PQKeyFile         string   `json:"pqKeyFile,omitempty"`      // the post-quantum key file the vault needs (pq-key-missing, ADR-251)
-	PQKeyWrong        bool     `json:"pqKeyWrong,omitempty"`     // a file is there under that name and it is not this vault's (pq-key-missing)
-	AutoUpdate        bool     `json:"autoUpdate"`               // run the startup update check (effective: env AND user preference)
-	UpdateCheckLocked bool     `json:"updateCheckLocked"`        // NIB_NO_UPDATE_CHECK forces the check off; the UI toggle can't override it
-	Appearance        string   `json:"appearance,omitempty"`     // dark | light (saved theme preference)
-	CardHue           string   `json:"cardHue,omitempty"`        // all | blue|mauve|green|peach|red|yellow (sidebar card colours)
-	ViewLayout        string   `json:"viewLayout,omitempty"`     // pages (default, sent as empty) | continuous
-	ReadAloudVoice    string   `json:"readAloudVoice,omitempty"` // a browser voice name; empty is the browser default
-	ReadAloudRate     float64  `json:"readAloudRate,omitempty"`  // read-aloud speed; 0 is the default (1)
+	State             string   `json:"state"`                       // ready | setup | migrate | key-missing | key-locked | pq-key-missing | vault-unreadable
+	Problem           string   `json:"problem,omitempty"`           // why the vault could not be read (vault-unreadable)
+	VaultPath         string   `json:"vaultPath,omitempty"`         // the file that could not be read (vault-unreadable)
+	Candidates        []string `json:"candidates,omitempty"`        // detected ~/.ssh keys
+	DefaultKeyPath    string   `json:"defaultKeyPath,omitempty"`    // where a new key would be created
+	KeyPath           string   `json:"keyPath,omitempty"`           // enrolled key path (key-missing)
+	PQKeyFile         string   `json:"pqKeyFile,omitempty"`         // the post-quantum key file the vault needs (pq-key-missing, ADR-251)
+	PQKeyWrong        bool     `json:"pqKeyWrong,omitempty"`        // a file is there under that name and it is not this vault's (pq-key-missing)
+	AutoUpdate        bool     `json:"autoUpdate"`                  // run the startup update check (effective: env AND user preference)
+	UpdateCheckLocked bool     `json:"updateCheckLocked"`           // NIB_NO_UPDATE_CHECK forces the check off; the UI toggle can't override it
+	Appearance        string   `json:"appearance,omitempty"`        // dark | light (saved theme preference)
+	CardHue           string   `json:"cardHue,omitempty"`           // all | blue|mauve|green|peach|red|yellow (sidebar card colours)
+	ViewLayout        string   `json:"viewLayout,omitempty"`        // pages (default, sent as empty) | continuous
+	ReadAloudVoice    string   `json:"readAloudVoice,omitempty"`    // a browser voice name; empty is the browser default
+	AssistantEndpoint string   `json:"assistantEndpoint,omitempty"` // the local model server's chat address (ADR-258)
+	AssistantModel    string   `json:"assistantModel,omitempty"`
+	ReadAloudRate     float64  `json:"readAloudRate,omitempty"` // read-aloud speed; 0 is the default (1)
 	// Where a downloaded update goes, from the one door that decides it (ADR-102): the folder, which
 	// rung it came from (setting | browser | system | nib), the browser's name when it is known, and
 	// the text stored in Settings ("" when the browser is being followed). Sent once the vault is
@@ -378,6 +381,7 @@ func (s *Server) currentStatus() statusResponse {
 		st.CardHue = set.CardHue
 		st.ViewLayout = set.ViewLayout
 		st.ReadAloudVoice = set.ReadAloudVoice
+		st.AssistantEndpoint, st.AssistantModel = assistantEndpointOf(set), set.AssistantModel
 		st.ReadAloudRate = set.ReadAloudRate
 		if set.Advanced != nil {
 			st.Advanced = &advancedStatus{
@@ -385,6 +389,7 @@ func (s *Server) currentStatus() statusResponse {
 				Discovery:  set.Advanced.Discovery,
 				Rendezvous: set.Advanced.Rendezvous,
 				Timestamp:  set.Advanced.Timestamp,
+				Assistant:  set.Advanced.Assistant,
 			}
 		}
 		st.HiddenModes = shownHiddenModes(set.HiddenModes)

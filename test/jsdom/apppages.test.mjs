@@ -223,8 +223,11 @@ test('Toggle Features is three cards in order — Main menu open, the others shu
   assert.deepEqual(inCard('featuresMenuCard'), ['accessibility', 'secure', 'collaborate'], 'the Main menu boxes are not in the menu\'s own order');
   assert.deepEqual([...doc.querySelectorAll('.modetab')].map((t) => t.dataset.tab).filter((t) => !['file', 'markup', 'edit', 'settings'].includes(t)),
     inCard('featuresMenuCard'), 'the boxes are in a different order from the tabs they hide');
-  assert.deepEqual(inCard('featuresAdvancedCard'), ['advDiscoveryChk', 'advRendezvousChk', 'advCeremonyChk', 'advTimestampChk'],
-    'the advanced switches are not nearest reach first, with ceremonies after the two that find a peer');
+  // The assistant comes last (ADR-258): it reaches no network, only a program on this computer, and its address and
+  // model fields sit under its own switch.
+  assert.deepEqual(inCard('featuresAdvancedCard'), ['advDiscoveryChk', 'advRendezvousChk', 'advCeremonyChk', 'advTimestampChk',
+    'advAssistantChk', 'assistantEndpoint', 'assistantModel'],
+    'the advanced switches are not nearest reach first, with ceremonies after the two that find a peer and the assistant last');
   assert.deepEqual(inCard('featuresUpdatesCard'), ['autoUpdateChk', 'downloadDirInput']);
   // Nothing on the page is outside a card but its name and lead.
   assert.deepEqual([...page.querySelectorAll('input')].filter((i) => !i.closest('details.setcard')).length, 0, 'a switch is outside every card');

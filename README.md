@@ -1282,6 +1282,17 @@ Hidden folders and links out of the folder are not followed. Nothing is sent any
 saved: what Nib read is kept in memory, to make the next search of the same folder quick, and forgotten when Nib quits.
 On the command line, `nib search DIR WORDS... [--json]`.
 
+**Ask the Assistant** (File tab) answers a question about the open document, or summarises it, using a language
+model you run yourself on this computer. It is off until you turn on *Assistant* under **Settings → Toggle Features →
+Advanced features**, and while it is off Nib will not make the call at all. Nib does not include a model. Install a
+model server such as [Ollama](https://ollama.com/) or LM Studio, pull a model with it (`ollama pull qwen3:4b`), then
+press *Find models* under the switch and pick one. This is how Wave Terminal's local-model mode works too: the model
+server is yours, and Nib talks to its OpenAI-compatible address (Ollama's,
+`http://127.0.0.1:11434/v1/chat/completions`, unless you change it). Nib sends the document's text only to an address
+on this computer and refuses any other, and it does not use a proxy for it. A scanned page has no text to send: run
+OCR on it first. A long document is sent from its start up to about 12,000 tokens, and the answer says when it was
+cut. A model can be wrong, so check what it says against the document.
+
 **Closing Nib closes its documents.** Starting it again opens only what you asked it to open.
 What was open when you closed — the files, in tab order — is offered back as **Resume last
 session** in the empty window. It reopens them from disk: a document that never had a file
@@ -1630,6 +1641,7 @@ background, and Nib has no telemetry, analytics or crash reporting of any kind.
 | **You open a document by URL** | The request for that document | the host you named |
 | **You run a co-signing session** | The document itself, to your counterpart, over a channel pinned to their key | the peer you pinned — and anyone who scans the port can see it is open |
 | **You arm a ceremony with an invitation** — only once *Reach peers over the internet* is turned on under *Settings → Toggle Features* | Queries that reveal this machine's public IP, and — **only if the local network does not answer first** — one small encrypted record naming the address you can be reached at | strangers on the BitTorrent DHT |
+| **You ask the assistant a question** — only once *Assistant* is turned on under *Settings → Toggle Features* | The document's text and your question | the model server **you** run on this computer (Ollama, LM Studio); Nib refuses any address that is not on this computer |
 | **You run `nib rendezvous`** | Queries that reveal this machine's public IP — and with `--self-test`, one small encrypted record too | strangers on the BitTorrent DHT |
 | Never, under any circumstances | Telemetry, analytics, crash reports, usage data, your document contents to *us* | — |
 

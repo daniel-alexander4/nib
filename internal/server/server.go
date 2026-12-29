@@ -590,6 +590,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/reload", s.requireUnlocked(s.handleReload))
 	mux.HandleFunc("GET /api/listdir", s.requireUnlocked(s.handleListDir))
 	mux.HandleFunc("GET /api/foldersearch", s.requireUnlocked(s.handleFolderSearch))
+	mux.HandleFunc("GET /api/assistant/models", s.requireUnlocked(s.handleAssistantModels))
+	mux.HandleFunc("POST /api/assistant/ask", s.requireUnlocked(s.handleAssistantAsk))
 	mux.HandleFunc("POST /api/write", s.requireUnlocked(s.handleWriteFile))
 	mux.HandleFunc("GET /api/scanner/devices", s.requireUnlocked(s.handleScannerDevices))
 	mux.HandleFunc("POST /api/scanner/scan", s.requireUnlocked(s.handleScannerScan))

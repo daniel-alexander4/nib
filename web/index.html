@@ -318,6 +318,17 @@
       <button id="browserRecheck" type="button" hidden>Check again for a browser</button>
 
             </div>
+      <!-- The assistant (/pending 905, ADR-258): a question about the open document, answered by a model the user runs
+           on this computer. With the switch off the group is hidden (`data-adv`) AND both routes refuse. -->
+      <div class="tbgroup" data-label="Ask the Assistant" data-fold="4" data-adv="assistant" hidden>
+      <label for="assistantQuestion" class="libhint">Ask about this document</label>
+      <textarea id="assistantQuestion" rows="3" placeholder="When is the rent due?"></textarea>
+      <button id="assistantAskBtn" type="button">Ask</button>
+      <button id="assistantSummaryBtn" type="button">Summarise</button>
+      <p id="assistantStatus" class="libhint" role="status" aria-live="polite"></p>
+      <div id="assistantAnswer" class="assistantanswer" hidden></div>
+      <p class="libhint">Answered by a model running on this computer. A model can be wrong: check what it says against the document.</p>
+            </div>
       <div class="tbgroup" data-label="Save a Copy" data-fold="2">
       <button id="saveAsBtn" title="Save this document under its own name, or one you type, in a folder you choose — unchanged if you have not changed it">Save As…</button>
       <button id="saveFlatBtn">Save flattened PDF</button>
@@ -1085,8 +1096,9 @@
           <details id="featuresAdvancedCard" class="setcard">
             <summary><h3 id="featuresAdvancedTitle">Advanced features</h3><span class="setcardsub">Signing with other people, and timestamping — off until you ask</span></summary>
             <div class="setcardbody">
-              <p class="pagelead">Nib is a PDF editor first. These four reach the network or the local link, and
-                each is off until you ask for it. Switching one off stops it — it is not just hidden.</p>
+              <p class="pagelead">Nib is a PDF editor first. Four of these reach the network or the local link, and the
+                assistant hands a document's text to another program; each is off until you ask for it. Switching one
+                off stops it — it is not just hidden.</p>
               <div class="setrow">
                 <label class="check"><input id="advDiscoveryChk" type="checkbox" /> Find peers on this network</label>
                 <p class="sethelp">Announces Nib on your local network so the person you are signing with can find it.
@@ -1106,6 +1118,22 @@
                 <label class="check"><input id="advTimestampChk" type="checkbox" /> Timestamping (OpenTimestamps)</label>
                 <p class="sethelp">Proves when a document existed. It contacts the OpenTimestamps calendar servers; the
                   document itself never leaves this computer.</p>
+              </div>
+              <div class="setrow">
+                <label class="check"><input id="advAssistantChk" type="checkbox" /> Assistant (a language model on this computer)</label>
+                <p class="sethelp">Answers questions about the open document and summarises it (File → Ask the Assistant),
+                  using a model you run yourself with a program such as Ollama or LM Studio. Nib does not include a
+                  model. It sends the document's text only to that program, on this computer, never to another machine.</p>
+                <div data-adv="assistant" hidden>
+                  <label>Address <input id="assistantEndpoint" type="text" spellcheck="false" placeholder="http://127.0.0.1:11434/v1/chat/completions" /></label>
+                  <label>Model <input id="assistantModel" type="text" list="assistantModelList" spellcheck="false" placeholder="for example qwen3:4b" /></label>
+                  <datalist id="assistantModelList"></datalist>
+                  <button id="assistantFindModels" type="button">Find models</button>
+                  <p id="assistantSetStatus" class="sethelp" role="status" aria-live="polite"></p>
+                  <p class="sethelp">The address is Ollama's unless you change it. LM Studio's is usually
+                    <code>http://127.0.0.1:1234/v1/chat/completions</code>. Install a model with your program first (for
+                    Ollama, <code>ollama pull qwen3:4b</code>), then press Find models.</p>
+                </div>
               </div>
               <p id="advError" class="cererror" hidden></p>
             </div>

@@ -2582,3 +2582,7 @@ body.presenting .presentbar { display: flex; }
 .foldersearchhits { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
 .foldersearchhit { width: 100%; text-align: left; white-space: normal; line-height: 1.4; cursor: pointer; }
 #folderSearchSkippedList { margin: 4px 0 0; padding-left: 18px; overflow-wrap: anywhere; }
+
+/* The assistant's answer (/pending 905, ADR-258): the model's text as text, its line breaks kept. */
+.assistantanswer { white-space: pre-wrap; overflow-wrap: anywhere; padding: 6px 8px; border-radius: 6px; background: var(--surface0); max-height: 40vh; overflow-y: auto; }
+#assistantQuestion { width: 100%; box-sizing: border-box; resize: vertical; }

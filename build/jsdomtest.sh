@@ -142,7 +142,9 @@ fi
 # clear at every opening (/pending 402) — its own boot, answering /api/combine itself.
 # 140 since v2.74.0 (foldersearch.test.mjs): Search a folder lists each page found as text and opens it (/pending 395) —
 # its own boot, answering /api/foldersearch itself.
-Nib_expect_files=140
+# 141 since v2.75.0 (assistant.test.mjs): the assistant is offered only with its switch on, asks about the document in
+# front and shows the model's answer as text (/pending 905) — its own boot, answering /api/assistant/ask itself.
+Nib_expect_files=141
 nib_population jsdom test/jsdom "$Nib_expect_files" "$Nib_out" || exit $?
 
 exit "$Nib_code"

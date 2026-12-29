@@ -163,6 +163,7 @@ const PUBLISHED = [
   { type: 'acceptedParty', readers: ['web/app.js'] },
   { type: 'peer', readers: ['web/app.js'] },
   { type: 'listDirResponse', readers: ['web/app.js'] },
+  { type: 'assistantAnswer', readers: ['web/app.js'] },
   { type: 'dirEntry', readers: ['web/app.js'] },
   { type: 'stampsResponse', readers: ['web/app.js'] },
   { type: 'sanitizeResponse', readers: ['web/app.js'] },
@@ -284,6 +285,7 @@ const EXCLUDED = {
   // Named rather than left silent: it is a real gap, and it is a different scan.
   enrollRequest: 'request body, read by its handler',
   settingsRequest: 'request body, read by its handler',
+  assistantRequest: 'request body, read by its handler (/pending 905)',
   handoffRequest: 'request body, read by its handler',
   addKeyRequest: 'request body, read by its handler',
   removeKeyRequest: 'request body, read by its handler',

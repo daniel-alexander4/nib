@@ -114,7 +114,7 @@ const els = {
   readAloudBtn: $('readAloudBtn'),
   handBtn: $('handBtn'),
   advCeremonyChk: $('advCeremonyChk'), advDiscoveryChk: $('advDiscoveryChk'),
-  advRendezvousChk: $('advRendezvousChk'), advTimestampChk: $('advTimestampChk'),
+  advRendezvousChk: $('advRendezvousChk'), advTimestampChk: $('advTimestampChk'), advAssistantChk: $('advAssistantChk'),
   advError: $('advError'),
   sigBadge: $('sigBadge'), saveBtn: $('saveBtn'), statusCluster: $('statusCluster'),
   quitBtn: $('quitBtn'),
@@ -680,6 +680,7 @@ function applyStatus(st) {
     // Nil is what a vault answers before the seed has run, and it means all-off — the same
     // reading `advancedOn` gives it on the server, kept identical on both sides.
     applyAdvanced(st.advanced || {});
+    applyAssistantSettings(st);
     // Which main-menu tabs the user has switched off (ADR-036). Absent means none, which is the
     // default and the absence the vault stores by — the same shape on both sides.
     applyModeVisibility(st.hiddenModes || []);
@@ -14917,7 +14918,7 @@ async function flushDownloadDir() {
 
 // advanced is what the server last said. All-off until `/api/status` answers, which matches the
 // server's own reading of a vault that has never been asked.
-let advanced = { ceremony: false, discovery: false, rendezvous: false, timestamp: false };
+let advanced = { ceremony: false, discovery: false, rendezvous: false, timestamp: false, assistant: false };
 
 // ADVANCED_SURFACES maps each feature to the things that disappear with it.
 //
@@ -14933,6 +14934,8 @@ const ADVANCED_SURFACES = {
   discovery: [],
   rendezvous: [],
   timestamp: ['#timestampBtn', '#timestampVerifyBtn', '[data-forward="timestampVerifyBtn"]'],
+  // The assistant's surfaces are marked `data-adv="assistant"` (its File group and its Settings fields).
+  assistant: [],
 };
 
 // applyAdvanced writes the server's answer onto the checkboxes and the surfaces.
@@ -14940,9 +14943,9 @@ function applyAdvanced(state, fromServer = true) {
   const before = JSON.stringify(advanced);
   advanced = {
     ceremony: !!state.ceremony, discovery: !!state.discovery,
-    rendezvous: !!state.rendezvous, timestamp: !!state.timestamp,
+    rendezvous: !!state.rendezvous, timestamp: !!state.timestamp, assistant: !!state.assistant,
   };
-  const box = { ceremony: els.advCeremonyChk, discovery: els.advDiscoveryChk, rendezvous: els.advRendezvousChk, timestamp: els.advTimestampChk };
+  const box = { ceremony: els.advCeremonyChk, discovery: els.advDiscoveryChk, rendezvous: els.advRendezvousChk, timestamp: els.advTimestampChk, assistant: els.advAssistantChk };
   for (const [feat, el] of Object.entries(box)) if (el) el.checked = advanced[feat];
   for (const [feat, sels] of Object.entries(ADVANCED_SURFACES)) {
     for (const sel of sels) {
@@ -14985,6 +14988,7 @@ async function saveAdvanced() {
     discovery: !!(els.advDiscoveryChk && els.advDiscoveryChk.checked),
     rendezvous: !!(els.advRendezvousChk && els.advRendezvousChk.checked),
     timestamp: !!(els.advTimestampChk && els.advTimestampChk.checked),
+    assistant: !!(els.advAssistantChk && els.advAssistantChk.checked),
   };
   try {
     const res = await apiFetch('/api/settings', {
@@ -15006,8 +15010,75 @@ async function saveAdvanced() {
   }
 }
 
-for (const el of [els.advCeremonyChk, els.advDiscoveryChk, els.advRendezvousChk, els.advTimestampChk]) {
+for (const el of [els.advCeremonyChk, els.advDiscoveryChk, els.advRendezvousChk, els.advTimestampChk, els.advAssistantChk]) {
   if (el) el.onchange = saveAdvanced;
+}
+
+// --- The assistant (/pending 905, ADR-258) ---------------------------------------
+// A model the user runs on this computer (Ollama, LM Studio, llama.cpp): the server makes the call, refuses an address
+// off this machine, and refuses both routes while the switch is off. The answer is the model's text, shown as text.
+function applyAssistantSettings(st) {
+  const ep = $('assistantEndpoint'), m = $('assistantModel');
+  if (ep && document.activeElement !== ep) ep.value = st.assistantEndpoint || '';
+  if (m && document.activeElement !== m) m.value = st.assistantModel || '';
+}
+async function saveAssistantSetting(which, value) {
+  const say = $('assistantSetStatus');
+  const body = which === 'endpoint' ? JSON.stringify({ assistantEndpoint: value }) : JSON.stringify({ assistantModel: value });
+  const res = await apiFetch('/api/settings', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, unpinned: true, body,
+  });
+  say.textContent = res.ok ? 'Saved.' : await errText(res, 'Could not save that.');
+  return res.ok;
+}
+async function findAssistantModels() {
+  const say = $('assistantSetStatus');
+  say.textContent = 'Asking the model server…';
+  const ep = $('assistantEndpoint').value.trim();
+  const res = await apiFetch('/api/assistant/models' + (ep ? '?' + 'endpoint=' + encodeURIComponent(ep) : ''), { unpinned: true });
+  if (!res.ok) { say.textContent = await errText(res, 'Nothing answered at that address.'); return; }
+  const listed = await res.json();
+  const models = listed.models;
+  const list = $('assistantModelList');
+  list.replaceChildren(...(models || []).map((name) => { const o = document.createElement('option'); o.value = name; return o; }));
+  if (!models || !models.length) { say.textContent = 'The model server has no models yet: install one with it first.'; return; }
+  say.textContent = `Found ${models.length}: ${models.join(', ')}.`;
+  if (!$('assistantModel').value.trim()) {
+    $('assistantModel').value = models[0];
+    await saveAssistantSetting('model', models[0]);
+  }
+}
+async function askAssistant(summary) {
+  const say = $('assistantStatus'), out = $('assistantAnswer');
+  const opView = view;
+  if (!opView || !opView.pdfDocument || !opView.docMeta) { say.textContent = 'Open a document first.'; return; }
+  const question = $('assistantQuestion').value.trim();
+  if (!summary && !question) { say.textContent = 'Type a question about the document.'; return; }
+  for (const id of ['assistantAskBtn', 'assistantSummaryBtn']) $(id).disabled = true;
+  say.textContent = 'The model is reading the document… a model on this computer can take a minute.';
+  try {
+    const res = await apiFetch('/api/assistant/ask', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, docId: opView.docMeta.id,
+      body: JSON.stringify({ question, summary }),
+    });
+    if (!res.ok) { say.textContent = await errText(res, 'The assistant could not answer.'); return; }
+    const a = await res.json();
+    out.textContent = a.answer || '(the model gave no answer)';
+    out.hidden = false;
+    let note = `Answered by ${a.model} from ${a.pages} of ${a.pagesOf} page${a.pagesOf === 1 ? '' : 's'}.`;
+    if (a.cut) note += ' The document is longer than the model is given, so it read only the start.';
+    if (a.noText && a.noText.length) note += ` Page${a.noText.length === 1 ? '' : 's'} ${a.noText.join(', ')} ${a.noText.length === 1 ? 'is a scan' : 'are scans'} with no text, which it did not see.`;
+    say.textContent = note;
+  } finally {
+    for (const id of ['assistantAskBtn', 'assistantSummaryBtn']) $(id).disabled = false;
+  }
+}
+if ($('assistantAskBtn')) {
+  $('assistantAskBtn').onclick = () => askAssistant(false);
+  $('assistantSummaryBtn').onclick = () => askAssistant(true);
+  $('assistantFindModels').onclick = findAssistantModels;
+  $('assistantEndpoint').onchange = () => saveAssistantSetting('endpoint', $('assistantEndpoint').value.trim());
+  $('assistantModel').onchange = () => saveAssistantSetting('model', $('assistantModel').value.trim());
 }
 
 // ── Which main-menu tabs show (ADR-036) ──────────────────────────────────────
@@ -16097,6 +16168,8 @@ all('[data-forward]').forEach((b) => { b.onclick = () => $(b.dataset.forward).cl
 // binding must already be initialized (a `let` declared later would throw on its TDZ).
 let libraryImages = []; // cached /api/images list (the image-library panel)
 const DOC_REQUIRED = [
+  // The assistant (ADR-258) asks about the open document; with nothing open it has nothing to ask about.
+  'assistantAskBtn', 'assistantSummaryBtn',
   // The hand tool (ADR-147) moves the open document's pages; with nothing open there is nothing to move.
   'handBtn',
   // A document that came back (P03.S01): the sheet is ABOUT the open document, and has no subject without one.

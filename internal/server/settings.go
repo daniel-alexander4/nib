@@ -8,6 +8,7 @@ import (
 	"strings"
 	"unicode"
 
+	"nib/internal/assistant"
 	"nib/internal/vault"
 )
 
@@ -31,6 +32,10 @@ type settingsRequest struct {
 	ReadAloudRate  *float64 `json:"readAloudRate"`
 	// DownloadDir is the folder updates download to (ADR-102); "" returns the choice to the browser.
 	DownloadDir *string `json:"downloadDir"`
+	// AssistantEndpoint and AssistantModel are the local assistant's address and model (ADR-258). The address is
+	// refused unless it is on this computer (`assistant.CheckEndpoint`); "" returns it to Ollama's default.
+	AssistantEndpoint *string `json:"assistantEndpoint"`
+	AssistantModel    *string `json:"assistantModel"`
 	// HiddenModes is the whole set of switched-off main-menu tabs, sent as one list (ADR-036).
 	//
 	// A list rather than one id and a bool, for `Advanced`'s reason one field down: a partial
@@ -53,6 +58,7 @@ type advancedRequest struct {
 	Discovery  bool `json:"discovery"`
 	Rendezvous bool `json:"rendezvous"`
 	Timestamp  bool `json:"timestamp"`
+	Assistant  bool `json:"assistant"`
 }
 
 // maxRecentHighlightColors caps the stored most-recently-used highlight palette.
@@ -297,6 +303,27 @@ func (s *Server) handleSettings(w http.ResponseWriter, r *http.Request) {
 		}
 		apply(func(s *vault.Settings) { s.DownloadDir = dir })
 	}
+	if req.AssistantEndpoint != nil {
+		ep := strings.TrimSpace(*req.AssistantEndpoint)
+		if ep == assistant.DefaultEndpoint {
+			ep = ""
+		}
+		if ep != "" {
+			if _, err := assistant.CheckEndpoint(ep); err != nil {
+				httpError(w, http.StatusBadRequest, err.Error())
+				return
+			}
+		}
+		apply(func(s *vault.Settings) { s.AssistantEndpoint = ep })
+	}
+	if req.AssistantModel != nil {
+		m := strings.TrimSpace(*req.AssistantModel)
+		if len(m) > maxVoiceNameBytes || strings.ContainsAny(m, "\x00\n\r") {
+			httpError(w, http.StatusBadRequest, "invalid assistantModel")
+			return
+		}
+		apply(func(s *vault.Settings) { s.AssistantModel = m })
+	}
 	if req.HiddenModes != nil {
 		// Refused rather than filtered, for the reason `viewLayout` above is: a request naming a
 		// mode this build does not have is a client and a server that disagree about the menu, and
@@ -346,6 +373,7 @@ func (s *Server) handleSettings(w http.ResponseWriter, r *http.Request) {
 			Discovery:  req.Advanced.Discovery,
 			Rendezvous: req.Advanced.Rendezvous,
 			Timestamp:  req.Advanced.Timestamp,
+			Assistant:  req.Advanced.Assistant,
 		}
 		apply(func(s *vault.Settings) { s.Advanced = &adv })
 	}

@@ -82,7 +82,7 @@ test('switching one on sends all four, and reveals its surface', async () => {
   box('advCeremonyChk').onchange();
   await settle();
   assert.ok(saved && saved.advanced, 'ticking a box sent no advanced object');
-  assert.deepEqual(saved.advanced, { ceremony: true, discovery: false, rendezvous: false, timestamp: false },
+  assert.deepEqual(saved.advanced, { ceremony: true, discovery: false, rendezvous: false, timestamp: false, assistant: false },
     'the request did not carry all four. A partial update cannot express "configured, all off" — '
     + 'four absent fields is what a client sends when it is changing something else entirely');
   assert.equal(shown('#ceremony'), true,

@@ -154,8 +154,10 @@ func TestEveryDocumentResolutionIsHandled(t *testing.T) {
 	// it through commitMutation — `handleTagsEdit`'s shape.
 	// 48: `handlePageObjects` (P01.S04) lists one page's pictures for the window — read-only, `handleTagsUntagged`'s shape.
 	// 49: `handlePageObjectsReplace` (PLAN-image-edit P03.S01) replaces a picture — the edit route's shape.
-	if resolveSites != 49 {
-		t.Errorf("expected 49 resolveDoc sites, found %d — update this deliberately if intended", resolveSites)
+	// 50: `handleAssistantAsk` (/pending 905, ADR-258) reads the open document's text for the local model — read-only,
+	// `handleExportDocument`'s shape.
+	if resolveSites != 50 {
+		t.Errorf("expected 50 resolveDoc sites, found %d — update this deliberately if intended", resolveSites)
 	}
 	// 8, not 7: P06.S02's handleCloseView resolves with docFor rather than resolveDoc,
 	// because its not-found branch is a 409 ("that document is no longer open") and
