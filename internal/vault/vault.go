@@ -240,9 +240,12 @@ type Settings struct {
 	ReadAloudVoice string `json:"readAloudVoice,omitempty"`
 	// AssistantEndpoint and AssistantModel are where the local model server answers and which model it runs
 	// (/pending 905, ADR-258). Empty endpoint is `assistant.DefaultEndpoint` (Ollama's); empty model is "not chosen".
-	AssistantEndpoint string  `json:"assistantEndpoint,omitempty"`
-	AssistantModel    string  `json:"assistantModel,omitempty"`
-	ReadAloudRate     float64 `json:"readAloudRate,omitempty"`
+	AssistantEndpoint string `json:"assistantEndpoint,omitempty"`
+	AssistantModel    string `json:"assistantModel,omitempty"`
+	// AssistantKey is a provider's API key for the assistant (ADR-259), "" for none. It lives here because the vault
+	// is encrypted; the window is told only whether one is set (`assistantKeySet`), never the key.
+	AssistantKey  string  `json:"assistantKey,omitempty"`
+	ReadAloudRate float64 `json:"readAloudRate,omitempty"`
 	// DownloadDir is the folder a downloaded update is written to (ADR-102). Empty — the default and
 	// the absence, per ViewLayout's rule — means "wherever the browser Nib's window runs in downloads
 	// to". Stored absolute and cleaned; the server checks it is still a folder each time it is used,

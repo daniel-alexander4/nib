@@ -1140,3 +1140,5 @@ home today.
   — /pending 395: `internal/foldersearch` through `pdfops.SearchText`; causes `no-text`/`encrypted`/`too-large`/`unreadable`, `stopped`; memory cache keyed by path+size+mtime, forgotten at `Shutdown`; `GET /api/foldersearch`, *Search a folder*, `nib search`
 - [ADR-258](258-the-assistant-is-a-model-the-user-runs-on-this-computer.md) — **The assistant is a model the user runs on this computer, switched on in Settings**
   — /pending 905, Wave Terminal's method: `featAssistant` off by default; `internal/assistant` OpenAI-compatible client, loopback at save, call and dial, no proxy; `POST /api/assistant/ask`, `GET /api/assistant/models`; File → Ask the Assistant
+- [ADR-259](259-the-assistant-may-use-a-providers-model-with-the-users-key.md) — **The assistant may use a provider's model, with the user's key**
+  — supersedes ADR-258 §3: `https://` anywhere or `http://` on loopback (`CheckEndpoint`); `clientFor` picks the loopback-only or the provider client; key in the vault (`AssistantKey`, `CheckKey`), only `assistantKeySet` sent back, the key goes with the saved address alone; no warning (Dan)

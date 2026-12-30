@@ -8,7 +8,9 @@ import { setNextDocument } from './stub-pdfjs.mjs';
 
 const META = { id: 'test-epoch:1', name: 'lease.pdf', path: '/home/u/lease.pdf', canSave: true, signature: { state: 'unsigned' }, canUndo: false, canRedo: false };
 const asked = [];
+const settings = [];
 let on = false;
+let keySet = false;
 setNextDocument({ numPages: 2, outline: null });
 const h = await boot({
   routes: {
@@ -16,13 +18,13 @@ const h = await boot({
     '/api/status': () => ({
       state: 'ready', version: 'test', autoUpdate: false, updateCheckLocked: false,
       advanced: { ceremony: false, discovery: false, rendezvous: false, timestamp: false, assistant: on },
-      assistantEndpoint: 'http://127.0.0.1:11434/v1/chat/completions', assistantModel: 'qwen3:4b',
+      assistantEndpoint: 'http://127.0.0.1:11434/v1/chat/completions', assistantModel: 'qwen3:4b', assistantKeySet: keySet,
     }),
     '/api/assistant/ask': (opts) => {
       asked.push({ body: JSON.parse(opts.body), doc: (opts.headers || {})['X-Nib-Doc'] });
       return { answer: 'Rent is due on the <b>first</b>.\nSee page 2.', model: 'qwen3:4b', pages: 1, pagesOf: 2, cut: false, noText: [2] };
     },
-    '/api/settings': () => ({ status: 'ok' }),
+    '/api/settings': (opts) => { settings.push(JSON.parse(opts.body)); return { status: 'ok' }; },
   },
 });
 const { document: doc, settle } = h;
@@ -54,4 +56,27 @@ test('with it on, the card asks about the document in front and shows the answer
   doc.getElementById('assistantSummaryBtn').click();
   await settle();
   assert.equal(asked[1].body.summary, true, 'Summarise did not ask for a summary');
+});
+
+// ADR-259: a provider's key is sent once and never shown again; the page knows only whether one is saved.
+test('a key is saved from its field, the field is emptied, and it can be removed', async () => {
+  const k = doc.getElementById('assistantKey'), rm = doc.getElementById('assistantKeyRemove');
+  assert.equal(k.type, 'password', 'the key is shown as it is typed');
+  assert.equal(rm.hidden, true, 'Remove the key is offered with no key saved');
+  k.value = '  sk-test-1  ';
+  k.dispatchEvent(new h.window.Event('change'));
+  await settle();
+  assert.deepEqual(settings.at(-1), { assistantKey: 'sk-test-1' }, 'the key was not saved as typed');
+  assert.equal(k.value, '', 'the key stays in the field after it is saved');
+  assert.equal(rm.hidden, false, 'Remove the key is not offered once a key is saved');
+  rm.click();
+  await settle();
+  assert.deepEqual(settings.at(-1), { assistantKey: '' }, 'Remove the key did not remove it');
+  assert.equal(rm.hidden, true);
+  keySet = true;
+  doc.getElementById('helpersRecheck').click();
+  await settle();
+  assert.equal(rm.hidden, false, 'a key the status says is saved is not offered for removal');
+  assert.match(k.placeholder, /a key is saved/);
+  assert.equal(k.value, '', 'the page shows a key it was never sent');
 });

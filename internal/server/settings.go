@@ -32,10 +32,12 @@ type settingsRequest struct {
 	ReadAloudRate  *float64 `json:"readAloudRate"`
 	// DownloadDir is the folder updates download to (ADR-102); "" returns the choice to the browser.
 	DownloadDir *string `json:"downloadDir"`
-	// AssistantEndpoint and AssistantModel are the local assistant's address and model (ADR-258). The address is
-	// refused unless it is on this computer (`assistant.CheckEndpoint`); "" returns it to Ollama's default.
+	// AssistantEndpoint and AssistantModel are the assistant's address and model (ADR-258). The address is refused
+	// unless it is https, or http on this computer (`assistant.CheckEndpoint`, ADR-259); "" returns it to Ollama's
+	// default. AssistantKey is a provider's API key, "" to remove it; it is stored in the vault and never sent back.
 	AssistantEndpoint *string `json:"assistantEndpoint"`
 	AssistantModel    *string `json:"assistantModel"`
+	AssistantKey      *string `json:"assistantKey"`
 	// HiddenModes is the whole set of switched-off main-menu tabs, sent as one list (ADR-036).
 	//
 	// A list rather than one id and a bool, for `Advanced`'s reason one field down: a partial
@@ -315,6 +317,14 @@ func (s *Server) handleSettings(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		apply(func(s *vault.Settings) { s.AssistantEndpoint = ep })
+	}
+	if req.AssistantKey != nil {
+		key := strings.TrimSpace(*req.AssistantKey)
+		if err := assistant.CheckKey(key); err != nil {
+			httpError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		apply(func(s *vault.Settings) { s.AssistantKey = key })
 	}
 	if req.AssistantModel != nil {
 		m := strings.TrimSpace(*req.AssistantModel)

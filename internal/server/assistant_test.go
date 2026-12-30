@@ -5,6 +5,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"sync"
 	"testing"
@@ -16,15 +17,19 @@ import (
 // fakeModel is an OpenAI-compatible model server on loopback, as Ollama serves one: it lists two models and answers
 // every chat with a fixed reply, keeping what it was sent.
 type fakeModel struct {
-	mu   sync.Mutex
-	got  []map[string]any
-	auth string
+	mu         sync.Mutex
+	got        []map[string]any
+	auth       string
+	modelsAuth []string
 }
 
 func (f *fakeModel) server(t *testing.T) *httptest.Server {
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/v1/models":
+			f.mu.Lock()
+			f.modelsAuth = append(f.modelsAuth, r.Header.Get("Authorization"))
+			f.mu.Unlock()
 			io.WriteString(w, `{"data":[{"id":"qwen3:4b"},{"id":"llama3.2"}]}`)
 		case "/v1/chat/completions":
 			var body map[string]any
@@ -176,17 +181,19 @@ func TestTheAssistantRefusesWhatItCannotAnswerHonestly(t *testing.T) {
 	}
 }
 
-// TestTheAssistantsAddressMustBeOnThisComputer — the setting refuses an address off the machine, and so does a call.
-func TestTheAssistantsAddressMustBeOnThisComputer(t *testing.T) {
+// TestTheAssistantsAddressIsHTTPSOrOnThisComputer — ADR-259: the setting takes https anywhere and plain http only on
+// this computer, and a call refuses what the setting would.
+func TestTheAssistantsAddressIsHTTPSOrOnThisComputer(t *testing.T) {
 	ts, srv := startServerWith(t)
 	c, csrf := authedClient(t, ts)
-	for _, ep := range []string{"http://192.168.1.5:11434/v1/chat/completions", "https://127.0.0.1/v1/chat/completions",
-		"http://example.com/v1/chat/completions", "http://me@127.0.0.1/v1/chat/completions", "ftp://127.0.0.1/"} {
+	for _, ep := range []string{"http://192.168.1.5:11434/v1/chat/completions", "http://api.openai.com/v1/chat/completions",
+		"http://example.com/v1/chat/completions", "http://me@127.0.0.1/v1/chat/completions", "https://me@api.example.com/v1/chat/completions", "ftp://127.0.0.1/"} {
 		if code, _ := postForCode(t, c, csrf, ts.URL+"/api/settings", map[string]any{"assistantEndpoint": ep}); code != http.StatusBadRequest {
 			t.Errorf("assistantEndpoint %q saved (%d), want 400", ep, code)
 		}
 	}
-	for _, ep := range []string{"http://127.0.0.1:1234/v1/chat/completions", "http://localhost:8080/v1/chat/completions", "http://[::1]:11434/v1/chat/completions"} {
+	for _, ep := range []string{"http://127.0.0.1:1234/v1/chat/completions", "http://localhost:8080/v1/chat/completions", "http://[::1]:11434/v1/chat/completions",
+		"https://api.openai.com/v1/chat/completions", "https://api.anthropic.com/v1/chat/completions"} {
 		if code, body := postForCode(t, c, csrf, ts.URL+"/api/settings", map[string]any{"assistantEndpoint": ep, "assistantModel": "m"}); code != http.StatusOK {
 			t.Errorf("assistantEndpoint %q refused: %d %s", ep, code, body)
 		}
@@ -199,6 +206,62 @@ func TestTheAssistantsAddressMustBeOnThisComputer(t *testing.T) {
 	meta := uploadPDF(t, ts.URL, c, csrf, "a.pdf", func() []byte { b, _ := testpdf.Text("words"); return b }())
 	if code, body := askAssistant(t, c, csrf, ts.URL, meta.ID, assistantRequest{Summary: true}); code != http.StatusBadGateway || !strings.Contains(body, "on this computer") {
 		t.Errorf("a remote address at the call = %d %s", code, body)
+	}
+}
+
+// TestTheAssistantsKeyIsKeptAndGoesOnlyToTheSavedAddress — ADR-259. A key is saved, said to be set and never sent back;
+// one that is not a header value is refused; it is the bearer token at the saved address's chat call and model list,
+// and a typed address that is not saved is asked for its models WITHOUT it. "" removes it.
+func TestTheAssistantsKeyIsKeptAndGoesOnlyToTheSavedAddress(t *testing.T) {
+	ts, srv := startServerWith(t)
+	c, csrf := authedClient(t, ts)
+	v := srv.unlockedVault()
+	saved, typed := &fakeModel{}, &fakeModel{}
+	savedURL, typedURL := saved.server(t).URL+"/v1/chat/completions", typed.server(t).URL+"/v1/chat/completions"
+	setAssistant(t, v, true, savedURL, "qwen3:4b")
+	const key = "sk-test-SECRET-123"
+
+	for _, bad := range []string{"two words", "sk\r\nX-Evil: 1", strings.Repeat("k", 600)} {
+		if code, _ := postForCode(t, c, csrf, ts.URL+"/api/settings", map[string]any{"assistantKey": bad}); code != http.StatusBadRequest {
+			t.Errorf("assistantKey %q saved (%d), want 400", bad, code)
+		}
+	}
+	if code, body := postForCode(t, c, csrf, ts.URL+"/api/settings", map[string]any{"assistantKey": "  " + key + " "}); code != http.StatusOK {
+		t.Fatalf("saving a key = %d %s", code, body)
+	}
+	if got := v.Settings().AssistantKey; got != key {
+		t.Fatalf("stored key %q", got)
+	}
+	resp, err := c.Get(ts.URL + "/api/status")
+	if err != nil {
+		t.Fatal(err)
+	}
+	status, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if strings.Contains(string(status), "SECRET") || !strings.Contains(string(status), `"assistantKeySet":true`) {
+		t.Errorf("the status leaks the key or does not say one is set: %s", status)
+	}
+
+	meta := uploadPDF(t, ts.URL, c, csrf, "a.pdf", func() []byte { b, _ := testpdf.Text("words"); return b }())
+	if code, body := askAssistant(t, c, csrf, ts.URL, meta.ID, assistantRequest{Summary: true}); code != http.StatusOK {
+		t.Fatalf("ask = %d %s", code, body)
+	}
+	if saved.auth != "Bearer "+key {
+		t.Errorf("the saved address was sent %q, want the key", saved.auth)
+	}
+	for _, q := range []string{"", "?endpoint=" + url.QueryEscape(savedURL), "?endpoint=" + url.QueryEscape(typedURL)} {
+		r, err := c.Get(ts.URL + "/api/assistant/models" + q)
+		if err != nil || r.StatusCode != http.StatusOK {
+			t.Fatalf("models%s = %v %v", q, r.StatusCode, err)
+		}
+		r.Body.Close()
+	}
+	if strings.Join(saved.modelsAuth, "|") != "Bearer "+key+"|Bearer "+key || strings.Join(typed.modelsAuth, "|") != "Bearer local" {
+		t.Errorf("model lists sent saved %q typed %q; the key goes to the saved address alone", saved.modelsAuth, typed.modelsAuth)
+	}
+
+	if code, _ := postForCode(t, c, csrf, ts.URL+"/api/settings", map[string]any{"assistantKey": ""}); code != http.StatusOK || v.Settings().AssistantKey != "" {
+		t.Errorf("an empty key did not remove it (%d)", code)
 	}
 }
 

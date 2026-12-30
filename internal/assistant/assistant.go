@@ -1,19 +1,21 @@
-// Package assistant talks to a language model the user runs on this computer (/pending 905, ADR-258).
+// Package assistant talks to the language model the user chose (/pending 905, ADR-258, ADR-259).
 //
 // # The method, and whose it is
 //
 // Nib bundles no model and no inference engine. It speaks the OpenAI-compatible chat API
 // (`POST …/v1/chat/completions`, `GET …/v1/models`) that Ollama, LM Studio, llama.cpp's server, LocalAI and vLLM all
-// serve — the way Wave Terminal's local-model mode works: the user installs and runs the model server, and the
-// application is a client of it. Ollama's address is the default.
+// serve on this computer, and that OpenAI, Anthropic, OpenRouter and other providers serve with an API key — the way
+// Wave Terminal's AI modes work: the user runs or chooses the model, and the application is a client of it. Ollama's
+// address is the default.
 //
-// # This computer only
+// # Where a document may go
 //
-// The endpoint must be `http://` on a loopback address. That is checked twice: `CheckEndpoint` refuses any other URL
-// when the setting is saved and again before every call, and the dialer refuses a connection to any address that is
-// not loopback AFTER the name is resolved (`dialLoopback`), so a `localhost` that a hosts file points elsewhere still
-// sends nothing off the machine. No proxy is consulted (`Proxy: nil`): `HTTP_PROXY` would otherwise carry a document
-// to the proxy. A redirect is not followed. A document's text therefore goes only to a process on this computer.
+// The endpoint is `https://` anywhere, or `http://` on a loopback address only (ADR-259): a document and a key are
+// never sent in the clear off this computer. `CheckEndpoint` judges the address when the setting is saved and again
+// before every call. A plain `http://` call goes through `localClient`, whose dialer refuses any address that is not
+// loopback AFTER the name is resolved (`dialLoopback`) and which consults no proxy; an `https://` call goes through
+// `cloudClient`, which verifies the provider's certificate and uses the environment's proxy (a proxy sees only the
+// host, the TLS stream is end to end). Neither follows a redirect, so the key goes only to the address the user set.
 package assistant
 
 import (
@@ -42,43 +44,94 @@ const (
 	maxModels      = 200
 	callTimeout    = 5 * time.Minute // a local model on a CPU is slow; the window says it is working
 	listTimeout    = 10 * time.Second
+	maxKeyBytes    = 512
 )
 
 // Refusals, each a sentence the window shows as it stands.
 var (
-	ErrNotLocal    = errors.New("the assistant's address must be on this computer (http://127.0.0.1, http://[::1] or http://localhost) — Nib does not send a document to another machine")
+	ErrAddress     = errors.New("the assistant's address must start with https://, or be http:// on this computer (127.0.0.1, [::1] or localhost) — Nib does not send a document in the clear to another machine")
+	ErrKey         = errors.New("that does not look like an API key: paste the key as the provider shows it")
 	ErrNoModel     = errors.New("choose a model for the assistant first: Settings → Toggle Features → Advanced features")
-	ErrUnreachable = errors.New("nothing answered at the assistant's address — start your model server (for example Ollama) and try again")
+	ErrUnreachable = errors.New("nothing answered at the assistant's address — start your model server (for example Ollama), or check the address, and try again")
 )
 
-// CheckEndpoint is the one judgement of an address: http, a loopback host or `localhost`, a path, no user name.
+// CheckEndpoint is the one judgement of an address: https anywhere, or http on a loopback host or `localhost`; a host,
+// no user name.
 func CheckEndpoint(raw string) (*url.URL, error) {
 	u, err := url.Parse(strings.TrimSpace(raw))
-	if err != nil || u.Scheme != "http" || u.User != nil || u.Opaque != "" || u.Host == "" {
-		return nil, ErrNotLocal
+	if err != nil || u.User != nil || u.Opaque != "" || u.Host == "" {
+		return nil, ErrAddress
 	}
-	if !addrscope.Loopback(u.Hostname()) {
-		return nil, ErrNotLocal
+	switch {
+	case u.Scheme == "https":
+		return u, nil
+	case u.Scheme == "http" && addrscope.Loopback(u.Hostname()):
+		return u, nil
 	}
-	return u, nil
+	return nil, ErrAddress
 }
 
 // dialLoopback refuses, at the socket, any address that is not loopback: the resolved address is what is checked,
-// never the name. The rule is addrscope's (one table, ADR-009).
+// never the name. The rule is addrscope's (one table, ADR-009). It guards the plain-http client only.
 func dialLoopback(network, address string, _ syscall.RawConn) error {
 	if addrscope.RefuseNonLoopbackDialAddress(address) != nil {
-		return ErrNotLocal
+		return ErrAddress
 	}
 	return nil
 }
 
-// client is the one HTTP client: loopback-only dialer, no proxy, no redirects.
-var client = &http.Client{
+func noRedirect(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+
+// localClient carries plain http, to this computer only: loopback-only dialer, no proxy, no redirects.
+var localClient = &http.Client{
 	Transport: &http.Transport{
 		Proxy:       nil,
 		DialContext: (&net.Dialer{Timeout: 5 * time.Second, Control: dialLoopback}).DialContext,
 	},
-	CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+	CheckRedirect: noRedirect,
+}
+
+// cloudClient carries https, to the provider the user set: the certificate is verified as usual, the environment's
+// proxy is used, no redirects. A var so the tests can trust their own certificate.
+var cloudClient = &http.Client{
+	Transport: &http.Transport{
+		Proxy:               http.ProxyFromEnvironment,
+		DialContext:         (&net.Dialer{Timeout: 10 * time.Second}).DialContext,
+		TLSHandshakeTimeout: 10 * time.Second,
+		ForceAttemptHTTP2:   true,
+	},
+	CheckRedirect: noRedirect,
+}
+
+// clientFor is the one choice of client, by the scheme CheckEndpoint accepted.
+func clientFor(u *url.URL) *http.Client {
+	if u.Scheme == "https" {
+		return cloudClient
+	}
+	return localClient
+}
+
+// authorize sets the one Authorization header: the user's key when there is one, else a token a local server ignores
+// (Wave sends one too; LM Studio and LocalAI refuse a request with none).
+func authorize(req *http.Request, key string) {
+	if key == "" {
+		key = "local"
+	}
+	req.Header.Set("Authorization", "Bearer "+key)
+}
+
+// CheckKey is the one judgement of an API key: printable ASCII without spaces, as every provider's keys are, and
+// short. It is a header value, so nothing else may reach the request.
+func CheckKey(key string) error {
+	if len(key) > maxKeyBytes {
+		return ErrKey
+	}
+	for i := 0; i < len(key); i++ {
+		if key[i] < 0x21 || key[i] > 0x7e {
+			return ErrKey
+		}
+	}
+	return nil
 }
 
 // Message is one turn of the conversation.
@@ -87,8 +140,8 @@ type Message struct {
 	Content string `json:"content"`
 }
 
-// Ask sends the conversation to the model and returns its reply.
-func Ask(ctx context.Context, endpoint, model string, messages []Message) (string, error) {
+// Ask sends the conversation to the model and returns its reply. key is the user's API key, "" for none.
+func Ask(ctx context.Context, endpoint, key, model string, messages []Message) (string, error) {
 	u, err := CheckEndpoint(endpoint)
 	if err != nil {
 		return "", err
@@ -101,12 +154,11 @@ func Ask(ctx context.Context, endpoint, model string, messages []Message) (strin
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, u.String(), bytes.NewReader(body))
 	if err != nil {
-		return "", ErrNotLocal
+		return "", ErrAddress
 	}
 	req.Header.Set("Content-Type", "application/json")
-	// Wave sends a token the local server ignores; some servers (LM Studio, LocalAI) refuse a request with none.
-	req.Header.Set("Authorization", "Bearer local")
-	resp, err := client.Do(req)
+	authorize(req, key)
+	resp, err := clientFor(u).Do(req)
 	if err != nil {
 		return "", reachErr(err)
 	}
@@ -133,7 +185,7 @@ func Ask(ctx context.Context, endpoint, model string, messages []Message) (strin
 }
 
 // Models lists the models the server offers, from the `/v1/models` beside the chat address.
-func Models(ctx context.Context, endpoint string) ([]string, error) {
+func Models(ctx context.Context, endpoint, key string) ([]string, error) {
 	u, err := CheckEndpoint(endpoint)
 	if err != nil {
 		return nil, err
@@ -148,8 +200,8 @@ func Models(ctx context.Context, endpoint string) ([]string, error) {
 	ctx, cancel := context.WithTimeout(ctx, listTimeout)
 	defer cancel()
 	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, lu.String(), nil)
-	req.Header.Set("Authorization", "Bearer local")
-	resp, err := client.Do(req)
+	authorize(req, key)
+	resp, err := clientFor(&lu).Do(req)
 	if err != nil {
 		return nil, reachErr(err)
 	}
@@ -177,8 +229,8 @@ func Models(ctx context.Context, endpoint string) ([]string, error) {
 }
 
 func reachErr(err error) error {
-	if errors.Is(err, ErrNotLocal) {
-		return ErrNotLocal
+	if errors.Is(err, ErrAddress) {
+		return ErrAddress
 	}
 	if errors.Is(err, context.DeadlineExceeded) {
 		return errors.New("the model took longer than Nib waits (five minutes) — try a smaller model or a shorter question")

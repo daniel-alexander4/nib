@@ -288,9 +288,10 @@ type statusResponse struct {
 	CardHue           string   `json:"cardHue,omitempty"`           // all | blue|mauve|green|peach|red|yellow (sidebar card colours)
 	ViewLayout        string   `json:"viewLayout,omitempty"`        // pages (default, sent as empty) | continuous
 	ReadAloudVoice    string   `json:"readAloudVoice,omitempty"`    // a browser voice name; empty is the browser default
-	AssistantEndpoint string   `json:"assistantEndpoint,omitempty"` // the local model server's chat address (ADR-258)
+	AssistantEndpoint string   `json:"assistantEndpoint,omitempty"` // the model server's chat address (ADR-258)
 	AssistantModel    string   `json:"assistantModel,omitempty"`
-	ReadAloudRate     float64  `json:"readAloudRate,omitempty"` // read-aloud speed; 0 is the default (1)
+	AssistantKeySet   bool     `json:"assistantKeySet,omitempty"` // a provider's key is saved; the key itself is never sent (ADR-259)
+	ReadAloudRate     float64  `json:"readAloudRate,omitempty"`   // read-aloud speed; 0 is the default (1)
 	// Where a downloaded update goes, from the one door that decides it (ADR-102): the folder, which
 	// rung it came from (setting | browser | system | nib), the browser's name when it is known, and
 	// the text stored in Settings ("" when the browser is being followed). Sent once the vault is
@@ -382,6 +383,7 @@ func (s *Server) currentStatus() statusResponse {
 		st.ViewLayout = set.ViewLayout
 		st.ReadAloudVoice = set.ReadAloudVoice
 		st.AssistantEndpoint, st.AssistantModel = assistantEndpointOf(set), set.AssistantModel
+		st.AssistantKeySet = set.AssistantKey != ""
 		st.ReadAloudRate = set.ReadAloudRate
 		if set.Advanced != nil {
 			st.Advanced = &advancedStatus{

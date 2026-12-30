@@ -12,13 +12,14 @@ import (
 	"nib/internal/vault"
 )
 
-// The assistant (/pending 905, ADR-258): a question about the open document, answered by a language model the user
-// runs on this computer. Off unless switched on under Settings → Toggle Features → Advanced features, and refused at
+// The assistant (/pending 905, ADR-258, ADR-259): a question about the open document, answered by a language model the
+// user runs on this computer or a provider's, with the user's key. Off unless switched on under Settings → Toggle Features → Advanced features, and refused at
 // both routes while off — the button hiding is the second half, never the whole (advanced.go).
 
 const (
 	// assistantTextBudget bounds the document text sent with one question. A local model's context is small (Ollama
-	// defaults to a few thousand tokens), so a long document is sent from its start and the answer says it was cut.
+	// defaults to a few thousand tokens), so a long document is sent from its start and the answer says it was cut. A
+	// provider's model takes more; the budget is one figure for both, so an answer never depends on where it came from.
 	assistantTextBudget = 48_000 // runes, about 12,000 tokens
 	maxQuestionRunes    = 2_000
 )
@@ -35,17 +36,19 @@ func assistantEndpointOf(set vault.Settings) string {
 	return set.AssistantEndpoint
 }
 
-// handleAssistantModels lists what the local model server offers, so the Settings field is a choice, not a guess.
+// handleAssistantModels lists what the model server offers, so the Settings field is a choice, not a guess. The key
+// goes only with the SAVED address: an address typed and not yet saved is asked without it (ADR-259).
 func (s *Server) handleAssistantModels(w http.ResponseWriter, r *http.Request) {
 	v := vaultFrom(r)
 	if refuseIfOff(w, v, featAssistant) {
 		return
 	}
-	ep := assistantEndpointOf(v.Settings())
-	if q := strings.TrimSpace(r.URL.Query().Get("endpoint")); q != "" {
-		ep = q // the field as typed, before it is saved
+	set := v.Settings()
+	ep, key := assistantEndpointOf(set), set.AssistantKey
+	if q := strings.TrimSpace(r.URL.Query().Get("endpoint")); q != "" && q != ep {
+		ep, key = q, "" // the field as typed, before it is saved
 	}
-	models, err := assistant.Models(r.Context(), ep)
+	models, err := assistant.Models(r.Context(), ep, key)
 	if err != nil {
 		httpError(w, http.StatusBadGateway, err.Error())
 		return
@@ -70,7 +73,7 @@ type assistantAnswer struct {
 	NoText  []int `json:"noText"`
 }
 
-// handleAssistantAsk sends the open document's text and the question to the local model.
+// handleAssistantAsk sends the open document's text and the question to the model at the saved address.
 func (s *Server) handleAssistantAsk(w http.ResponseWriter, r *http.Request) {
 	v := vaultFrom(r)
 	if refuseIfOff(w, v, featAssistant) {
@@ -123,7 +126,7 @@ func (s *Server) handleAssistantAsk(w http.ResponseWriter, r *http.Request) {
 		ask = "Summarise this document in a few short paragraphs: what it is, who it is between, and what it asks of each party, with any dates, amounts and deadlines."
 	}
 	user := "<document>\n" + text + "\n</document>\n\n" + ask
-	answer, err := assistant.Ask(r.Context(), assistantEndpointOf(set), set.AssistantModel, []assistant.Message{
+	answer, err := assistant.Ask(r.Context(), assistantEndpointOf(set), set.AssistantKey, set.AssistantModel, []assistant.Message{
 		{Role: "system", Content: assistantSystemPrompt},
 		{Role: "user", Content: user},
 	})

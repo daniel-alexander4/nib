@@ -15014,21 +15014,36 @@ for (const el of [els.advCeremonyChk, els.advDiscoveryChk, els.advRendezvousChk,
   if (el) el.onchange = saveAdvanced;
 }
 
-// --- The assistant (/pending 905, ADR-258) ---------------------------------------
-// A model the user runs on this computer (Ollama, LM Studio, llama.cpp): the server makes the call, refuses an address
-// off this machine, and refuses both routes while the switch is off. The answer is the model's text, shown as text.
+// --- The assistant (/pending 905, ADR-258, ADR-259) -------------------------------
+// A model the user runs on this computer (Ollama, LM Studio, llama.cpp) or a provider's, with the user's key: the
+// server makes the call, refuses plain http off this machine, and refuses both routes while the switch is off. The key
+// is sent to the server once and never comes back: the status says only whether one is saved. The answer is the
+// model's text, shown as text.
+function showAssistantKeySaved(saved) {
+  const k = $('assistantKey'), rm = $('assistantKeyRemove');
+  if (!k) return;
+  k.placeholder = saved ? 'a key is saved; type to replace it' : 'only for a provider';
+  rm.hidden = !saved;
+}
 function applyAssistantSettings(st) {
   const ep = $('assistantEndpoint'), m = $('assistantModel');
   if (ep && document.activeElement !== ep) ep.value = st.assistantEndpoint || '';
   if (m && document.activeElement !== m) m.value = st.assistantModel || '';
+  showAssistantKeySaved(!!st.assistantKeySet);
 }
+// The bodies are written out field by field: the request-field census reads the names a client sends literally.
 async function saveAssistantSetting(which, value) {
   const say = $('assistantSetStatus');
-  const body = which === 'endpoint' ? JSON.stringify({ assistantEndpoint: value }) : JSON.stringify({ assistantModel: value });
+  const body = which === 'endpoint' ? JSON.stringify({ assistantEndpoint: value })
+    : which === 'key' ? JSON.stringify({ assistantKey: value }) : JSON.stringify({ assistantModel: value });
   const res = await apiFetch('/api/settings', {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, unpinned: true, body,
   });
   say.textContent = res.ok ? 'Saved.' : await errText(res, 'Could not save that.');
+  if (res.ok && which === 'key') {
+    $('assistantKey').value = '';
+    showAssistantKeySaved(value !== '');
+  }
   return res.ok;
 }
 async function findAssistantModels() {
@@ -15055,7 +15070,7 @@ async function askAssistant(summary) {
   const question = $('assistantQuestion').value.trim();
   if (!summary && !question) { say.textContent = 'Type a question about the document.'; return; }
   for (const id of ['assistantAskBtn', 'assistantSummaryBtn']) $(id).disabled = true;
-  say.textContent = 'The model is reading the document… a model on this computer can take a minute.';
+  say.textContent = 'The model is reading the document… this can take a minute.';
   try {
     const res = await apiFetch('/api/assistant/ask', {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, docId: opView.docMeta.id,
@@ -15079,6 +15094,8 @@ if ($('assistantAskBtn')) {
   $('assistantFindModels').onclick = findAssistantModels;
   $('assistantEndpoint').onchange = () => saveAssistantSetting('endpoint', $('assistantEndpoint').value.trim());
   $('assistantModel').onchange = () => saveAssistantSetting('model', $('assistantModel').value.trim());
+  $('assistantKey').onchange = () => { const k = $('assistantKey').value.trim(); if (k) saveAssistantSetting('key', k); };
+  $('assistantKeyRemove').onclick = () => saveAssistantSetting('key', '');
 }
 
 // ── Which main-menu tabs show (ADR-036) ──────────────────────────────────────

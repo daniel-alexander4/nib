@@ -318,8 +318,8 @@
       <button id="browserRecheck" type="button" hidden>Check again for a browser</button>
 
             </div>
-      <!-- The assistant (/pending 905, ADR-258): a question about the open document, answered by a model the user runs
-           on this computer. With the switch off the group is hidden (`data-adv`) AND both routes refuse. -->
+      <!-- The assistant (/pending 905, ADR-258, ADR-259): a question about the open document, answered by a model the user
+           runs on this computer or a provider's, with the user's key. With the switch off the group is hidden (`data-adv`) AND both routes refuse. -->
       <div class="tbgroup" data-label="Ask the Assistant" data-fold="4" data-adv="assistant" hidden>
       <label for="assistantQuestion" class="libhint">Ask about this document</label>
       <textarea id="assistantQuestion" rows="3" placeholder="When is the rent due?"></textarea>
@@ -1097,7 +1097,7 @@
             <summary><h3 id="featuresAdvancedTitle">Advanced features</h3><span class="setcardsub">Signing with other people, and timestamping — off until you ask</span></summary>
             <div class="setcardbody">
               <p class="pagelead">Nib is a PDF editor first. Four of these reach the network or the local link, and the
-                assistant hands a document's text to another program; each is off until you ask for it. Switching one
+                assistant hands a document's text to the model you choose; each is off until you ask for it. Switching one
                 off stops it — it is not just hidden.</p>
               <div class="setrow">
                 <label class="check"><input id="advDiscoveryChk" type="checkbox" /> Find peers on this network</label>
@@ -1120,19 +1120,27 @@
                   document itself never leaves this computer.</p>
               </div>
               <div class="setrow">
-                <label class="check"><input id="advAssistantChk" type="checkbox" /> Assistant (a language model on this computer)</label>
+                <label class="check"><input id="advAssistantChk" type="checkbox" /> Assistant (a language model you choose)</label>
                 <p class="sethelp">Answers questions about the open document and summarises it (File → Ask the Assistant),
-                  using a model you run yourself with a program such as Ollama or LM Studio. Nib does not include a
-                  model. It sends the document's text only to that program, on this computer, never to another machine.</p>
+                  using a model you run yourself with a program such as Ollama or LM Studio, or a provider's model with
+                  your API key. Nib does not include a model. It sends the document's text only to the address you set
+                  here.</p>
                 <div data-adv="assistant" hidden>
                   <label>Address <input id="assistantEndpoint" type="text" spellcheck="false" placeholder="http://127.0.0.1:11434/v1/chat/completions" /></label>
+                  <label>API key <input id="assistantKey" type="password" autocomplete="off" spellcheck="false" placeholder="only for a provider" /></label>
+                  <button id="assistantKeyRemove" type="button" hidden>Remove the key</button>
                   <label>Model <input id="assistantModel" type="text" list="assistantModelList" spellcheck="false" placeholder="for example qwen3:4b" /></label>
                   <datalist id="assistantModelList"></datalist>
                   <button id="assistantFindModels" type="button">Find models</button>
                   <p id="assistantSetStatus" class="sethelp" role="status" aria-live="polite"></p>
                   <p class="sethelp">The address is Ollama's unless you change it. LM Studio's is usually
                     <code>http://127.0.0.1:1234/v1/chat/completions</code>. Install a model with your program first (for
-                    Ollama, <code>ollama pull qwen3:4b</code>), then press Find models.</p>
+                    Ollama, <code>ollama pull qwen3:4b</code>), then press Find models. For a provider, put its
+                    OpenAI-compatible address and your key: OpenAI's is
+                    <code>https://api.openai.com/v1/chat/completions</code>, Anthropic's
+                    <code>https://api.anthropic.com/v1/chat/completions</code>, OpenRouter's
+                    <code>https://openrouter.ai/api/v1/chat/completions</code>. An address on another computer must start
+                    with <code>https://</code>. If Find models gets no list, type the model's name.</p>
                 </div>
               </div>
               <p id="advError" class="cererror" hidden></p>
