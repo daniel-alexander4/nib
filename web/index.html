@@ -1129,18 +1129,21 @@
                   <label>Address <input id="assistantEndpoint" type="text" spellcheck="false" placeholder="http://127.0.0.1:11434/v1/chat/completions" /></label>
                   <label>API key <input id="assistantKey" type="password" autocomplete="off" spellcheck="false" placeholder="only for a provider" /></label>
                   <button id="assistantKeyRemove" type="button" hidden>Remove the key</button>
-                  <label>Model <input id="assistantModel" type="text" list="assistantModelList" spellcheck="false" placeholder="for example qwen3:4b" /></label>
+                  <label>Model <input id="assistantModel" type="text" list="assistantModelList" spellcheck="false" placeholder="for example qwen3:4b-instruct" /></label>
                   <datalist id="assistantModelList"></datalist>
                   <button id="assistantFindModels" type="button">Find models</button>
+                  <label>Time limit <input id="assistantMinutes" type="number" min="1" max="120" step="1" inputmode="numeric" /> minutes</label>
                   <p id="assistantSetStatus" class="sethelp" role="status" aria-live="polite"></p>
                   <p class="sethelp">The address is Ollama's unless you change it. LM Studio's is usually
                     <code>http://127.0.0.1:1234/v1/chat/completions</code>. Install a model with your program first (for
-                    Ollama, <code>ollama pull qwen3:4b</code>), then press Find models. For a provider, put its
+                    Ollama, <code>ollama pull qwen3:4b-instruct</code>), then press Find models. For a provider, put its
                     OpenAI-compatible address and your key: OpenAI's is
                     <code>https://api.openai.com/v1/chat/completions</code>, Anthropic's
                     <code>https://api.anthropic.com/v1/chat/completions</code>, OpenRouter's
                     <code>https://openrouter.ai/api/v1/chat/completions</code>. An address on another computer must start
-                    with <code>https://</code>. If Find models gets no list, type the model's name.</p>
+                    with <code>https://</code>. If Find models gets no list, type the model's name. The time limit is how long
+                    Nib waits for an answer, 15 minutes unless you change it: a model on a computer with no graphics
+                    card reads a long document slowly, several minutes before it starts to answer.</p>
                 </div>
               </div>
               <p id="advError" class="cererror" hidden></p>

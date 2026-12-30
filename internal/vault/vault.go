@@ -244,8 +244,10 @@ type Settings struct {
 	AssistantModel    string `json:"assistantModel,omitempty"`
 	// AssistantKey is a provider's API key for the assistant (ADR-259), "" for none. It lives here because the vault
 	// is encrypted; the window is told only whether one is set (`assistantKeySet`), never the key.
-	AssistantKey  string  `json:"assistantKey,omitempty"`
-	ReadAloudRate float64 `json:"readAloudRate,omitempty"`
+	AssistantKey string `json:"assistantKey,omitempty"`
+	// AssistantMinutes is how long a question waits for the model's answer; 0 is `assistant.DefaultMinutes`.
+	AssistantMinutes int     `json:"assistantMinutes,omitempty"`
+	ReadAloudRate    float64 `json:"readAloudRate,omitempty"`
 	// DownloadDir is the folder a downloaded update is written to (ADR-102). Empty — the default and
 	// the absence, per ViewLayout's rule — means "wherever the browser Nib's window runs in downloads
 	// to". Stored absolute and cleaned; the server checks it is still a folder each time it is used,

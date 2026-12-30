@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 )
 
 // The plain-http dialer refuses a resolved address that is not loopback, whatever the name was.
@@ -46,7 +47,7 @@ func TestAnAddressIsHTTPSOrHTTPOnThisComputer(t *testing.T) {
 // nothing.
 func TestACallRefusesAnAddressTheSettingWouldRefuse(t *testing.T) {
 	for _, ep := range []string{"http://10.1.2.3:1/v1/chat/completions", "http://u@127.0.0.1:1/v1/chat/completions"} {
-		if _, err := Ask(context.Background(), ep, "k", "m", []Message{{Role: "user", Content: "x"}}); !errors.Is(err, ErrAddress) {
+		if _, err := Ask(context.Background(), ep, "k", "m", []Message{{Role: "user", Content: "x"}}, time.Minute); !errors.Is(err, ErrAddress) {
 			t.Errorf("Ask(%q) = %v, want ErrAddress", ep, err)
 		}
 		if _, err := Models(context.Background(), ep, "k"); !errors.Is(err, ErrAddress) {
@@ -111,7 +112,7 @@ func TestAProviderIsSentTheUsersKey(t *testing.T) {
 	ts := p.server(t, "")
 	trusting(t, ts)
 	ep := ts.URL + "/v1/chat/completions"
-	got, err := Ask(context.Background(), ep, "sk-test-1", "gpt-small", []Message{{Role: "user", Content: "hi"}})
+	got, err := Ask(context.Background(), ep, "sk-test-1", "gpt-small", []Message{{Role: "user", Content: "hi"}}, time.Minute)
 	if err != nil || got != "From the cloud." {
 		t.Fatalf("Ask = %q %v", got, err)
 	}
@@ -119,7 +120,7 @@ func TestAProviderIsSentTheUsersKey(t *testing.T) {
 	if err != nil || len(models) != 1 || models[0] != "gpt-small" {
 		t.Fatalf("Models = %v %v", models, err)
 	}
-	if _, err := Ask(context.Background(), ep, "", "gpt-small", []Message{{Role: "user", Content: "hi"}}); err != nil {
+	if _, err := Ask(context.Background(), ep, "", "gpt-small", []Message{{Role: "user", Content: "hi"}}, time.Minute); err != nil {
 		t.Fatal(err)
 	}
 	want := []string{"Bearer sk-test-1", "Bearer sk-test-1", "Bearer local"}
@@ -135,7 +136,7 @@ func TestARedirectDoesNotCarryTheKeyOnward(t *testing.T) {
 	first := &provider{}
 	ts := first.server(t, other.URL)
 	trusting(t, ts)
-	if _, err := Ask(context.Background(), ts.URL+"/v1/chat/completions", "sk-test-2", "m", []Message{{Role: "user", Content: "secret"}}); err == nil {
+	if _, err := Ask(context.Background(), ts.URL+"/v1/chat/completions", "sk-test-2", "m", []Message{{Role: "user", Content: "secret"}}, time.Minute); err == nil {
 		t.Error("a redirect was answered as though it were a reply")
 	}
 	if len(first.auths) != 1 || len(elsewhere.auths) != 0 {
@@ -152,5 +153,45 @@ func TestTheSchemeChoosesTheClient(t *testing.T) {
 	}
 	if localClient.Transport.(*http.Transport).Proxy != nil {
 		t.Error("the plain-http client consults a proxy: HTTP_PROXY would carry a document off this computer in the clear")
+	}
+}
+
+// A question waits as long as its limit and no longer, and the refusal names the limit and where to raise it. The
+// same slow model answers under a longer limit, so the short one is what refused.
+func TestAnAnswerIsWaitedForAsLongAsTheLimit(t *testing.T) {
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		time.Sleep(300 * time.Millisecond)
+		io.WriteString(w, `{"choices":[{"message":{"role":"assistant","content":"Late."}}]}`)
+	}))
+	t.Cleanup(ts.Close)
+	ep := ts.URL + "/v1/chat/completions"
+	msgs := []Message{{Role: "user", Content: "x"}}
+	_, err := Ask(context.Background(), ep, "", "m", msgs, 100*time.Millisecond)
+	if err == nil || !strings.Contains(err.Error(), "longer than the 100ms Nib waits") || !strings.Contains(err.Error(), "raise the time limit") {
+		t.Fatalf("a slow model under a 100ms limit = %v, want the limit named and where to raise it", err)
+	}
+	if got, err := Ask(context.Background(), ep, "", "m", msgs, 5*time.Second); err != nil || got != "Late." {
+		t.Fatalf("the same model under a 5s limit = %q %v", got, err)
+	}
+}
+
+func TestTheTimeLimitIsWholeMinutesFromOneToTwoHours(t *testing.T) {
+	for _, n := range []int{0, -1, 121} {
+		if !errors.Is(CheckMinutes(n), ErrMinutes) {
+			t.Errorf("CheckMinutes(%d) accepted", n)
+		}
+	}
+	for _, n := range []int{1, 15, 120} {
+		if err := CheckMinutes(n); err != nil {
+			t.Errorf("CheckMinutes(%d) = %v", n, err)
+		}
+	}
+	if Minutes(0) != DefaultMinutes || Minutes(7) != 7 || DefaultMinutes != 15 {
+		t.Errorf("Minutes(0) = %d, Minutes(7) = %d, default %d; want 15 when unset", Minutes(0), Minutes(7), DefaultMinutes)
+	}
+	for d, want := range map[time.Duration]string{time.Minute: "1 minute", 15 * time.Minute: "15 minutes", 1500 * time.Millisecond: "1.5s"} {
+		if got := limitWords(d); got != want {
+			t.Errorf("limitWords(%s) = %q, want %q", d, got, want)
+		}
 	}
 }

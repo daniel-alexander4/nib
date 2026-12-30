@@ -38,6 +38,8 @@ type settingsRequest struct {
 	AssistantEndpoint *string `json:"assistantEndpoint"`
 	AssistantModel    *string `json:"assistantModel"`
 	AssistantKey      *string `json:"assistantKey"`
+	// AssistantMinutes is how long a question waits for its answer, MinMinutes..MaxMinutes (`assistant.CheckMinutes`).
+	AssistantMinutes *int `json:"assistantMinutes"`
 	// HiddenModes is the whole set of switched-off main-menu tabs, sent as one list (ADR-036).
 	//
 	// A list rather than one id and a bool, for `Advanced`'s reason one field down: a partial
@@ -325,6 +327,14 @@ func (s *Server) handleSettings(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		apply(func(s *vault.Settings) { s.AssistantKey = key })
+	}
+	if req.AssistantMinutes != nil {
+		n := *req.AssistantMinutes
+		if err := assistant.CheckMinutes(n); err != nil {
+			httpError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		apply(func(s *vault.Settings) { s.AssistantMinutes = n })
 	}
 	if req.AssistantModel != nil {
 		m := strings.TrimSpace(*req.AssistantModel)

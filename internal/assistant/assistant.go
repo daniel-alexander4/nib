@@ -42,16 +42,41 @@ const DefaultEndpoint = "http://127.0.0.1:11434/v1/chat/completions"
 const (
 	maxAnswerBytes = 1 << 20 // a model's reply is read to here and no further
 	maxModels      = 200
-	callTimeout    = 5 * time.Minute // a local model on a CPU is slow; the window says it is working
 	listTimeout    = 10 * time.Second
 	maxKeyBytes    = 512
 )
+
+// How long a question waits for its answer, in minutes: DefaultMinutes unless the user sets another, from MinMinutes
+// to MaxMinutes. A model on a computer with no graphics card reads a document at a few dozen tokens a second (23-32
+// measured on an 8-thread laptop, /pending 1037), so a long document takes minutes before the first word arrives.
+const (
+	DefaultMinutes = 15
+	MinMinutes     = 1
+	MaxMinutes     = 120
+)
+
+// Minutes is the time limit a saved setting means: the default when none was set.
+func Minutes(saved int) int {
+	if saved == 0 {
+		return DefaultMinutes
+	}
+	return saved
+}
+
+// CheckMinutes refuses a time limit outside MinMinutes..MaxMinutes.
+func CheckMinutes(n int) error {
+	if n < MinMinutes || n > MaxMinutes {
+		return ErrMinutes
+	}
+	return nil
+}
 
 // Refusals, each a sentence the window shows as it stands.
 var (
 	ErrAddress     = errors.New("the assistant's address must start with https://, or be http:// on this computer (127.0.0.1, [::1] or localhost) — Nib does not send a document in the clear to another machine")
 	ErrKey         = errors.New("that does not look like an API key: paste the key as the provider shows it")
 	ErrNoModel     = errors.New("choose a model for the assistant first: Settings → Toggle Features → Advanced features")
+	ErrMinutes     = fmt.Errorf("the time limit is a whole number of minutes from %d to %d", MinMinutes, MaxMinutes)
 	ErrUnreachable = errors.New("nothing answered at the assistant's address — start your model server (for example Ollama), or check the address, and try again")
 )
 
@@ -140,8 +165,9 @@ type Message struct {
 	Content string `json:"content"`
 }
 
-// Ask sends the conversation to the model and returns its reply. key is the user's API key, "" for none.
-func Ask(ctx context.Context, endpoint, key, model string, messages []Message) (string, error) {
+// Ask sends the conversation to the model and returns its reply, waiting at most limit for it. key is the user's API
+// key, "" for none.
+func Ask(ctx context.Context, endpoint, key, model string, messages []Message, limit time.Duration) (string, error) {
 	u, err := CheckEndpoint(endpoint)
 	if err != nil {
 		return "", err
@@ -150,8 +176,9 @@ func Ask(ctx context.Context, endpoint, key, model string, messages []Message) (
 		return "", ErrNoModel
 	}
 	body, _ := json.Marshal(map[string]any{"model": model, "messages": messages, "stream": false})
-	ctx, cancel := context.WithTimeout(ctx, callTimeout)
+	ctx, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
+	slow := fmt.Sprintf("the model took longer than the %s Nib waits — raise the time limit under Settings → Toggle Features → Advanced features, or try a smaller model or a shorter question", limitWords(limit))
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, u.String(), bytes.NewReader(body))
 	if err != nil {
 		return "", ErrAddress
@@ -160,12 +187,12 @@ func Ask(ctx context.Context, endpoint, key, model string, messages []Message) (
 	authorize(req, key)
 	resp, err := clientFor(u).Do(req)
 	if err != nil {
-		return "", reachErr(err)
+		return "", reachErr(err, slow)
 	}
 	defer resp.Body.Close()
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, maxAnswerBytes+1))
 	if err != nil {
-		return "", reachErr(err)
+		return "", reachErr(err, slow)
 	}
 	if len(raw) > maxAnswerBytes {
 		return "", errors.New("the model's answer was longer than Nib reads (1 MiB)")
@@ -203,7 +230,7 @@ func Models(ctx context.Context, endpoint, key string) ([]string, error) {
 	authorize(req, key)
 	resp, err := clientFor(&lu).Do(req)
 	if err != nil {
-		return nil, reachErr(err)
+		return nil, reachErr(err, "the model server did not list its models within ten seconds")
 	}
 	defer resp.Body.Close()
 	raw, _ := io.ReadAll(io.LimitReader(resp.Body, maxAnswerBytes))
@@ -228,12 +255,24 @@ func Models(ctx context.Context, endpoint, key string) ([]string, error) {
 	return names, nil
 }
 
-func reachErr(err error) error {
+// limitWords says a time limit as the window shows it: whole minutes as minutes, anything else as Go writes it.
+func limitWords(d time.Duration) string {
+	if d >= time.Minute && d%time.Minute == 0 {
+		if n := int(d / time.Minute); n != 1 {
+			return fmt.Sprintf("%d minutes", n)
+		}
+		return "1 minute"
+	}
+	return d.String()
+}
+
+// reachErr words a failed call; slow is the sentence for a call that ran out of time.
+func reachErr(err error, slow string) error {
 	if errors.Is(err, ErrAddress) {
 		return ErrAddress
 	}
 	if errors.Is(err, context.DeadlineExceeded) {
-		return errors.New("the model took longer than Nib waits (five minutes) — try a smaller model or a shorter question")
+		return errors.New(slow)
 	}
 	if errors.Is(err, context.Canceled) {
 		return context.Canceled

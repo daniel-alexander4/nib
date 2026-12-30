@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
+	"time"
 
 	"nib/internal/assistant"
 	"nib/internal/pdfops"
@@ -126,16 +127,21 @@ func (s *Server) handleAssistantAsk(w http.ResponseWriter, r *http.Request) {
 		ask = "Summarise this document in a few short paragraphs: what it is, who it is between, and what it asks of each party, with any dates, amounts and deadlines."
 	}
 	user := "<document>\n" + text + "\n</document>\n\n" + ask
+	limit := time.Duration(assistant.Minutes(set.AssistantMinutes)) * assistantMinute
 	answer, err := assistant.Ask(r.Context(), assistantEndpointOf(set), set.AssistantKey, set.AssistantModel, []assistant.Message{
 		{Role: "system", Content: assistantSystemPrompt},
 		{Role: "user", Content: user},
-	})
+	}, limit)
 	if err != nil {
 		httpError(w, http.StatusBadGateway, err.Error())
 		return
 	}
 	writeJSON(w, assistantAnswer{Answer: answer, Model: set.AssistantModel, Pages: sent, PagesOf: len(pages), Cut: cut, NoText: blank})
 }
+
+// assistantMinute is how long one minute of the assistant's time limit lasts. It is a minute; a test shortens it so
+// that a limit can be seen to bind without waiting minutes for it.
+var assistantMinute = time.Minute
 
 // assistantText joins the pages' text, each headed by its number so the model can cite a page, to the budget.
 func assistantText(pages []string) (text string, sent int, cut bool, noText []int) {

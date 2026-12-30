@@ -2,6 +2,7 @@ package server
 
 import (
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -9,6 +10,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"nib/internal/testpdf"
 	"nib/internal/vault"
@@ -21,6 +23,7 @@ type fakeModel struct {
 	got        []map[string]any
 	auth       string
 	modelsAuth []string
+	delay      time.Duration // how long the model takes to answer a chat
 }
 
 func (f *fakeModel) server(t *testing.T) *httptest.Server {
@@ -32,6 +35,7 @@ func (f *fakeModel) server(t *testing.T) *httptest.Server {
 			f.mu.Unlock()
 			io.WriteString(w, `{"data":[{"id":"qwen3:4b"},{"id":"llama3.2"}]}`)
 		case "/v1/chat/completions":
+			time.Sleep(f.delay)
 			var body map[string]any
 			json.NewDecoder(r.Body).Decode(&body)
 			f.mu.Lock()
@@ -280,5 +284,58 @@ func TestTheAssistantSendsTheTextToItsBudgetAndSaysSo(t *testing.T) {
 	}
 	if _, _, cut, _ := assistantText([]string{"short", "pages"}); cut {
 		t.Error("a short document said it was cut")
+	}
+}
+
+// The time limit is the user's: refused outside 1..120 minutes, saved, reported in the status (15 when never set), and
+// it is what the question waits. A minute is shortened so the limit binds in milliseconds: the same slow model refuses
+// under 5 and answers under 100.
+func TestTheAssistantsTimeLimitIsSetAndWaitedFor(t *testing.T) {
+	old := assistantMinute
+	assistantMinute = 10 * time.Millisecond
+	t.Cleanup(func() { assistantMinute = old })
+	ts, srv := startServerWith(t)
+	c, csrf := authedClient(t, ts)
+	v := srv.unlockedVault()
+	model := &fakeModel{delay: 300 * time.Millisecond}
+	setAssistant(t, v, true, model.server(t).URL+"/v1/chat/completions", "qwen3:4b-instruct")
+	status := func() string {
+		resp, err := c.Get(ts.URL + "/api/status")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		b, _ := io.ReadAll(resp.Body)
+		return string(b)
+	}
+	if st := status(); !strings.Contains(st, `"assistantMinutes":15`) {
+		t.Errorf("with no limit set the status does not say 15 minutes: %s", st)
+	}
+	for _, bad := range []any{0, -3, 121, 2.5, "10"} {
+		if code, _ := postForCode(t, c, csrf, ts.URL+"/api/settings", map[string]any{"assistantMinutes": bad}); code != http.StatusBadRequest {
+			t.Errorf("assistantMinutes %v saved (%d), want 400", bad, code)
+		}
+	}
+	meta := uploadPDF(t, ts.URL, c, csrf, "a.pdf", func() []byte { b, _ := testpdf.Text("words"); return b }())
+	for _, tc := range []struct {
+		minutes int
+		code    int
+	}{{5, http.StatusBadGateway}, {100, http.StatusOK}} {
+		if code, body := postForCode(t, c, csrf, ts.URL+"/api/settings", map[string]any{"assistantMinutes": tc.minutes}); code != http.StatusOK {
+			t.Fatalf("saving %d minutes = %d %s", tc.minutes, code, body)
+		}
+		if got := v.Settings().AssistantMinutes; got != tc.minutes {
+			t.Fatalf("stored %d minutes, want %d", got, tc.minutes)
+		}
+		if st := status(); !strings.Contains(st, fmt.Sprintf(`"assistantMinutes":%d`, tc.minutes)) {
+			t.Errorf("the status does not report %d minutes: %s", tc.minutes, st)
+		}
+		code, body := askAssistant(t, c, csrf, ts.URL, meta.ID, assistantRequest{Summary: true})
+		if code != tc.code {
+			t.Errorf("a 300ms model under a %d-minute limit (%s) = %d %s, want %d", tc.minutes, time.Duration(tc.minutes)*assistantMinute, code, body, tc.code)
+		}
+		if tc.code != http.StatusOK && !strings.Contains(body, "raise the time limit") {
+			t.Errorf("the refusal does not say where to raise the limit: %s", body)
+		}
 	}
 }

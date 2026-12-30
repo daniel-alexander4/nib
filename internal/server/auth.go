@@ -16,6 +16,7 @@ import (
 	"strings"
 	"time"
 
+	"nib/internal/assistant"
 	"nib/internal/pdfops"
 	"nib/internal/safe"
 	"nib/internal/sshkey"
@@ -290,8 +291,9 @@ type statusResponse struct {
 	ReadAloudVoice    string   `json:"readAloudVoice,omitempty"`    // a browser voice name; empty is the browser default
 	AssistantEndpoint string   `json:"assistantEndpoint,omitempty"` // the model server's chat address (ADR-258)
 	AssistantModel    string   `json:"assistantModel,omitempty"`
-	AssistantKeySet   bool     `json:"assistantKeySet,omitempty"` // a provider's key is saved; the key itself is never sent (ADR-259)
-	ReadAloudRate     float64  `json:"readAloudRate,omitempty"`   // read-aloud speed; 0 is the default (1)
+	AssistantKeySet   bool     `json:"assistantKeySet,omitempty"`  // a provider's key is saved; the key itself is never sent (ADR-259)
+	AssistantMinutes  int      `json:"assistantMinutes,omitempty"` // how long a question waits for its answer
+	ReadAloudRate     float64  `json:"readAloudRate,omitempty"`    // read-aloud speed; 0 is the default (1)
 	// Where a downloaded update goes, from the one door that decides it (ADR-102): the folder, which
 	// rung it came from (setting | browser | system | nib), the browser's name when it is known, and
 	// the text stored in Settings ("" when the browser is being followed). Sent once the vault is
@@ -384,6 +386,7 @@ func (s *Server) currentStatus() statusResponse {
 		st.ReadAloudVoice = set.ReadAloudVoice
 		st.AssistantEndpoint, st.AssistantModel = assistantEndpointOf(set), set.AssistantModel
 		st.AssistantKeySet = set.AssistantKey != ""
+		st.AssistantMinutes = assistant.Minutes(set.AssistantMinutes)
 		st.ReadAloudRate = set.ReadAloudRate
 		if set.Advanced != nil {
 			st.Advanced = &advancedStatus{

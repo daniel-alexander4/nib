@@ -15025,17 +15025,31 @@ function showAssistantKeySaved(saved) {
   k.placeholder = saved ? 'a key is saved; type to replace it' : 'only for a provider';
   rm.hidden = !saved;
 }
+// How long the server waits for an answer, in minutes, as the status says; the window says it while a question waits.
+let assistantMinutes = 15;
 function applyAssistantSettings(st) {
-  const ep = $('assistantEndpoint'), m = $('assistantModel');
+  const ep = $('assistantEndpoint'), m = $('assistantModel'), mn = $('assistantMinutes');
   if (ep && document.activeElement !== ep) ep.value = st.assistantEndpoint || '';
   if (m && document.activeElement !== m) m.value = st.assistantModel || '';
+  if (st.assistantMinutes) assistantMinutes = st.assistantMinutes;
+  if (mn && document.activeElement !== mn) mn.value = String(assistantMinutes);
   showAssistantKeySaved(!!st.assistantKeySet);
+}
+// A time limit is whole minutes from 1 to 120 (the server refuses anything else too); one that is not is said, not sent.
+function saveAssistantMinutes() {
+  const n = Number($('assistantMinutes').value);
+  if (!Number.isInteger(n) || n < 1 || n > 120) {
+    $('assistantSetStatus').textContent = 'The time limit is a whole number of minutes from 1 to 120.';
+    return;
+  }
+  saveAssistantSetting('minutes', n);
 }
 // The bodies are written out field by field: the request-field census reads the names a client sends literally.
 async function saveAssistantSetting(which, value) {
   const say = $('assistantSetStatus');
   const body = which === 'endpoint' ? JSON.stringify({ assistantEndpoint: value })
-    : which === 'key' ? JSON.stringify({ assistantKey: value }) : JSON.stringify({ assistantModel: value });
+    : which === 'key' ? JSON.stringify({ assistantKey: value })
+      : which === 'minutes' ? JSON.stringify({ assistantMinutes: value }) : JSON.stringify({ assistantModel: value });
   const res = await apiFetch('/api/settings', {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, unpinned: true, body,
   });
@@ -15044,6 +15058,7 @@ async function saveAssistantSetting(which, value) {
     $('assistantKey').value = '';
     showAssistantKeySaved(value !== '');
   }
+  if (res.ok && which === 'minutes') assistantMinutes = value;
   return res.ok;
 }
 async function findAssistantModels() {
@@ -15070,7 +15085,7 @@ async function askAssistant(summary) {
   const question = $('assistantQuestion').value.trim();
   if (!summary && !question) { say.textContent = 'Type a question about the document.'; return; }
   for (const id of ['assistantAskBtn', 'assistantSummaryBtn']) $(id).disabled = true;
-  say.textContent = 'The model is reading the document… this can take a minute.';
+  say.textContent = `The model is reading the document… a long one can take several minutes (Nib waits up to ${assistantMinutes} minute${assistantMinutes === 1 ? '' : 's'}).`;
   try {
     const res = await apiFetch('/api/assistant/ask', {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, docId: opView.docMeta.id,
@@ -15096,6 +15111,7 @@ if ($('assistantAskBtn')) {
   $('assistantModel').onchange = () => saveAssistantSetting('model', $('assistantModel').value.trim());
   $('assistantKey').onchange = () => { const k = $('assistantKey').value.trim(); if (k) saveAssistantSetting('key', k); };
   $('assistantKeyRemove').onclick = () => saveAssistantSetting('key', '');
+  $('assistantMinutes').onchange = saveAssistantMinutes;
 }
 
 // ── Which main-menu tabs show (ADR-036) ──────────────────────────────────────

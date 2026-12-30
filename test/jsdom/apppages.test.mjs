@@ -224,9 +224,9 @@ test('Toggle Features is three cards in order — Main menu open, the others shu
   assert.deepEqual([...doc.querySelectorAll('.modetab')].map((t) => t.dataset.tab).filter((t) => !['file', 'markup', 'edit', 'settings'].includes(t)),
     inCard('featuresMenuCard'), 'the boxes are in a different order from the tabs they hide');
   // The assistant comes last (ADR-258, ADR-259): it hands a document's text to a program on this computer or to a
-  // provider, the widest reach of the five, and its address, key and model fields sit under its own switch.
+  // provider, the widest reach of the five, and its address, key, model and time-limit fields sit under its own switch.
   assert.deepEqual(inCard('featuresAdvancedCard'), ['advDiscoveryChk', 'advRendezvousChk', 'advCeremonyChk', 'advTimestampChk',
-    'advAssistantChk', 'assistantEndpoint', 'assistantKey', 'assistantModel'],
+    'advAssistantChk', 'assistantEndpoint', 'assistantKey', 'assistantModel', 'assistantMinutes'],
     'the advanced switches are not nearest reach first, with ceremonies after the two that find a peer and the assistant last');
   assert.deepEqual(inCard('featuresUpdatesCard'), ['autoUpdateChk', 'downloadDirInput']);
   // Nothing on the page is outside a card but its name and lead.

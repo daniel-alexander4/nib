@@ -11,6 +11,8 @@ const asked = [];
 const settings = [];
 let on = false;
 let keySet = false;
+let minutes = 30;
+let waiting = '';
 setNextDocument({ numPages: 2, outline: null });
 const h = await boot({
   routes: {
@@ -19,9 +21,11 @@ const h = await boot({
       state: 'ready', version: 'test', autoUpdate: false, updateCheckLocked: false,
       advanced: { ceremony: false, discovery: false, rendezvous: false, timestamp: false, assistant: on },
       assistantEndpoint: 'http://127.0.0.1:11434/v1/chat/completions', assistantModel: 'qwen3:4b', assistantKeySet: keySet,
+      assistantMinutes: minutes,
     }),
     '/api/assistant/ask': (opts) => {
       asked.push({ body: JSON.parse(opts.body), doc: (opts.headers || {})['X-Nib-Doc'] });
+      waiting = h.document.getElementById('assistantStatus').textContent;
       return { answer: 'Rent is due on the <b>first</b>.\nSee page 2.', model: 'qwen3:4b', pages: 1, pagesOf: 2, cut: false, noText: [2] };
     },
     '/api/settings': (opts) => { settings.push(JSON.parse(opts.body)); return { status: 'ok' }; },
@@ -79,4 +83,30 @@ test('a key is saved from its field, the field is emptied, and it can be removed
   assert.equal(rm.hidden, false, 'a key the status says is saved is not offered for removal');
   assert.match(k.placeholder, /a key is saved/);
   assert.equal(k.value, '', 'the page shows a key it was never sent');
+});
+
+// The time limit is the user's: shown from the status, saved as a whole number of minutes, refused in the window
+// when it is not one, and named while a question waits.
+test('the time limit is shown, saved, refused when it is no whole number of minutes, and named while waiting', async () => {
+  const mn = doc.getElementById('assistantMinutes');
+  assert.equal(mn.closest('[data-adv]').dataset.adv, 'assistant', 'the time limit is not under the assistant switch');
+  assert.equal(mn.value, '30', 'the saved time limit was not shown');
+  doc.getElementById('assistantAskBtn').click();
+  await settle();
+  assert.match(waiting, /waits up to 30 minutes/, 'the window does not say how long it waits');
+  mn.value = '45';
+  mn.dispatchEvent(new h.window.Event('change'));
+  await settle();
+  assert.deepEqual(settings.at(-1), { assistantMinutes: 45 }, 'the time limit was not saved as a number');
+  const sent = settings.length;
+  for (const bad of ['0', '121', '2.5', '']) {
+    mn.value = bad;
+    mn.dispatchEvent(new h.window.Event('change'));
+    await settle();
+  }
+  assert.equal(settings.length, sent, 'a time limit outside 1..120 whole minutes was sent');
+  assert.match(doc.getElementById('assistantSetStatus').textContent, /whole number of minutes from 1 to 120/);
+  doc.getElementById('assistantAskBtn').click();
+  await settle();
+  assert.match(waiting, /waits up to 45 minutes/, 'the window does not name the limit it saved');
 });

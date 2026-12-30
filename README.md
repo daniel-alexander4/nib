@@ -1288,7 +1288,11 @@ On the command line, `nib search DIR WORDS... [--json]`.
 model you choose: one you run yourself on this computer, or a provider's, with your API key. It is off until you turn
 on *Assistant* under **Settings → Toggle Features → Advanced features**, and while it is off Nib will not make the call
 at all. Nib does not include a model. To run one yourself, install a model server such as [Ollama](https://ollama.com/)
-or LM Studio, pull a model with it (`ollama pull qwen3:4b`), then press *Find models* under the switch and pick one.
+or LM Studio, pull a model with it (`ollama pull qwen3:4b-instruct`), then press *Find models* under the switch and pick
+one. On a computer with no graphics card a model reads slowly, a few dozen words a second, so a long document can
+take several minutes before the answer starts: Nib waits 15 minutes, and the *Time limit* under the switch sets it
+anywhere from 1 to 120. Ollama reads only about 4,000 tokens of a document unless its service is started with
+`OLLAMA_CONTEXT_LENGTH=16384`.
 To use a provider, put its OpenAI-compatible address and your key under the switch: OpenAI's is
 `https://api.openai.com/v1/chat/completions`, Anthropic's `https://api.anthropic.com/v1/chat/completions`,
 OpenRouter's `https://openrouter.ai/api/v1/chat/completions`. This is how Wave Terminal's AI works too: the model is
