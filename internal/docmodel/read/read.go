@@ -26,6 +26,8 @@ type Options struct {
 	// html, epub, docx and odt, false for md and txt, which write the text — there every formula is alt-only, cause
 	// not-asked, and no process is started.
 	Pictures bool
+	// Shapes asks for each formula as shapes rather than a picture (ADR-263): html and epub, which write SVG.
+	Shapes bool
 	// Trees reads each formula's tree (`pdfops.ExportOptions.Formulas`, P03.S01) onto its `Math`. Nothing sets it until
 	// a writer carries the tree (P04); the tree never changes a formula's outcome.
 	Trees bool
@@ -126,6 +128,9 @@ func Read(ctx context.Context, pdf []byte, opts Options) (docmodel.Document, err
 		}
 		maths, reqs = formulasWritten(blocks, ep.Page, where, formulas, maths, reqs)
 		doc.Blocks = append(doc.Blocks, blocks...)
+	}
+	for i := range reqs {
+		reqs[i].Shape = opts.Shapes
 	}
 	crops, counts, err := Pictures(ctx, pdf, ed.Pages, reqs, opts.Pictures)
 	if err != nil {
@@ -322,9 +327,11 @@ func Pictures(ctx context.Context, pdf []byte, pages []pdfops.ExportPage, reqs [
 // applyCrop gives a formula the door's answer.
 func applyCrop(m *docmodel.Math, c pdfops.FormulaCrop) {
 	m.Outcome, m.Cause = c.Outcome, c.Cause
-	m.Picture, m.DepthPt, m.EmPt = nil, 0, 0
+	m.Picture, m.Shape, m.DepthPt, m.EmPt = nil, c.Shape, 0, 0
 	if c.Outcome == docmodel.MathOutcomePicture {
-		m.Picture = &docmodel.Image{Data: c.Data, Ext: "png", Width: c.Width, Height: c.Height, WidthPt: c.WidthPt, HeightPt: c.HeightPt}
+		if c.Shape == nil {
+			m.Picture = &docmodel.Image{Data: c.Data, Ext: "png", Width: c.Width, Height: c.Height, WidthPt: c.WidthPt, HeightPt: c.HeightPt}
+		}
 		m.DepthPt, m.EmPt = c.DepthPt, c.EmPt
 	}
 }

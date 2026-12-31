@@ -21,7 +21,7 @@ const style = `body{font-family:system-ui,sans-serif;line-height:1.5;max-width:5
 
 // FormulaStyle centres a display formula's paragraph, as Word's and OpenDocument's Formula style does; the web page and
 // the e-book both carry it.
-const FormulaStyle = `p.formula{text-align:center}`
+const FormulaStyle = `p.formula{text-align:center}svg.formula{max-width:100%;height:auto;overflow:hidden}`
 
 func esc(s string) string { return stdhtml.EscapeString(docmodel.Clean(s)) }
 
@@ -54,7 +54,7 @@ func XHTML(ctx context.Context, doc docmodel.Document) (body string, pics []Pict
 	if err := r.blocks(ctx, doc.Blocks); err != nil {
 		return "", nil, nil, err
 	}
-	return r.b.String(), r.pics, r.heads, nil
+	return r.glyphDefs() + r.b.String(), r.pics, r.heads, nil
 }
 
 // render holds one pass: the output, and in XHTML mode the pictures and headings it met.
@@ -63,6 +63,9 @@ type render struct {
 	xhtml bool
 	pics  []Picture
 	heads []Heading
+	// glyphs are the outlines the document's formulas draw, each once: its path → its place in glyphList.
+	glyphs    map[string]int
+	glyphList []string
 }
 
 func (r *render) void(tag string) string {
@@ -91,6 +94,7 @@ func Write(ctx context.Context, doc docmodel.Document) ([]byte, error) {
 	if r.b.Len() == 0 {
 		return nil, nil // nothing to write: the route answers "empty" for every format alike
 	}
+	b.WriteString(r.glyphDefs())
 	b.WriteString(r.b.String())
 	b.WriteString("</body>\n</html>\n")
 	return []byte(b.String()), nil
@@ -234,7 +238,90 @@ func (r *render) displaySpans(sp []docmodel.Span) string {
 
 // pictured says a span is a formula the crop door cut to a picture.
 func pictured(s docmodel.Span) bool {
-	return s.Math != nil && s.Math.Outcome == docmodel.MathOutcomePicture && s.Math.Picture != nil
+	return s.Math != nil && s.Math.Outcome == docmodel.MathOutcomePicture && (s.Math.Picture != nil || s.Math.Shape != nil)
+}
+
+// formulaSize is a formula's style: as wide as it stood on its page in ems of its line's type (`Math.EmPt`, /pending
+// 1024), points where the read gave none, and an inline one lowered by its depth below the baseline.
+func formulaSize(m *docmodel.Math, w, h float64, display bool) string {
+	if !(w > 0 && h > 0) {
+		return ""
+	}
+	size, d := pt, m.DepthPt
+	if em := m.EmPt; em > 0 && !math.IsInf(em, 0) {
+		size, w, d = ems, w/em, d/em
+	}
+	style := "width:" + size(w)
+	if !display {
+		style += ";vertical-align:-" + size(d)
+	}
+	return " style=\"" + style + "\""
+}
+
+const svgNS = " xmlns=\"http://www.w3.org/2000/svg\""
+
+// formulaSVG is a formula as inline SVG (ADR-263), alt already escaped. Inline, because only there does `currentColor`
+// reach it: an `<img>` of the same SVG is a document of its own and stays black on a dark page. A glyph is a reference to
+// its one outline (`glyphDefs`), since a book's formulas draw the same few hundred letters tens of thousands of times.
+func (r *render) formulaSVG(m *docmodel.Math, alt string, display bool) string {
+	n := docmodel.ShapeNumber
+	var b strings.Builder
+	b.WriteString("<svg")
+	if r.xhtml {
+		b.WriteString(svgNS)
+	}
+	b.WriteString(" class=\"formula\" role=\"img\" aria-label=\"" + alt + "\" viewBox=\"0 0 " + n(m.Shape.Width) + " " + n(m.Shape.Height) + "\"" +
+		formulaSize(m, m.Shape.WidthPt, m.Shape.HeightPt, display) + " fill=\"" + docmodel.ShapeInk + "\">")
+	for _, k := range m.Shape.Marks {
+		if k.Glyph {
+			at, ok := r.glyphs[k.D]
+			if !ok {
+				if r.glyphs == nil {
+					r.glyphs = map[string]int{}
+				}
+				at = len(r.glyphList)
+				r.glyphs[k.D], r.glyphList = at, append(r.glyphList, k.D)
+			}
+			b.WriteString("<use xlink:href=\"#nib-g" + strconv.Itoa(at) + "\" x=\"" + n(k.X) + "\" y=\"" + n(k.Y) + "\"")
+		} else {
+			b.WriteString("<path d=\"" + esc(k.D) + "\"")
+			if k.EvenOdd {
+				b.WriteString(" fill-rule=\"evenodd\"")
+			}
+			if k.Stroke != "" {
+				b.WriteString(" stroke=\"" + esc(k.Stroke) + "\" stroke-width=\"" + n(k.StrokeWidth) + "\" stroke-linecap=\"" + esc(k.Cap) +
+					"\" stroke-linejoin=\"" + esc(k.Join) + "\" stroke-miterlimit=\"" + n(k.Miter) + "\"")
+			}
+		}
+		switch k.Fill {
+		case docmodel.ShapeInk: // the svg's own
+		case "":
+			b.WriteString(" fill=\"none\"")
+		default:
+			b.WriteString(" fill=\"" + esc(k.Fill) + "\"")
+		}
+		b.WriteString("/>")
+	}
+	b.WriteString("</svg>")
+	return b.String()
+}
+
+// glyphDefs is the outlines the formulas refer to, in a drawing of no size ahead of the text, or "" with none.
+func (r *render) glyphDefs() string {
+	if len(r.glyphList) == 0 {
+		return ""
+	}
+	var b strings.Builder
+	b.WriteString("<svg")
+	if r.xhtml {
+		b.WriteString(svgNS)
+	}
+	b.WriteString(" aria-hidden=\"true\" style=\"position:absolute;width:0;height:0\"><defs>")
+	for i, d := range r.glyphList {
+		b.WriteString("<path id=\"nib-g" + strconv.Itoa(i) + "\" d=\"" + esc(d) + "\"/>")
+	}
+	b.WriteString("</defs></svg>\n")
+	return b.String()
 }
 
 // formulaImg is a formula's picture as an `<img>`, alt already escaped: as wide as it stood on its page in ems of its own
@@ -245,20 +332,11 @@ func pictured(s docmodel.Span) bool {
 // shrinks a formula wider than the screen whole; an inline height beat `height:auto` and squashed it to the width.
 // In XHTML the picture is a member of the package (`images/img-N.png`), in HTML a `data:` URL the page's policy allows.
 func (r *render) formulaImg(m *docmodel.Math, alt string, display bool) string {
-	im := m.Picture
-	style := ""
-	if im.WidthPt > 0 && im.HeightPt > 0 {
-		size := pt
-		w, d := im.WidthPt, m.DepthPt
-		if em := m.EmPt; em > 0 && !math.IsInf(em, 0) {
-			size, w, d = ems, w/em, d/em
-		}
-		style = "width:" + size(w)
-		if !display {
-			style += ";vertical-align:-" + size(d)
-		}
-		style = " style=\"" + style + "\""
+	if m.Shape != nil {
+		return r.formulaSVG(m, alt, display)
 	}
+	im := m.Picture
+	style := formulaSize(m, im.WidthPt, im.HeightPt, display)
 	mime := xmlw.MIME(im.Ext)
 	if r.xhtml {
 		name := "images/img-" + strconv.Itoa(len(r.pics)+1) + "." + im.Ext

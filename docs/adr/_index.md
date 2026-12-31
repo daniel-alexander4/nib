@@ -1148,3 +1148,5 @@ home today.
   — extends ADR-259: a choice fills the address, the key row shows only for https or a saved key, Find models offers a choice; `assistant.Models` sends `anthropic-version` and `limit=1000` to api.anthropic.com only
 - [ADR-262](262-an-ended-ceremonys-record-is-read-for-good.md) — **An ended ceremony's record is read for good, and a record of another format is a version difference**
   — extends ADR-012/143/248: a `FormatVersion` bump keeps the old preimage for readers that only look back; `testdata/format4` is the frozen ceremony that holds it; the ceremony-copy route answers `older-nib`/`newer-nib`, not `record-invalid`
+- [ADR-263](263-a-formula-in-the-web-page-and-the-book-is-drawn-as-shapes.md) — **A formula in the web page and the e-book is drawn as shapes, in the reader's own text colour**
+  — extends ADR-230/253: a page is written once as SVG, read through an allowlist into numbers and cut in memory; inline `<svg>` with `currentColor`, each glyph's outline once per document; what cannot be shapes stays a picture; Word, OpenDocument and PowerPoint keep the PNG

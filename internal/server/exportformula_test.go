@@ -473,7 +473,7 @@ func TestAFormulaPictureIsSizedAndLoweredInEveryWriter(t *testing.T) {
 	}
 }
 
-// TestTheRouteAsksForPicturesByFormat (T04): html carries each formula as its picture, md as its text — the md read asks
+// TestTheRouteAsksForPicturesByFormat (T04): html carries each formula drawn, md as its text — the md read asks
 // the crop door for nothing.
 func TestTheRouteAsksForPicturesByFormat(t *testing.T) {
 	skipNoPdftocairo(t)
@@ -488,8 +488,9 @@ func TestTheRouteAsksForPicturesByFormat(t *testing.T) {
 	c, csrf := authedClient(t, ts)
 	dr := uploadPDF(t, ts.URL, c, csrf, "f.pdf", pdf)
 	code, body, _ := exportDocument(t, ts.URL, c, csrf, dr.ID, "format=html")
-	if code != 200 || strings.Count(string(body), `<img class="formula"`) != 8 {
-		t.Errorf("html = %d with %d formula pictures, want 200 and 8", code, strings.Count(string(body), `<img class="formula"`))
+	// As shapes (ADR-263): this page draws nothing a formula's shapes cannot hold, so none is left a picture.
+	if n, img := strings.Count(string(body), `<svg class="formula"`), strings.Count(string(body), `<img class="formula"`); code != 200 || n != 8 || img != 0 {
+		t.Errorf("html = %d with %d formulas as shapes and %d as pictures, want 200, 8 and 0", code, n, img)
 	}
 	code, body, _ = exportDocument(t, ts.URL, c, csrf, dr.ID, "format=md")
 	if code != 200 || strings.Contains(string(body), "data:image/png") || !strings.Contains(string(body), "sin y") {

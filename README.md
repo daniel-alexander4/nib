@@ -1518,7 +1518,9 @@ where the document has them (Word, OpenDocument and the e-book also keep the pic
 text reflows, and a formula in a PDF made with TeX is cut from its page as a picture and set in its sentence, with
 its text as the picture's description, in the web page, the e-book, Word, OpenDocument and PowerPoint: in the web page
 and the e-book it is sized to the text of its line, so it grows with the reader's text size and a formula wider than
-the screen shrinks whole, and in the other three it keeps the size it had on the page. Markdown and plain text keep the formula as its text. Without poppler's `pdftocairo`, or past what one
+the screen shrinks whole, and it is drawn as shapes in the colour of the text around it, so it stays sharp at any size and
+reads in a dark theme, except one that stands on a coloured ground or that the page draws from pictures, which stays a picture
+on white; in the other three it is a picture at the size it had on the page. Markdown and plain text keep the formula as its text. Without poppler's `pdftocairo`, or past what one
 export will cut, a formula is kept as its text in every format, marked as a formula by a class in the web page and the
 e-book and by a style in Word and OpenDocument. Maths a PDF draws as shapes rather than letters, as some e-book makers do, is kept as a picture in its sentence too, described as "formula, not readable as text"; a displayed formula drawn that way is not found); **Pictures in the document
 (ZIP)** bundles the pictures inside the PDF into a zip — JPEGs come out as-is, other images are

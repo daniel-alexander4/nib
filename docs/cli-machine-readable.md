@@ -41,7 +41,7 @@ and a new one is an addition. The ones there are:
 
 - `images-stdout` — `nib images IN --out-dir -` writes the pictures to stdout as the stream below. A nib without the key has neither.
 - `export-formula-pictures` — `nib export` writes each formula of a TeX-made PDF as a picture in `docx`, `odt`, `pptx`, `html` and
-  `epub` (when pdftocairo is found), and counts every formula in its `--json` facts. A nib without the key has no `export` formula keys.
+  `epub` (when pdftocairo is found; in `html` and `epub` it is drawn as shapes in the text's own colour where the page allows, and counted as a picture either way), and counts every formula in its `--json` facts. A nib without the key has no `export` formula keys.
 - `export-title-author` — `nib export` takes `--title` and `--author`. A nib without the key titles every export "Document" and names no author.
 - `export-cover` — `nib export --format epub` takes `--cover IMAGE` and marks that picture as the book's cover.
 - `sign-vault` — `nib sign IN -o OUT --vault` certifies with the vault's own identity, as Finalize does, and prints

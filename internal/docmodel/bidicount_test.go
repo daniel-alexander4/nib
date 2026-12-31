@@ -53,6 +53,8 @@ func TestEveryModelStringIsCountedOrNamed(t *testing.T) {
 		"Meta.Lang": "a language tag the reader sets", "Meta.Dir": "ltr or rtl", "Block.Kind": "an enum", "Block.Dir": "ltr or rtl",
 		"Span.Link": "a destination, judged by xmlw.SafeLink and not by Clean", "Image.Ext": "jpg or png", "Cover.Ext": "jpg or png", "Image.Placeholder": "an enum word",
 		"Math.Outcome": "an enum word from D6's table", "Math.Cause": "an enum word from D6's table",
+		"FormulaMark.D": "path data pdfops wrote from numbers", "FormulaMark.Fill": "currentColor or #rrggbb", "FormulaMark.Stroke": "currentColor or #rrggbb",
+		"FormulaMark.Cap": "an SVG enum word", "FormulaMark.Join": "an SVG enum word",
 		"Math.Parse": "an enum word: the parser's causes (D6's four and parser-panic)",
 	}
 	// A tree's text is read by no writer until one is given the outcome that carries it (PLAN-pdf-maths P03.S01; P04 was

@@ -51,6 +51,8 @@ type FormulaRequest struct {
 	// NoRegion says the read found no region of the page for this formula (a tree formula the join gave none): the
 	// door cuts nothing and answers alt-only, cause `no-region` — never a crop of something wider than the formula.
 	NoRegion bool
+	// Shape asks for the formula as shapes (ADR-263), which a page that cannot be read so answers with a picture.
+	Shape bool
 }
 
 // FormulaCrop is the door's answer for one request: Outcome is docmodel.MathOutcomePicture with the picture, or
@@ -64,6 +66,8 @@ type FormulaCrop struct {
 	Width, Height              int
 	WidthPt, HeightPt, DepthPt float64
 	EmPt                       float64
+	// Shape is the formula as shapes, for a request that asked and a page that could be read so; Data is nil then.
+	Shape *docmodel.FormulaShape
 }
 
 const (
@@ -207,6 +211,11 @@ func CropFormulas(ctx context.Context, pdf []byte, pages []ExportPage, reqs []Fo
 	pageFailed := map[int]bool{}
 	pageAt := 0
 	var pageImg image.Image
+	// A page asked for as shapes is written once as SVG (shapes, for page shapesAt; nil where it could not be). A page
+	// that cannot costs its formulas nothing — they are cut as pictures below — and counts towards no K: three pages in a
+	// row the TOOL failed on, and shapes are not asked for again.
+	shapesAt, shapesFailed := 0, 0
+	var shapes *pageSVG
 	makeDir := func() error {
 		if dir != nil {
 			return nil
@@ -243,7 +252,7 @@ func CropFormulas(ctx context.Context, pdf []byte, pages []ExportPage, reqs []Fo
 			continue
 		}
 		// A region of the page already drawn starts no process, so only the time budget is asked of it.
-		drawn := pageImg != nil && pageAt == rq.Page
+		drawn := pageImg != nil && pageAt == rq.Page || rq.Shape && shapes != nil && shapesAt == rq.Page
 		if (!drawn && asked >= formulaCropCount) || spent >= formulaCropWall {
 			floor(i, docmodel.MathCauseOverExportBudget)
 			continue
@@ -271,6 +280,41 @@ func CropFormulas(ctx context.Context, pdf []byte, pages []ExportPage, reqs []Fo
 		}
 		if dirFailed {
 			floor(i, docmodel.MathCauseToolFailed)
+			continue
+		}
+		if rq.Shape && shapesAt != rq.Page && shapesFailed < formulaCropStopAfter {
+			asked++
+			var err error
+			shapesAt = rq.Page
+			shapes, err = shapesOfPage(ctx, exe, dir, in, rq.Page, pg.Width, pg.Height, &spent)
+			if cerr := ctx.Err(); cerr != nil {
+				return nil, cerr
+			}
+			switch {
+			case err == nil || errors.Is(err, errShapeRefused):
+				shapesFailed = 0
+			case errors.Is(err, ErrShuttingDown):
+				return nil, err
+			default:
+				shapesFailed++
+			}
+		}
+		if rq.Shape && shapesAt == rq.Page && shapes != nil {
+			began := time.Now()
+			const k = 72.0 / formulaCropDPI
+			s, ok := shapes.cut(float64(x)*k, float64(y)*k, float64(x+w)*k, float64(y+h)*k)
+			spent += time.Since(began)
+			if ok && shapeWeight(s) <= left {
+				left -= shapeWeight(s)
+				c := pictureOf(nil, w, h, pg, rq)
+				s.WidthPt, s.HeightPt = c.WidthPt, c.HeightPt
+				c.Shape = s
+				out[i] = c
+				continue
+			}
+		}
+		if !(pageImg != nil && pageAt == rq.Page) && asked >= formulaCropCount { // the page's shapes may have spent the last process
+			floor(i, docmodel.MathCauseOverExportBudget)
 			continue
 		}
 		if perPage[rq.Page] >= formulaPageCount && !pageFailed[rq.Page] && pageAt != rq.Page {

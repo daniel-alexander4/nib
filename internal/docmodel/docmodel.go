@@ -52,6 +52,9 @@ type Math struct {
 	// Picture is the formula cut from its page (P02.S02b), set when Outcome is MathOutcomePicture: a PNG sized in points
 	// (Image.WidthPt, HeightPt). Its alt text is the span's Text — the picture carries no text of its own.
 	Picture *Image
+	// Shape is the same answer as shapes (ADR-263), set INSTEAD of Picture where the caller's format writes SVG and the
+	// page could be read as shapes; the outcome is MathOutcomePicture either way.
+	Shape *FormulaShape
 	// DepthPt is how far an inline formula's picture reaches below the line's baseline, in points: a writer lowers the
 	// picture by it so the formula sits on the line. 0 for a display.
 	DepthPt float64

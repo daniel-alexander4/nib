@@ -47,8 +47,15 @@ func Write(ctx context.Context, doc docmodel.Document) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	if len(doc.Blocks) == 0 || !hasContent(body, len(pics)) {
+	// Formulas drawn in the text (ADR-263): `<svg` is markup only the writer makes, every word of the document being
+	// escaped. The manifest must say a content document holds SVG, and its references need the xlink prefix.
+	drawn := strings.Contains(body, "<svg")
+	if len(doc.Blocks) == 0 || !drawn && !hasContent(body, len(pics)) {
 		return nil, nil
+	}
+	svgNS, svgProp := "", ""
+	if drawn {
+		svgNS, svgProp = ` xmlns:xlink="http://www.w3.org/1999/xlink"`, ` properties="svg"`
 	}
 	title := xmlw.Title(doc.Meta)
 	lang := xmlw.LangTag(doc.Meta.Lang)
@@ -57,7 +64,7 @@ func Write(ctx context.Context, doc docmodel.Document) ([]byte, error) {
 		dir = ` dir="rtl"`
 	}
 
-	content := hdr + `<html ` + xhtmlNS + ` lang="` + xmlw.Esc(lang) + `" xml:lang="` + xmlw.Esc(lang) + `"` + dir + `><head><meta charset="utf-8"/><title>` +
+	content := hdr + `<html ` + xhtmlNS + svgNS + ` lang="` + xmlw.Esc(lang) + `" xml:lang="` + xmlw.Esc(lang) + `"` + dir + `><head><meta charset="utf-8"/><title>` +
 		xmlw.Esc(title) + `</title><style>` + style + `</style></head><body>` + "\n" + body + `</body></html>` + "\n"
 
 	var nav strings.Builder
@@ -77,7 +84,7 @@ func Write(ctx context.Context, doc docmodel.Document) ([]byte, error) {
 	nav.WriteString(`</ol></nav></body></html>` + "\n")
 
 	var man strings.Builder
-	man.WriteString(`<item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/><item id="content" href="content.xhtml" media-type="application/xhtml+xml"/>`)
+	man.WriteString(`<item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/><item id="content" href="content.xhtml" media-type="application/xhtml+xml"` + svgProp + `/>`)
 	var entries []ziputil.Entry
 	coverMeta := ""
 	if c := doc.Meta.Cover; c != nil {
