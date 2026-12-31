@@ -3533,9 +3533,13 @@ Upstream: <https://github.com/adobe-type-tools/agl-aglfn>.
 
 ## TeX glyph names (from pdf.js)
 
-Vendored under `internal/fontcode/texnames/`: 121 glyph names and
+Vendored as `internal/fontcode/texnames/glyphs.txt`: 121 glyph names and
 their code points, taken from pdf.js 6.1.200's `src/core/glyphlist.js`. Copyright the Mozilla Foundation,
 licensed under the Apache License, Version 2.0 (text in the pdf.js section of this file).
+
+`internal/fontcode/texnames/mathabx.txt` beside it is Nib's own table. Which symbol stands at which place in
+the mathabx fonts was read from that package's declarations, `mathabx.dcl` by Anthony Phan (CTAN: mathabx); no
+part of the package or its fonts is distributed with Nib's program.
 
 ---
 

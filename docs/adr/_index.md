@@ -1150,3 +1150,5 @@ home today.
   — extends ADR-012/143/248: a `FormatVersion` bump keeps the old preimage for readers that only look back; `testdata/format4` is the frozen ceremony that holds it; the ceremony-copy route answers `older-nib`/`newer-nib`, not `record-invalid`
 - [ADR-263](263-a-formula-in-the-web-page-and-the-book-is-drawn-as-shapes.md) — **A formula in the web page and the e-book is drawn as shapes, in the reader's own text colour**
   — extends ADR-230/253: a page is written once as SVG, read through an allowlist into numbers and cut in memory; inline `<svg>` with `currentColor`, each glyph's outline once per document; what cannot be shapes stays a picture; Word, OpenDocument and PowerPoint keep the PNG
+- [ADR-264](264-a-mathabx-glyph-is-read-by-what-it-draws.md) — **A mathabx glyph is read by what it draws, not by its name**
+  — extends ADR-226/228: the package's fonts name `=` as a quotation mark and pdfTeX's `/ToUnicode` repeats it; `texnames/mathabx.txt` keyed by face and glyph name is asked first, in those faces only; three maths-face rows; the checker unchanged; the window's own find is pdf.js's and stays wrong

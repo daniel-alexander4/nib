@@ -98,6 +98,9 @@ var mathFaceRows = []struct {
 	{"pazomathblackboardbold", mathSymbols, "mathpazo's \\mathbb (PazoMathBlackboardBold; measured: 2605.18304's ℂ, /pending 1012)"},
 	{"pazomathitalic", mathLetters, "mathpazo's italic Greek (PazoMath-Italic; measured: 2605.18304's δ, π, /pending 1012)"},
 	{"pazomath", mathLetters, "mathpazo's upright Greek and symbols (PazoMath; measured: 2605.18304's Λ, /pending 1012)"},
+	{"texmatha", mathSymbols, "mathabx's operators, relations and brackets (TeX-matha10; measured: 2405.12009, /pending 1041)"},
+	{"texmathb", mathSymbols, "mathabx's rarer symbols (TeX-mathb10; measured: 2405.12009, /pending 1041)"},
+	{"texmathx", mathExtension, "mathabx's big operators and delimiters, hanging as CMEX's do (TeX-mathx10; measured: 2405.12009, /pending 1041)"},
 	{"stmary", mathSymbols, "St Mary Road symbols (stmaryrd; measured: 2605.18304, /pending 1012)"},
 }
 

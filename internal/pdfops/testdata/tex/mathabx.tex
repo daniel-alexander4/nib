@@ -1,0 +1,11 @@
+% The same document with mathabx's symbols (/pending 1041, ADR-264): the package's Type 1 fonts name every glyph wrongly,
+% so the ToUnicode map pdfTeX writes says `=` is a quotation mark. Built by pdflatex (TeX Live 2023) with
+% SOURCE_DATE_EPOCH=0 FORCE_SOURCE_DATE=1.
+\pdfgentounicode=1
+\input{glyphtounicode}
+\pdfmapfile{+mathabx.map}
+\documentclass{article}
+\usepackage{mathabx}
+\begin{document}
+\input{body}
+\end{document}

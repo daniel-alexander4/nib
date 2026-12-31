@@ -1,0 +1,778 @@
+# What the glyphs of TeX's mathabx fonts are (TeX-matha*, TeX-mathb*, TeX-mathx*). The fonts' own glyph names are wrong:
+# the converter that made the Type 1 files named every slot as the T1 text encoding does, so the equals sign is called
+# `quotedblleft` and pdfTeX's ToUnicode map, made from the names, says it is a quotation mark (ADR-264).
+#
+# Written by hand from the package's own symbol declarations (mathabx.dcl, May 18, 2005) and, for the sized delimiters and
+# their pieces, from a chart of the font. One glyph a line, every slot of every face: a line with no
+# code point is a glyph with no character of its own in Unicode (or none the package names), which is counted as unread —
+# never read by its wrong name. The last field is the TeX command, for the reader of this file.
+#
+# family;slot;the name the font gives it;code points;command
+a;0;grave;002B;+
+a;1;acute;2212;-
+a;2;circumflex;00D7;\times
+a;3;tilde;00F7;\div
+a;4;dieresis;22C5;\cdotp
+a;5;hungarumlaut;25E6;\circ
+a;6;ring;2217;*
+a;7;caron;;\coasterisk
+a;8;breve;00B1;\pm
+a;9;macron;2213;\mp
+a;10;dotaccent;22C9;\ltimes
+a;11;cedilla;22CA;\rtimes
+a;12;ogonek;22C4;\diamond
+a;13;quotesinglbase;2022;\bullet
+a;14;guilsinglleft;22C6;\star
+a;15;guilsinglright;2736;\varstar
+a;16;quotedblleft;003D;=
+a;17;quotedblright;2261;\equiv
+a;18;quotedblbase;223C;\sim
+a;19;guillemotleft;2248;\approx
+a;20;guillemotright;2243;\simeq
+a;21;endash;2245;\cong
+a;22;emdash;224D;\asymp
+a;23;cwm;2223;\divides
+a;24;perthousand;2260;\neq
+a;25;dotlessi;2262;\notequiv
+a;26;dotlessj;2241;\nsim
+a;27;ff;2249;\napprox
+a;28;fi;2244;\nsimeq
+a;29;fl;2247;\ncong
+a;30;ffi;226D;\notasymp
+a;31;ffl;2224;\notdivides
+a;32;visualspace;00AC;\neg
+a;33;exclam;226A;\ll
+a;34;quotedbl;226B;\gg
+a;35;numbersign;0023;\hash
+a;36;dollar;22A2;\vdash
+a;37;percent;22A3;\dashv
+a;38;ampersand;22AC;\nvdash
+a;39;quoteright;22A3 0338;\ndashv
+a;40;parenleft;22A8;\vDash
+a;41;parenright;2AE4;\Dashv
+a;42;asterisk;22AD;\nvDash
+a;43;plus;2AE4 0338;\nDashv
+a;44;comma;22A9;\Vdash
+a;45;hyphen;2AE3;\dashV
+a;46;period;22AE;\nVdash
+a;47;slash;2AE3 0338;\ndashV
+a;48;zero;00B0;\degree
+a;49;one;2032;\prime
+a;50;two;2033;\second
+a;51;three;2034;\third
+a;52;four;2057;\fourth
+a;53;five;266D;\flat
+a;54;six;266E;\natural
+a;55;seven;266F;\sharp
+a;56;eight;221E;\infty
+a;57;nine;221D;\propto
+a;58;colon;2020;\dagger
+a;59;semicolon;2021;\ddagger
+a;60;less;2211;\ssum
+a;61;equal;220F;\sprod
+a;62;greater;2210;\amalg
+a;63;question;221A;\sqrtsign
+a;64;at;2200;\forall
+a;65;A;2201;\complement
+a;66;B;2202;\partial
+a;67;C;2202 0338;\partialslash
+a;68;D;2203;\exists
+a;69;E;2204;\nexists
+a;70;F;2132;\Finv
+a;71;G;2141;\Game
+a;72;H;2205;\emptyset
+a;73;I;2300;\diameter
+a;74;J;22A4;\top
+a;75;K;22A5;\bot
+a;76;L;22A4 0338;\nottop
+a;77;M;22A5 0338;\notbot
+a;78;N;22CF;\curlywedge
+a;79;O;22CE;\curlyvee
+a;80;P;2208;\in
+a;81;Q;220B;\owns
+a;82;R;2209;\notin
+a;83;S;220C;\notowner
+a;84;T;2209;\varnotin
+a;85;U;220C;\varnotowner
+a;86;V;22F6;\barin
+a;87;W;22FD;\ownsbar
+a;88;X;2229;\cap
+a;89;Y;222A;\cup
+a;90;Z;228E;\uplus
+a;91;bracketleft;2293;\sqcap
+a;92;backslash;2294;\sqcup
+a;93;bracketright;;\squplus
+a;94;asciicircum;2227;\wedge
+a;95;underscore;2228;\vee
+a;96;quoteleft;2295;\oplus
+a;97;a;2296;\ominus
+a;98;b;2297;\otimes
+a;99;c;2A38;\odiv
+a;100;d;2299;\odot
+a;101;e;229A;\ocirc
+a;102;f;229B;\oasterisk
+a;103;g;;\ocoasterisk
+a;104;h;;\oleft
+a;105;i;;\oright
+a;106;j;;\otop
+a;107;k;;\obot
+a;108;l;25CB;\ovoid
+a;109;m;2298;\oslash
+a;110;n;29B8;\obackslash
+a;111;o;;\otriangleup
+a;112;p;0028;(
+a;113;q;0029;)
+a;114;r;005B;[
+a;115;s;005D;]
+a;116;t;007B;\lbrace
+a;117;u;007D;\rbrace
+a;118;v;27E6;\ldbrack
+a;119;w;27E7;\rdbrack
+a;120;x;27E8;\langle
+a;121;y;27E9;\rangle
+a;122;z;2216;\setminus
+a;123;braceleft;002F;/
+a;124;bar;007C;|
+a;125;braceright;2016;\Vert
+a;126;asciitilde;2980;\vvvert
+a;127;sfthyphen;0338;\notsign
+a;128;Abreve;2282;\subset
+a;129;Aogonek;2283;\supset
+a;130;Cacute;2284;\nsubset
+a;131;Ccaron;2285;\nsupset
+a;132;Dcaron;2286;\subseteq
+a;133;Ecaron;2287;\supseteq
+a;134;Eogonek;2288;\nsubseteq
+a;135;Gbreve;2289;\nsupseteq
+a;136;Lacute;228A;\subsetneq
+a;137;Lcaron;228B;\supsetneq
+a;138;Lslash;228A;\varsubsetneq
+a;139;Nacute;228B;\varsupsetneq
+a;140;Ncaron;2AC5;\subseteqq
+a;141;Eng;2AC6;\supseteqq
+a;142;Ohungarumlaut;2AC5 0338;\nsubseteqq
+a;143;Racute;2AC6 0338;\nsupseteqq
+a;144;Rcaron;2ACB;\subsetneqq
+a;145;Sacute;2ACC;\supsetneqq
+a;146;Scaron;2ACB;\varsubsetneqq
+a;147;Scedilla;2ACC;\varsupsetneqq
+a;148;Tcaron;22D0;\Subset
+a;149;Tcedilla;22D1;\Supset
+a;150;Uhungarumlaut;22D0 0338;\nSubset
+a;151;Uring;22D1 0338;\nSupset
+a;152;Ydieresis;22B2;\triangleleft
+a;153;Zacute;22B3;\triangleright
+a;154;Zcaron;22EA;\ntriangleleft
+a;155;Zdotaccent;22EB;\ntriangleright
+a;156;IJ;22B4;\trianglelefteq
+a;157;Idotaccent;22B5;\trianglerighteq
+a;158;dcroat;22EC;\ntrianglelefteq
+a;159;section;22ED;\ntrianglerighteq
+a;160;abreve;003C;<
+a;161;aogonek;003E;>
+a;162;cacute;226E;\nless
+a;163;ccaron;226F;\ngtr
+a;164;dcaron;2264;\leq
+a;165;ecaron;2265;\geq
+a;166;eogonek;2270;\nleq
+a;167;gbreve;2271;\ngeq
+a;168;lacute;2264;\varleq
+a;169;lcaron;2265;\vargeq
+a;170;lslash;2270;\nvarleq
+a;171;nacute;2271;\nvargeq
+a;172;ncaron;2A87;\lneq
+a;173;eng;2A88;\gneq
+a;174;ohungarumlaut;2266;\leqq
+a;175;racute;2267;\geqq
+a;176;rcaron;2266 0338;\nleqq
+a;177;sacute;2267 0338;\ngeqq
+a;178;scaron;2268;\lneqq
+a;179;scedilla;2269;\gneqq
+a;180;tcaron;2268;\lvertneqq
+a;181;tcedilla;2269;\gvertneqq
+a;182;uhungarumlaut;2A95;\eqslantless
+a;183;uring;2A96;\eqslantgtr
+a;184;ydieresis;2A95 0338;\neqslantless
+a;185;zacute;2A96 0338;\neqslantgtr
+a;186;zcaron;2276;\lessgtr
+a;187;zdotaccent;2277;\gtrless
+a;188;ij;22DA;\lesseqgtr
+a;189;exclamdown;22DB;\gtreqless
+a;190;questiondown;2A8B;\lesseqqgtr
+a;191;sterling;2A8C;\gtreqqless
+a;192;Agrave;2272;\lesssim
+a;193;Aacute;2273;\gtrsim
+a;194;Acircumflex;2274;\nlesssim
+a;195;Atilde;2275;\ngtrsim
+a;196;Adieresis;22E6;\lnsim
+a;197;Aring;22E7;\gnsim
+a;198;AE;2A85;\lessapprox
+a;199;Ccedilla;2A86;\gtrapprox
+a;200;Egrave;2A85 0338;\nlessapprox
+a;201;Eacute;2A86 0338;\ngtrapprox
+a;202;Ecircumflex;2A89;\lnapprox
+a;203;Edieresis;2A8A;\gnapprox
+a;204;Igrave;22D6;\lessdot
+a;205;Iacute;22D7;\gtrdot
+a;206;Icircumflex;22D8;\lll
+a;207;Idieresis;22D9;\ggg
+a;208;Eth;2190;\leftarrow
+a;209;Ntilde;2192;\rightarrow
+a;210;Ograve;2191;\uparrow
+a;211;Oacute;2193;\downarrow
+a;212;Ocircumflex;2196;\nwarrow
+a;213;Otilde;2197;\nearrow
+a;214;Odieresis;2199;\swarrow
+a;215;OE;2198;\searrow
+a;216;Oslash;2194;\leftrightarrow
+a;217;Ugrave;2195;\updownarrow
+a;218;Uacute;219A;\nleftarrow
+a;219;Ucircumflex;219B;\nrightarrow
+a;220;Udieresis;21AE;\nleftrightarrow
+a;221;Yacute;2212;\relbar
+a;222;Thorn;21A6;\mapstochar
+a;223;SS;21A4;\mapsfromchar
+a;224;agrave;21BC;\leftharpoonup
+a;225;aacute;21C0;\rightharpoonup
+a;226;acircumflex;21BD;\leftharpoondown
+a;227;atilde;21C1;\rightharpoondown
+a;228;adieresis;21BF;\upharpoonleft
+a;229;aring;21C3;\downharpoonleft
+a;230;ae;21BE;\upharpoonright
+a;231;ccedilla;21C2;\downharpoonright
+a;232;egrave;21CB;\leftrightharpoons
+a;233;eacute;21CC;\rightleftharpoons
+a;234;ecircumflex;296E;\updownharpoons
+a;235;edieresis;296F;\downupharpoons
+a;236;igrave;;
+a;237;iacute;;
+a;238;icircumflex;;
+a;239;idieresis;;
+a;240;eth;21D0;\Leftarrow
+a;241;ntilde;21D2;\Rightarrow
+a;242;ograve;21D1;\Uparrow
+a;243;oacute;21D3;\Downarrow
+a;244;ocircumflex;21D4;\Leftrightarrow
+a;245;otilde;21D5;\Updownarrow
+a;246;odieresis;21CD;\nLeftarrow
+a;247;oe;21CF;\nRightarrow
+a;248;oslash;21CE;\nLeftrightarrow
+a;249;ugrave;003D;\Relbar
+a;250;uacute;2907;\Mapstochar
+a;251;ucircumflex;2906;\Mapsfromchar
+a;252;udieresis;;
+a;253;yacute;;
+a;254;thorn;;
+a;255;germandbls;;
+b;0;grave;2214;\dotplus
+b;1;acute;2238;\dotdiv
+b;2;circumflex;;\dottimes
+b;3;tilde;;\divdot
+b;4;dieresis;;\udot
+b;5;hungarumlaut;25A1;\square
+b;6;ring;2217;\Asterisk
+b;7;caron;;\coAsterisk
+b;8;breve;;\circplus
+b;9;macron;;\pluscirc
+b;10;dotaccent;;\convolution
+b;11;cedilla;22C7;\divideontimes
+b;12;ogonek;2B25;\blackdiamond
+b;13;quotesinglbase;25AA;\sqbullet
+b;14;guilsinglleft;2605;\bigstar
+b;15;guilsinglright;2736;\bigvarstar
+b;16;quotedblleft;2250;\topdoteq
+b;17;quotedblright;2A66;\botdoteq
+b;18;quotedblbase;2251;\dotseq
+b;19;guillemotleft;2253;\risingdotseq
+b;20;guillemotright;2252;\fallingdotseq
+b;21;endash;2254;\coloneq
+b;22;emdash;2255;\eqcolon
+b;23;cwm;224F;\bumpedeq
+b;24;perthousand;2A6F;\eqbumped
+b;25;dotlessi;224E;\Bumpedeq
+b;26;dotlessj;2257;\circeq
+b;27;ff;2256;\eqcirc
+b;28;fi;225C;\triangleq
+b;29;fl;2259;\corresponds
+b;30;ffi;;
+b;31;ffl;;
+b;32;visualspace;226C;\between
+b;33;exclam;2323;\smile
+b;34;quotedbl;2322;\frown
+b;35;numbersign;;\varhash
+b;36;dollar;22CB;\leftthreetimes
+b;37;percent;22CC;\rightthreetimes
+b;38;ampersand;22D4;\pitchfork
+b;39;quoteright;22C8;\bowtie
+b;40;parenleft;22AB;\VDash
+b;41;parenright;2AE5;\DashV
+b;42;asterisk;22AF;\nVDash
+b;43;plus;2AE5 0338;\nDashV
+b;44;comma;22AA;\Vvdash
+b;45;hyphen;;\dashVv
+b;46;period;22AA 0338;\nVvash
+b;47;slash;;\ndashVv
+b;48;zero;;
+b;49;one;;
+b;50;two;;
+b;51;three;;
+b;52;four;;
+b;53;five;;
+b;54;six;2234;\therefore
+b;55;seven;2235;\because
+b;56;eight;02DA;\ring
+b;57;nine;02D9;\dot
+b;58;colon;00A8;\ddot
+b;59;semicolon;20DB;\dddot
+b;60;less;20DC;\ddddot
+b;61;equal;2220;\angle
+b;62;greater;2221;\measuredangle
+b;63;question;2222;\sphericalangle
+b;64;at;2609;\Sun
+b;65;A;263F;\Mercury
+b;66;B;2640;\Venus
+b;67;C;2295;\Earth
+b;68;D;2642;\Mars
+b;69;E;2643;\Jupiter
+b;70;F;2644;\Saturn
+b;71;G;26E2;\Uranus
+b;72;H;2646;\Neptune
+b;73;I;2647;\Pluto
+b;74;J;2641;\varEarth
+b;75;K;263E;\leftmoon
+b;76;L;263D;\rightmoon
+b;77;M;25CB;\fullmoon
+b;78;N;25CF;\newmoon
+b;79;O;;\rip
+b;80;P;2648;\Aries
+b;81;Q;2649;\Taurus
+b;82;R;264A;\Gemini
+b;83;S;;
+b;84;T;264C;\Leo
+b;85;U;;
+b;86;V;264E;\Libra
+b;87;W;264F;\Scorpio
+b;88;X;22BC;\barwedge
+b;89;Y;22BB;\veebar
+b;90;Z;2A5E;\doublebarwedge
+b;91;bracketleft;;\veedoublebar
+b;92;backslash;22D2;\doublecap
+b;93;bracketright;22D3;\doublecup
+b;94;asciicircum;2A4E;\sqdoublecap
+b;95;underscore;2A4F;\sqdoublecup
+b;96;quoteleft;229E;\boxplus
+b;97;a;229F;\boxminus
+b;98;b;22A0;\boxtimes
+b;99;c;;\boxdiv
+b;100;d;22A1;\boxdot
+b;101;e;29C7;\boxcirc
+b;102;f;29C6;\boxasterisk
+b;103;g;;\boxcoasterisk
+b;104;h;;\boxleft
+b;105;i;;\boxright
+b;106;j;;\boxtop
+b;107;k;;\boxbot
+b;108;l;25A1;\boxvoid
+b;109;m;29C4;\boxslash
+b;110;n;29C5;\boxbackslash
+b;111;o;29CA;\boxtriangleup
+b;112;p;27EE;\lgroup
+b;113;q;27EF;\rgroup
+b;114;r;2308;\lceil
+b;115;s;2309;\rceil
+b;116;t;230A;\lfloor
+b;117;u;230B;\rfloor
+b;118;v;;\lcorners
+b;119;w;;\rcorners
+b;120;x;231C;\ulcorner
+b;121;y;231D;\urcorner
+b;122;z;231E;\llcorner
+b;123;braceleft;231F;\lrcorner
+b;124;bar;;
+b;125;braceright;;
+b;126;asciitilde;007C;\thickvert
+b;127;sfthyphen;0338;\varnotsign
+b;128;Abreve;228F;\sqsubset
+b;129;Aogonek;2290;\sqsupset
+b;130;Cacute;228F 0338;\nsqsubset
+b;131;Ccaron;2290 0338;\nsqsupset
+b;132;Dcaron;2291;\sqsubseteq
+b;133;Ecaron;2292;\sqsupseteq
+b;134;Eogonek;22E2;\nsqsubseteq
+b;135;Gbreve;22E3;\nsqsupseteq
+b;136;Lacute;22E4;\sqsubsetneq
+b;137;Lcaron;22E5;\sqsupsetneq
+b;138;Lslash;22E4;\varsqsubsetneq
+b;139;Nacute;22E5;\varsqsupsetneq
+b;140;Ncaron;;\sqsubseteqq
+b;141;Eng;;\sqsupseteqq
+b;142;Ohungarumlaut;;\nsqsubseteqq
+b;143;Racute;;\nsqsupseteqq
+b;144;Rcaron;;\sqsubsetneqq
+b;145;Sacute;;\sqsupsetneqq
+b;146;Scaron;;\varsqsubsetneqq
+b;147;Scedilla;;\varsqsupsetneqq
+b;148;Tcaron;;\sqSubset
+b;149;Tcedilla;;\sqSupset
+b;150;Uhungarumlaut;;\nsqSubset
+b;151;Uring;;\nsqSupset
+b;152;Ydieresis;25B5;\smalltriangleup
+b;153;Zacute;25BF;\smalltriangledown
+b;154;Zcaron;25C3;\smalltriangleleft
+b;155;Zdotaccent;25B9;\smalltriangleright
+b;156;IJ;25B4;\blacktriangleup
+b;157;Idotaccent;25BE;\blacktriangledown
+b;158;dcroat;25C2;\blacktriangleleft
+b;159;section;25B8;\blacktriangleright
+b;160;abreve;227A;\prec
+b;161;aogonek;227B;\succ
+b;162;cacute;2280;\nprec
+b;163;ccaron;2281;\nsucc
+b;164;dcaron;227C;\preccurlyeq
+b;165;ecaron;227D;\succcurlyeq
+b;166;eogonek;22E0;\npreccurlyeq
+b;167;gbreve;22E1;\nsucccurlyeq
+b;168;lacute;2AAF;\preceq
+b;169;lcaron;2AB0;\succeq
+b;170;lslash;2AAF 0338;\npreceq
+b;171;nacute;2AB0 0338;\nsucceq
+b;172;ncaron;2AB1;\precneq
+b;173;eng;2AB2;\succneq
+b;174;ohungarumlaut;;
+b;175;racute;;
+b;176;rcaron;;
+b;177;sacute;;
+b;178;scaron;;
+b;179;scedilla;;
+b;180;tcaron;;
+b;181;tcedilla;;
+b;182;uhungarumlaut;22DE;\curlyeqprec
+b;183;uring;22DF;\curlyeqsucc
+b;184;ydieresis;22DE 0338;\ncurlyeqprec
+b;185;zacute;22DF 0338;\ncurlyeqsucc
+b;186;zcaron;;
+b;187;zdotaccent;;
+b;188;ij;;
+b;189;exclamdown;;
+b;190;questiondown;;
+b;191;sterling;;
+b;192;Agrave;227E;\precsim
+b;193;Aacute;227F;\succsim
+b;194;Acircumflex;227E 0338;\nprecsim
+b;195;Atilde;227F 0338;\nsuccsim
+b;196;Adieresis;22E8;\precnsim
+b;197;Aring;22E9;\succnsim
+b;198;AE;2AB7;\precapprox
+b;199;Ccedilla;2AB8;\succapprox
+b;200;Egrave;2AB7 0338;\nprecapprox
+b;201;Eacute;2AB8 0338;\nsuccapprox
+b;202;Ecircumflex;2AB9;\precnapprox
+b;203;Edieresis;2ABA;\succnapprox
+b;204;Igrave;;
+b;205;Iacute;;
+b;206;Icircumflex;2ABB;\llcurly
+b;207;Idieresis;2ABC;\ggcurly
+b;208;Eth;21C7;\leftleftarrows
+b;209;Ntilde;21C9;\rightrightarrows
+b;210;Ograve;21C8;\upuparrows
+b;211;Oacute;21CA;\downdownarrows
+b;212;Ocircumflex;21C6;\leftrightarrows
+b;213;Otilde;21C4;\rightleftarrows
+b;214;Odieresis;21C5;\updownarrows
+b;215;OE;21F5;\downuparrows
+b;216;Oslash;2962;\leftleftharpoons
+b;217;Ugrave;2964;\rightrightharpoons
+b;218;Uacute;2963;\upupharpoons
+b;219;Ucircumflex;2965;\downdownharpoons
+b;220;Udieresis;296A;\leftbarharpoon
+b;221;Yacute;296C;\rightbarharpoon
+b;222;Thorn;296B;\barleftharpoon
+b;223;SS;296D;\barrightharpoon
+b;224;agrave;294A;\leftrightharpoon
+b;225;aacute;294B;\rightleftharpoon
+b;226;acircumflex;21A9;\rhook
+b;227;atilde;21AA;\lhook
+b;228;adieresis;2571;\diagup
+b;229;aring;2572;\diagdown
+b;230;ae;;
+b;231;ccedilla;;
+b;232;egrave;21B0;\Lsh
+b;233;eacute;21B1;\Rsh
+b;234;ecircumflex;21B2;\dlsh
+b;235;edieresis;21B3;\drsh
+b;236;igrave;21AB;\looparrowleft
+b;237;iacute;21AC;\looparrowright
+b;238;icircumflex;;\looparrowdownleft
+b;239;idieresis;;\looparrowdownright
+b;240;eth;21B6;\curvearrowleft
+b;241;ntilde;21B7;\curvearrowright
+b;242;ograve;;\curvearrowleftright
+b;243;oacute;;\curvearrowbotleft
+b;244;ocircumflex;;\curvearrowbotright
+b;245;otilde;;\curvearrowbotleftright
+b;246;odieresis;21BA;\circlearrowleft
+b;247;oe;21BB;\circlearrowright
+b;248;oslash;21DC;\leftsquigarrow
+b;249;ugrave;21DD;\rightsquigarrow
+b;250;uacute;21AD;\leftrightsquigarrow
+b;251;ucircumflex;;
+b;252;udieresis;;\lefttorightarrow
+b;253;yacute;;\righttoleftarrow
+b;254;thorn;;\uptodownarrow
+b;255;germandbls;;\downtouparrow
+x;0;grave;0028;( size 1
+x;1;acute;0028;( size 2
+x;2;circumflex;0028;( size 3
+x;3;tilde;0028;( size 4
+x;4;dieresis;239B;( top
+x;5;hungarumlaut;239D;( bottom
+x;6;ring;239C;( extender
+x;7;caron;007C;\vert extender
+x;8;breve;0029;) size 1
+x;9;macron;0029;) size 2
+x;10;dotaccent;0029;) size 3
+x;11;cedilla;0029;) size 4
+x;12;ogonek;239E;) top
+x;13;quotesinglbase;23A0;) bottom
+x;14;guilsinglleft;239F;) extender
+x;15;guilsinglright;2016;\Vert extender
+x;16;quotedblleft;005B;[ size 1
+x;17;quotedblright;005B;[ size 2
+x;18;quotedblbase;005B;[ size 3
+x;19;guillemotleft;005B;[ size 4
+x;20;guillemotright;23A1;[ top
+x;21;endash;23A3;[ bottom
+x;22;emdash;23A2;[ extender
+x;23;cwm;2980;\vvvert extender
+x;24;perthousand;005D;] size 1
+x;25;dotlessi;005D;] size 2
+x;26;dotlessj;005D;] size 3
+x;27;ff;005D;] size 4
+x;28;fi;23A4;] top
+x;29;fl;23A6;] bottom
+x;30;ffi;23A5;] extender
+x;31;ffl;007C;\thickvert extender
+x;32;visualspace;007B;\lbrace size 1
+x;33;exclam;007B;\lbrace size 2
+x;34;quotedbl;007B;\lbrace size 3
+x;35;numbersign;007B;\lbrace size 4
+x;36;dollar;23A7;\lbrace top
+x;37;percent;23A9;\lbrace bottom
+x;38;ampersand;23A8;\lbrace middle
+x;39;quoteright;23AA;brace extender
+x;40;parenleft;007D;\rbrace size 1
+x;41;parenright;007D;\rbrace size 2
+x;42;asterisk;007D;\rbrace size 3
+x;43;plus;007D;\rbrace size 4
+x;44;comma;23AB;\rbrace top
+x;45;hyphen;23AD;\rbrace bottom
+x;46;period;23AC;\rbrace middle
+x;47;slash;23AA;brace extender
+x;48;zero;27E6;\ldbrack size 1
+x;49;one;27E6;\ldbrack size 2
+x;50;two;27E6;\ldbrack size 3
+x;51;three;27E6;\ldbrack size 4
+x;52;four;;
+x;53;five;;
+x;54;six;;
+x;55;seven;;
+x;56;eight;27E7;\rdbrack size 1
+x;57;nine;27E7;\rdbrack size 2
+x;58;colon;27E7;\rdbrack size 3
+x;59;semicolon;27E7;\rdbrack size 4
+x;60;less;;
+x;61;equal;;
+x;62;greater;;
+x;63;question;;
+x;64;at;27E8;\langle size 1
+x;65;A;27E8;\langle size 2
+x;66;B;27E8;\langle size 3
+x;67;C;27E8;\langle size 4
+x;68;D;27E9;\rangle size 1
+x;69;E;27E9;\rangle size 2
+x;70;F;27E9;\rangle size 3
+x;71;G;27E9;\rangle size 4
+x;72;H;005C;\backslash size 1
+x;73;I;005C;\backslash size 2
+x;74;J;005C;\backslash size 3
+x;75;K;005C;\backslash size 4
+x;76;L;002F;/ size 1
+x;77;M;002F;/ size 2
+x;78;N;002F;/ size 3
+x;79;O;002F;/ size 4
+x;80;P;2308;\lceil size 1
+x;81;Q;2308;\lceil size 2
+x;82;R;2308;\lceil size 3
+x;83;S;2308;\lceil size 4
+x;84;T;2309;\rceil size 1
+x;85;U;2309;\rceil size 2
+x;86;V;2309;\rceil size 3
+x;87;W;2309;\rceil size 4
+x;88;X;230A;\lfloor size 1
+x;89;Y;230A;\lfloor size 2
+x;90;Z;230A;\lfloor size 3
+x;91;bracketleft;230A;\lfloor size 4
+x;92;backslash;230B;\rfloor size 1
+x;93;bracketright;230B;\rfloor size 2
+x;94;asciicircum;230B;\rfloor size 3
+x;95;underscore;230B;\rfloor size 4
+x;96;quoteleft;221A;\surd size 1
+x;97;a;221A;\surd size 2
+x;98;b;221A;\surd size 3
+x;99;c;221A;\surd size 4
+x;100;d;221A;\surd size 5
+x;101;e;221A;\sqrt bottom
+x;102;f;;
+x;103;g;;
+x;104;h;;
+x;105;i;;
+x;106;j;;
+x;107;k;;
+x;108;l;;
+x;109;m;;
+x;110;n;;
+x;111;o;;
+x;112;p;02C6;\widehat
+x;113;q;02C7;\widecheck
+x;114;r;02DC;\widetilde
+x;115;s;00AF;\widebar
+x;116;t;20D7;\widearrow
+x;117;u;0311;\wideparen
+x;118;v;27EE;\lgroup
+x;119;w;27EF;\rgroup
+x;120;x;02C6;\widehat size 1
+x;121;y;02C6;\widehat size 2
+x;122;z;02C6;\widehat size 3
+x;123;braceleft;02C6;\widehat size 4
+x;124;bar;02C7;\widecheck size 1
+x;125;braceright;02C7;\widecheck size 2
+x;126;asciitilde;02C7;\widecheck size 3
+x;127;sfthyphen;02C7;\widecheck size 4
+x;128;Abreve;02DC;\widetilde size 1
+x;129;Aogonek;02DC;\widetilde size 2
+x;130;Cacute;02DC;\widetilde size 3
+x;131;Ccaron;02DC;\widetilde size 4
+x;132;Dcaron;00AF;\widebar size 1
+x;133;Ecaron;00AF;\widebar size 2
+x;134;Eogonek;00AF;\widebar size 3
+x;135;Gbreve;00AF;\widebar size 4
+x;136;Lacute;20D7;\widearrow size 1
+x;137;Lcaron;20D7;\widearrow size 2
+x;138;Lslash;20D7;\widearrow size 3
+x;139;Nacute;20D7;\widearrow size 4
+x;140;Ncaron;0311;\wideparen size 1
+x;141;Eng;0311;\wideparen size 2
+x;142;Ohungarumlaut;0311;\wideparen size 3
+x;143;Racute;0311;\wideparen size 4
+x;144;Rcaron;002B;\bigplus
+x;145;Sacute;2A09;\bigtimes
+x;146;Scaron;2201;\bigcomplementop
+x;147;Scedilla;22C2;\bigcap
+x;148;Tcaron;22C3;\bigcup
+x;149;Tcedilla;2A04;\biguplus
+x;150;Uhungarumlaut;2A05;\bigsqcap
+x;151;Uring;2A06;\bigsqcup
+x;152;Ydieresis;;\bigsquplus
+x;153;Zacute;22C0;\bigwedge
+x;154;Zcaron;22C1;\bigvee
+x;155;Zdotaccent;22CF;\bigcurlywedge
+x;156;IJ;22CE;\bigcurlyvee
+x;157;Idotaccent;2191;\uparrow top
+x;158;dcroat;2193;\downarrow bottom
+x;159;section;;
+x;160;abreve;002B;\bigplus display
+x;161;aogonek;2A09;\bigtimes display
+x;162;cacute;2201;\bigcomplementop display
+x;163;ccaron;22C2;\bigcap display
+x;164;dcaron;22C3;\bigcup display
+x;165;ecaron;2A04;\biguplus display
+x;166;eogonek;2A05;\bigsqcap display
+x;167;gbreve;2A06;\bigsqcup display
+x;168;lacute;;
+x;169;lcaron;22C0;\bigwedge display
+x;170;lslash;22C1;\bigvee display
+x;171;nacute;22CF;\bigcurlywedge display
+x;172;ncaron;22CE;\bigcurlyvee display
+x;173;eng;21D1;\Uparrow top
+x;174;ohungarumlaut;21D3;\Downarrow bottom
+x;175;racute;;
+x;176;rcaron;2211;\sum
+x;177;sacute;220F;\prod
+x;178;scaron;2210;\coprod
+x;179;scedilla;222B;\intop
+x;180;tcaron;222C;\iintop
+x;181;tcedilla;222D;\iiintop
+x;182;uhungarumlaut;222E;\ointop
+x;183;uring;222F;\oiintop
+x;184;ydieresis;2211;\sum display
+x;185;zacute;220F;\prod display
+x;186;zcaron;2210;\coprod display
+x;187;zdotaccent;222B;\intop display
+x;188;ij;222C;\iintop display
+x;189;exclamdown;222D;\iiintop display
+x;190;questiondown;222E;\ointop display
+x;191;sterling;222F;\oiintop display
+x;192;Agrave;2A01;\bigoplus
+x;193;Aacute;2296;\bigominus
+x;194;Acircumflex;2A02;\bigotimes
+x;195;Atilde;2A38;\bigodiv
+x;196;Adieresis;2A00;\bigodot
+x;197;Aring;229A;\bigocirc
+x;198;AE;229B;\bigoasterisk
+x;199;Ccedilla;;\bigocoasterisk
+x;200;Egrave;;\bigoleft
+x;201;Eacute;;\bigoright
+x;202;Ecircumflex;;\bigotop
+x;203;Edieresis;;\bigobot
+x;204;Igrave;25EF;\bigovoid
+x;205;Iacute;2298;\bigoslash
+x;206;Icircumflex;29B8;\bigobackslash
+x;207;Idieresis;;\bigotriangleup
+x;208;Eth;229E;\bigboxplus
+x;209;Ntilde;229F;\bigboxminus
+x;210;Ograve;22A0;\bigboxtimes
+x;211;Oacute;;\bigboxdiv
+x;212;Ocircumflex;22A1;\bigboxdot
+x;213;Otilde;29C7;\bigboxcirc
+x;214;Odieresis;29C6;\bigboxasterisk
+x;215;OE;;\bigboxcoasterisk
+x;216;Oslash;;\bigboxleft
+x;217;Ugrave;;\bigboxright
+x;218;Uacute;;\bigboxtop
+x;219;Ucircumflex;;\bigboxbot
+x;220;Udieresis;25A1;\bigboxvoid
+x;221;Yacute;29C4;\bigboxslash
+x;222;Thorn;29C5;\bigboxbackslash
+x;223;SS;29CA;\bigboxtriangleup
+x;224;agrave;2A01;\bigoplus display
+x;225;aacute;2296;\bigominus display
+x;226;acircumflex;2A02;\bigotimes display
+x;227;atilde;2A38;\bigodiv display
+x;228;adieresis;2A00;\bigodot display
+x;229;aring;229A;\bigocirc display
+x;230;ae;229B;\bigoasterisk display
+x;231;ccedilla;;
+x;232;egrave;;
+x;233;eacute;;
+x;234;ecircumflex;;
+x;235;edieresis;;
+x;236;igrave;25EF;\bigovoid display
+x;237;iacute;2298;\bigoslash display
+x;238;icircumflex;29B8;\bigobackslash display
+x;239;idieresis;;
+x;240;eth;229E;\bigboxplus display
+x;241;ntilde;229F;\bigboxminus display
+x;242;ograve;22A0;\bigboxtimes display
+x;243;oacute;;
+x;244;ocircumflex;22A1;\bigboxdot display
+x;245;otilde;29C7;\bigboxcirc display
+x;246;odieresis;29C6;\bigboxasterisk display
+x;247;oe;;
+x;248;oslash;;
+x;249;ugrave;;
+x;250;uacute;;
+x;251;ucircumflex;;
+x;252;udieresis;25A1;\bigboxvoid display
+x;253;yacute;29C4;\bigboxslash display
+x;254;thorn;29C5;\bigboxbackslash display
+x;255;germandbls;29CA;\bigboxtriangleup display

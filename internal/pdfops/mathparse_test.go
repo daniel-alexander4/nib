@@ -14,7 +14,7 @@ import (
 // formulas the parser reads (at least one tree), so "nothing else differs" is a statement about formulas parsed.
 func TestTheParseIsOffUntilAsked(t *testing.T) {
 	trees := 0
-	for _, name := range []string{"builtin.pdf", "lmodern.pdf", "unicode.pdf"} {
+	for _, name := range []string{"builtin.pdf", "lmodern.pdf", "unicode.pdf", "mathabx.pdf"} {
 		pdf, err := os.ReadFile(filepath.Join("testdata", "tex", name))
 		if err != nil {
 			t.Fatal(err)

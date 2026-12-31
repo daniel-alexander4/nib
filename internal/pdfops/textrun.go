@@ -534,6 +534,9 @@ type runFont struct {
 	// font's own" and gates `coreTop` — a renamed font must not be boxed to Adobe's table (ADR-139).
 	diffs    map[byte]string // "" is a renamed code whose name the glyph list cannot read
 	diffBase func(byte) (rune, bool)
+	// misnamed is the text of each code of a font whose glyph names, and so its /ToUnicode, are known to be wrong
+	// (`misnamedGlyphs`, ADR-264): asked before either. "" is a glyph with no character, which is unread.
+	misnamed map[byte]string
 	// drawing is textFor inverted — text to the codes that draw it — built on first use by `codesFor`.
 	drawing map[string][][]byte
 	// ink is where the font's embedded program can be read for how far its glyphs reach (fontink.go), or nil. Read
@@ -616,6 +619,7 @@ func loadRunFont(xt *model.XRefTable, obj types.Object, shared ...*formWalkBudge
 		}
 	}
 	if !f.twoByte && f.splittable {
+		f.misnamed = misnamedGlyphs(xt, d, f.baseFont, pageBudget(shared))
 		f.simple = simpleDecoderFor(d)
 		if f.simple != nil { // a named encoding, or a standard font's own: never `/Differences`
 			f.coreTop, _ = coreFontTop(xt, d)
@@ -633,6 +637,11 @@ func loadRunFont(xt *model.XRefTable, obj types.Object, shared ...*formWalkBudge
 func (f *runFont) textFor(code []byte) (string, bool) {
 	if f == nil || !f.splittable {
 		return "", false
+	}
+	if len(code) == 1 {
+		if s, wrong := f.misnamed[code[0]]; wrong {
+			return s, s != ""
+		}
 	}
 	if s, ok := f.toUni[string(code)]; ok {
 		return s, true

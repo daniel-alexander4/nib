@@ -48,6 +48,17 @@ func encodingDictionaryOf(xt *model.XRefTable, d types.Dict) (map[byte]string, f
 		base = decodeStandardPrintable
 	}
 	diffs := map[byte]string{}
+	eachDifference(xt, enc, func(code byte, name string) {
+		// A code the document renames is the glyph it names: where the list cannot read that name the code is
+		// recorded as unreadable (""), never left to fall to the base — the base's character is not what is drawn.
+		text, _ := fontcode.GlyphNameText(name)
+		diffs[code] = ligatureLetters.Replace(text)
+	})
+	return diffs, base
+}
+
+// eachDifference calls f with every code an encoding dictionary's `/Differences` renames, in the array's order.
+func eachDifference(xt *model.XRefTable, enc types.Dict, f func(code byte, name string)) {
 	arr, _ := xt.DereferenceArray(enc["Differences"])
 	if len(arr) > maxDifferencesItems {
 		arr = arr[:maxDifferencesItems]
@@ -60,15 +71,11 @@ func encodingDictionaryOf(xt *model.XRefTable, d types.Dict) (map[byte]string, f
 			code = v.Value()
 		case types.Name:
 			if code >= 0 && code <= 0xFF {
-				// A code the document renames is the glyph it names: where the list cannot read that name the code is
-				// recorded as unreadable (""), never left to fall to the base — the base's character is not what is drawn.
-				s, _ := fontcode.GlyphNameText(v.Value())
-				diffs[byte(code)] = ligatureLetters.Replace(s)
+				f(byte(code), v.Value())
 			}
 			code++
 		}
 	}
-	return diffs, base
 }
 
 // nonsymbolic is the font descriptor's own statement that the font is a Latin text font: `/Flags` bit 6 (Nonsymbolic)

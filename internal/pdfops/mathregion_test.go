@@ -79,7 +79,7 @@ func glyphMultiset(s string) string {
 // tree (lmodern.tex's header).
 func TestTheFixtureFormulasAreFoundExactly(t *testing.T) {
 	e := texExpectation(t)
-	for _, name := range []string{"unicode.pdf", "builtin.pdf", "lmodern.pdf"} {
+	for _, name := range []string{"unicode.pdf", "builtin.pdf", "lmodern.pdf", "mathabx.pdf"} {
 		t.Run(name, func(t *testing.T) {
 			if _, err := os.Stat("testdata/tex/" + name); err != nil {
 				t.Fatalf("%s is not in testdata/tex: %v", name, err)
