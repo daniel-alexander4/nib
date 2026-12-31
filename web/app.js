@@ -15153,30 +15153,57 @@ async function chooseAssistantServer() {
   $('assistantSetStatus').textContent = /^https:/.test(row.address) && !assistantKeyIsSaved
     ? 'Paste your API key, then press Find models.' : 'Now press Find models.';
 }
+// chatLine adds one line to the assistant's chat (ADR-270) and returns it: a bubble, or the small note under an answer.
+// Its text is set as text, never markup: a question is the user's, an answer the model's (ADR-258).
+function chatLine(cls, text) {
+  const log = $('assistantChat');
+  log.querySelector('.assistantempty')?.remove();
+  const p = document.createElement('p');
+  p.className = cls;
+  p.textContent = text;
+  log.append(p);
+  return p;
+}
 async function askAssistant(summary) {
-  const say = $('assistantStatus'), out = $('assistantAnswer');
+  const say = $('assistantStatus'), log = $('assistantChat'), box = $('assistantQuestion');
   const opView = view;
   if (!opView || !opView.pdfDocument || !opView.docMeta) { say.textContent = 'Open a document first.'; return; }
-  const question = $('assistantQuestion').value.trim();
+  const question = box.value.trim();
   if (!summary && !question) { say.textContent = 'Type a question about the document.'; return; }
   // The document is named as it was at the press (ADR-001): the answer may land after another tab is in front.
   const name = opView.docMeta.name || 'the document';
   for (const id of ['assistantAskBtn', 'assistantSummaryBtn']) $(id).disabled = true;
+  const asked = chatLine('chatbubble question', summary ? 'Summarise this document' : question);
+  const reply = chatLine('chatbubble answer waiting', '');
+  reply.setAttribute('aria-hidden', 'true'); // the status line says it in words
+  if (!summary) { box.value = ''; box.focus(); }
+  log.scrollTop = log.scrollHeight;
   say.textContent = `The model is reading the document… a long one can take several minutes (Nib waits up to ${assistantMinutes} minute${assistantMinutes === 1 ? '' : 's'}).`;
+  // The answer is a new line where the dots were, so a screen reader is told of it; the question stays in sight above it.
+  const land = (cls, text, note) => {
+    const lines = [chatLine(cls, text)];
+    if (note) lines.push(chatLine('chatnote', note));
+    reply.replaceWith(...lines);
+    say.textContent = '';
+    log.scrollTop = asked.offsetTop - 6;
+  };
+  let answered = false;
   try {
     const res = await apiFetch('/api/assistant/ask', {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, docId: opView.docMeta.id,
-      body: JSON.stringify({ question, summary }),
+      body: JSON.stringify({ question: summary ? '' : question, summary }),
     });
-    if (!res.ok) { say.textContent = await errText(res, 'The assistant could not answer.'); return; }
+    if (!res.ok) { land('chatbubble answer', await errText(res, 'The assistant could not answer.')); return; }
     const a = await res.json();
-    out.textContent = a.answer || '(the model gave no answer)';
-    out.scrollTop = 0;
     let note = `Answered by ${a.model} from ${a.pages} of ${a.pagesOf} page${a.pagesOf === 1 ? '' : 's'} of ${name}.`;
     if (a.cut) note += ' The document is longer than the model is given, so it read only the start.';
     if (a.noText && a.noText.length) note += ` Page${a.noText.length === 1 ? '' : 's'} ${a.noText.join(', ')} ${a.noText.length === 1 ? 'is a scan' : 'are scans'} with no text, which it did not see.`;
-    say.textContent = note;
+    land('chatbubble answer', a.answer || '(the model gave no answer)', note);
+    answered = true;
   } finally {
+    if (reply.isConnected) land('chatbubble answer', 'Nib could not ask the assistant.');
+    // A question that got no answer goes back in the box to be asked again, unless another is being typed there.
+    if (!answered && !summary && !box.value) box.value = question;
     // Back on only where a document is in front: the press may have outlived its tab.
     const enabled = docShowing();
     for (const id of ['assistantAskBtn', 'assistantSummaryBtn']) $(id).disabled = !enabled;
@@ -15218,7 +15245,8 @@ if ($('assistantLauncher')) {
     if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); setAssistantOpen(false); }
   });
   $('assistantQuestion').addEventListener('keydown', (e) => {
-    if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
+    // Enter asks, as in any chat; Shift+Enter is a new line. An Enter that accepts an input method's word is neither.
+    if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
       e.preventDefault();
       if (!$('assistantAskBtn').disabled) askAssistant(false);
     }

@@ -1,7 +1,7 @@
 // /pending 905 — the assistant, at the surface. The Go tests prove the switch stops both routes and that the address
 // must be on this computer; this tier sees the other half: with the switch off nothing of the assistant is offered, with
 // it on the corner card opens the drawer (ADR-260), the drawer asks for the document in front (pinned), and the model's
-// answer is shown as TEXT, never markup.
+// answer is shown as TEXT, never markup. The drawer is a chat (ADR-270): each question and its answer stay in it, in order.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { boot } from './boot.mjs';
@@ -14,6 +14,7 @@ let on = false;
 let keySet = false;
 let minutes = 30;
 let waiting = '';
+let refusing = false;
 setNextDocument({ numPages: 2, outline: null });
 const h = await boot({
   routes: {
@@ -27,6 +28,8 @@ const h = await boot({
     '/api/assistant/ask': (opts) => {
       asked.push({ body: JSON.parse(opts.body), doc: (opts.headers || {})['X-Nib-Doc'] });
       waiting = h.document.getElementById('assistantStatus').textContent;
+      waitingLines = lines();
+      if (refusing) return new Response(JSON.stringify({ error: 'nothing answered at the address' }), { status: 502, headers: { 'Content-Type': 'application/json' } });
       return { answer: 'Rent is due on the <b>first</b>.\nSee page 2.', model: 'qwen3:4b', pages: 1, pagesOf: 2, cut: false, noText: [2] };
     },
     '/api/settings': (opts) => { settings.push(JSON.parse(opts.body)); return { status: 'ok' }; },
@@ -35,6 +38,9 @@ const h = await boot({
 });
 const { document: doc, settle } = h;
 const card = () => doc.getElementById('assistantLauncher');
+let waitingLines = [];
+// lines is the chat as it reads: each line's kind and text, in order.
+const lines = () => [...doc.getElementById('assistantChat').children].map((p) => [p.className, p.textContent]);
 const drawer = () => doc.getElementById('assistantDrawer');
 
 test('with the switch off, nothing of the assistant is offered', () => {
@@ -65,21 +71,49 @@ test('with it on, the card asks about the document in front and shows the answer
   assert.equal(asked.length, 1, 'Ask sent nothing');
   assert.deepEqual(asked[0].body, { question: 'When is rent due?', summary: false });
   assert.equal(asked[0].doc, META.id, 'the question did not name the document in front');
-  const out = doc.getElementById('assistantAnswer');
-  assert.equal(out.hidden, false);
-  assert.equal(out.querySelector('b'), null, "the model's answer was read as markup");
-  assert.equal(out.textContent, 'Rent is due on the <b>first</b>.\nSee page 2.');
-  assert.match(doc.getElementById('assistantStatus').textContent, /from 1 of 2 pages of lease\.pdf\. Page 2 is a scan/);
+  const chat = doc.getElementById('assistantChat');
+  assert.deepEqual(waitingLines, [['chatbubble question', 'When is rent due?'], ['chatbubble answer waiting', '']],
+    'while the model reads, the chat is not the question and a bubble that waits');
+  assert.equal(chat.querySelector('b'), null, "the model's answer was read as markup");
+  const got = lines();
+  assert.deepEqual(got.slice(0, 2), [['chatbubble question', 'When is rent due?'], ['chatbubble answer', 'Rent is due on the <b>first</b>.\nSee page 2.']]);
+  assert.equal(got.length, 3);
+  assert.equal(got[2][0], 'chatnote');
+  assert.match(got[2][1], /from 1 of 2 pages of lease\.pdf\. Page 2 is a scan/);
+  assert.equal(doc.getElementById('assistantStatus').textContent, '', 'the window still says the model is reading');
+  assert.equal(doc.getElementById('assistantQuestion').value, '', 'the question stayed in the box after it was asked');
   doc.getElementById('assistantSummaryBtn').click();
   await settle();
   assert.equal(asked[1].body.summary, true, 'Summarise did not ask for a summary');
+  assert.deepEqual(lines().map((l) => l[0]), ['chatbubble question', 'chatbubble answer', 'chatnote', 'chatbubble question', 'chatbubble answer', 'chatnote'],
+    'a second question did not go under the first exchange');
+  assert.equal(lines()[3][1], 'Summarise this document');
   doc.getElementById('assistantQuestion').value = 'Who is the landlord?';
   doc.getElementById('assistantQuestion').dispatchEvent(new h.window.KeyboardEvent('keydown', { key: 'Enter', ctrlKey: true, bubbles: true }));
   await settle();
   assert.deepEqual(asked[2] && asked[2].body, { question: 'Who is the landlord?', summary: false }, 'Ctrl+Enter in the question did not ask it');
-  doc.getElementById('assistantQuestion').dispatchEvent(new h.window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+  const enter = (more) => {
+    const e = new h.window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true, ...more });
+    doc.getElementById('assistantQuestion').dispatchEvent(e);
+    return e.defaultPrevented;
+  };
+  doc.getElementById('assistantQuestion').value = 'And the tenant?';
+  assert.equal(enter({ shiftKey: true }), false, 'Shift+Enter does not start a new line');
+  assert.equal(enter({ isComposing: true }), false, "an Enter that accepts an input method's word was taken");
   await settle();
-  assert.equal(asked.length, 3, 'a plain Enter in the question asked it, so the question can hold no new line');
+  assert.equal(asked.length, 3, 'Shift+Enter, or an Enter inside a word being composed, asked the question');
+  assert.equal(enter({}), true);
+  await settle();
+  assert.deepEqual(asked[3] && asked[3].body, { question: 'And the tenant?', summary: false }, 'Enter in the box did not ask');
+  // A refusal is the answer's bubble, and the question goes back in the box to be asked again.
+  refusing = true;
+  doc.getElementById('assistantQuestion').value = 'Is there a deposit?';
+  enter({});
+  await settle();
+  refusing = false;
+  assert.deepEqual(lines().slice(-2), [['chatbubble question', 'Is there a deposit?'], ['chatbubble answer', 'nothing answered at the address']]);
+  assert.equal(doc.getElementById('assistantQuestion').value, 'Is there a deposit?', 'a question that got no answer was lost');
+  assert.equal(doc.getElementById('assistantAskBtn').disabled, false);
 });
 
 // ADR-260: the drawer closes by ✕, by Escape inside it and by the card again, focus goes back to the card, and a drawer
@@ -189,6 +223,7 @@ test('the time limit is shown, saved, refused when it is no whole number of minu
   const mn = doc.getElementById('assistantMinutes');
   assert.equal(mn.closest('[data-adv]').dataset.adv, 'assistant', 'the time limit is not under the assistant switch');
   assert.equal(mn.value, '30', 'the saved time limit was not shown');
+  doc.getElementById('assistantQuestion').value = 'When?';
   doc.getElementById('assistantAskBtn').click();
   await settle();
   assert.match(waiting, /waits up to 30 minutes/, 'the window does not say how long it waits');
@@ -204,6 +239,7 @@ test('the time limit is shown, saved, refused when it is no whole number of minu
   }
   assert.equal(settings.length, sent, 'a time limit outside 1..120 whole minutes was sent');
   assert.match(doc.getElementById('assistantSetStatus').textContent, /whole number of minutes from 1 to 120/);
+  doc.getElementById('assistantQuestion').value = 'When?';
   doc.getElementById('assistantAskBtn').click();
   await settle();
   assert.match(waiting, /waits up to 45 minutes/, 'the window does not name the limit it saved');

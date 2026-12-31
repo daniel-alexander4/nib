@@ -16,6 +16,7 @@
      light and pass on the panel's ground (11.8:1 and 7.6:1 on --mantle, measured). */
   --found-text: var(--green);
   --missing-text: var(--red);
+  --question-text: #11111b; /* on --blue, a question in the assistant's chat (ADR-270) */
   --red: #f38ba8;
   --yellow: #f9e2af;
   --peach: #fab387;
@@ -82,6 +83,7 @@
      words take deeper shades of the same hues: 5.3:1 and 5.9:1, measured (ADR-218). */
   --found-text: #276c1a;
   --missing-text: #b00c30;
+  --question-text: #ffffff;
   --yellow: #df8e1d;
   --peach: #fe640b;
   --mauve: #8839ef;
@@ -2638,17 +2640,35 @@ body.assistant-on #noticeStack { bottom: 66px; max-height: calc(100% - 80px); }
 .assistantclose { background: none; border: 1px solid transparent; color: var(--subtext1); border-radius: 6px; padding: 2px 8px; font-size: 14px; cursor: pointer; }
 .assistantclose:hover { border-color: var(--surface1); color: var(--text); }
 .assistantabout { margin: 0; color: var(--subtext1); font-size: 12px; overflow-wrap: anywhere; }
-.assistantdrawer label { font-size: 13px; }
-#assistantQuestion { width: 100%; box-sizing: border-box; resize: vertical; min-height: 4.5em; }
-.assistantbtns { display: flex; align-items: center; gap: 8px; }
 .assistanthint { margin: 0; color: var(--subtext0); font-size: 12px; }
-.assistantbtns .assistanthint { margin-left: auto; }
-.assistantanswerhead { margin: 4px 0 0; font-size: 13px; }
-/* The model's answer (ADR-258): its text as text, its line breaks kept; it takes the drawer's remaining height. */
-.assistantanswer {
-  flex: 1; min-height: 6em; overflow-y: auto;
-  white-space: pre-wrap; overflow-wrap: anywhere;
-  padding: 8px 10px; border-radius: 6px; background: var(--surface0); font-size: 13px; line-height: 1.5;
+#assistantStatus:empty { display: none; }
+/* The chat (ADR-270): it takes the drawer's height between the document's name and the box at the bottom. A question is
+   a coloured bubble on the right, an answer a white one on the left — white in both themes, so its text is a fixed dark
+   colour and not the theme's. The model's text is shown as text, its line breaks kept (ADR-258). */
+.assistantchat {
+  flex: 1; min-height: 6em; overflow-y: auto; position: relative;
+  display: flex; flex-direction: column; gap: 8px; padding: 6px 2px;
 }
-.assistantempty { margin: 0; color: var(--subtext0); white-space: normal; }
+.assistantchat:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
+.assistantempty { margin: auto; color: var(--subtext0); font-size: 13px; text-align: center; }
+.chatbubble {
+  flex: none; max-width: 85%; box-sizing: border-box; margin: 0; padding: 8px 12px; border-radius: 14px;
+  white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13px; line-height: 1.5;
+}
+.chatbubble.question { align-self: flex-end; border-bottom-right-radius: 4px; background: var(--blue); color: var(--question-text); }
+.chatbubble.answer { align-self: flex-start; border-bottom-left-radius: 4px; background: #ffffff; color: #1e1e2e; border: 1px solid var(--surface0); }
+.chatnote { flex: none; align-self: flex-start; max-width: 85%; margin: -4px 0 4px 4px; color: var(--subtext0); font-size: 11px; overflow-wrap: anywhere; }
+.chatbubble.waiting::after { content: '• • •'; letter-spacing: 1px; }
+@media (prefers-reduced-motion: no-preference) {
+  .chatbubble.waiting::after { animation: chatwait 1.2s ease-in-out infinite alternate; }
+}
+@keyframes chatwait { from { opacity: .35; } to { opacity: 1; } }
+.assistantcompose { display: flex; align-items: flex-end; gap: 8px; }
+#assistantQuestion { flex: 1; min-width: 0; box-sizing: border-box; resize: vertical; min-height: 3.4em; max-height: 40vh;
+  padding: 8px 10px; border-radius: 10px; border: 1px solid var(--surface1); background: var(--surface0); color: var(--text);
+  font: inherit; font-size: 13px; line-height: 1.4; }
+#assistantQuestion::placeholder { color: var(--subtext0); opacity: 1; }
+#assistantQuestion:focus-visible { outline: 2px solid var(--blue); outline-offset: 0; }
+.assistantbtns { display: flex; align-items: center; gap: 8px; }
+.assistantbtns .assistanthint { margin-left: auto; }
 body.presenting .assistantlauncher, body.presenting .assistantdrawer { display: none; }

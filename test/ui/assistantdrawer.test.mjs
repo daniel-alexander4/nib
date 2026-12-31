@@ -21,6 +21,11 @@ const h = await launch({
       answer.advanced = { ...(answer.advanced || {}), assistant: true };
       await route.fulfill({ response: res, json: answer });
     },
+    '**/api/assistant/ask': async (route) => {
+      const { question } = JSON.parse(route.request().postData());
+      const answer = question === 'long' ? Array.from({ length: 80 }, (_, i) => `Clause ${i + 1} says so.`).join('\n') : 'On the first of each month.\nSee page 2.';
+      await route.fulfill({ json: { answer, model: 'test-model', pages: 2, pagesOf: 2, cut: false, noText: [] } });
+    },
     '**/api/pages': async (route) => {
       const res = await route.fetch();
       const answer = await res.json();
@@ -70,14 +75,15 @@ test('the card sits in the corner, the drawer slides in to the right edge and ou
       `${at}: the open drawer is not the right edge's full height inside the window: ${JSON.stringify(open)}`);
     assert.equal(await page.evaluate(() => document.activeElement.id), 'assistantQuestion', `${at}: opening did not focus the question`);
     // The question, the buttons and the answer's place are all inside the drawer and the window.
-    for (const sel of ['#assistantQuestion', '#assistantAskBtn', '#assistantSummaryBtn', '#assistantAnswer', '#assistantClose']) {
+    for (const sel of ['#assistantQuestion', '#assistantAskBtn', '#assistantSummaryBtn', '#assistantChat', '#assistantClose']) {
       const r = await rect(sel);
       assert.ok(r.left >= open.left - 0.5 && r.right <= open.right + 0.5 && r.top >= -0.5 && r.bottom <= height + 0.5,
         `${at}: ${sel} is outside the drawer or the window: ${JSON.stringify(r)} in ${JSON.stringify(open)}`);
     }
     if (process.env.NIB_UI_SHOTS) await page.screenshot({ path: join(process.env.NIB_UI_SHOTS, `assistant-drawer-${width}.png`) });
-    const answer = await rect('#assistantAnswer');
-    assert.ok(answer.bottom - answer.top >= 80, `${at}: the answer has no room: ${JSON.stringify(answer)}`);
+    const chat = await rect('#assistantChat'), box = await rect('#assistantQuestion');
+    assert.ok(chat.bottom - chat.top >= 80, `${at}: the chat has no room: ${JSON.stringify(chat)}`);
+    assert.ok(box.top >= chat.bottom - 0.5, `${at}: the box to type in is not under the chat`);
     await page.keyboard.press('Escape');
     await settledAt(false);
     const back = await rect('#assistantDrawer');
@@ -88,6 +94,61 @@ test('the card sits in the corner, the drawer slides in to the right edge and ou
     assert.equal(await page.evaluate(() => !!document.activeElement.closest('#assistantDrawer')), false, `${at}: Tab reached into the closed drawer`);
   }
   await page.setViewportSize({ width: 1280, height: 900 });
+});
+
+// ADR-270: the drawer is a chat. The question is a coloured bubble on the right, the answer a white one on the left, in
+// both themes and at both widths, each readable on its ground; a long answer is shown from its start, under its question.
+test('a question is a coloured bubble on the right and its answer a white one on the left', async () => {
+  const measure = () => page.evaluate(() => {
+    const lum = (css) => {
+      const [r, g, b] = css.match(/[\d.]+/g).map(Number).map((v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; });
+      return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    };
+    const chat = document.getElementById('assistantChat');
+    const c = chat.getBoundingClientRect();
+    const of = (sel) => {
+      const el = [...chat.querySelectorAll(sel)].at(-1), r = el.getBoundingClientRect(), s = getComputedStyle(el);
+      const a = lum(s.color), b = lum(s.backgroundColor);
+      return { left: r.left - c.left, right: c.right - r.right, top: r.top - c.top, bottom: r.bottom - c.top, ground: s.backgroundColor, contrast: (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05) };
+    };
+    return { q: of('.question'), a: of('.answer'), wide: chat.scrollWidth - chat.clientWidth, high: chat.clientHeight };
+  });
+  await page.click('#assistantLauncher');
+  await settledAt(true);
+  const theme = await page.evaluate(() => document.documentElement.getAttribute('data-appearance'));
+  const ask = async (text) => {
+    const n = await page.$$eval('#assistantChat .chatnote', (l) => l.length);
+    await page.fill('#assistantQuestion', text);
+    await page.press('#assistantQuestion', 'Enter');
+    await page.waitForFunction((k) => document.querySelectorAll('#assistantChat .chatnote').length === k + 1, n);
+  };
+  for (const [width, height] of [[1280, 900], [375, 667]]) {
+    await page.setViewportSize({ width, height });
+    await page.waitForFunction((w) => innerWidth === w, width);
+    await ask('When is the rent due?');
+    for (const look of ['dark', 'light']) {
+      await page.evaluate((l) => document.documentElement.setAttribute('data-appearance', l), look);
+      const at = `${width}×${height}, ${look}`;
+      const { q, a, wide } = await measure();
+      if (process.env.NIB_UI_SHOTS) await page.screenshot({ path: join(process.env.NIB_UI_SHOTS, `assistant-chat-${width}-${look}.png`) });
+      assert.ok(q.right <= 20 && q.left > 40, `${at}: the question is not on the right: ${JSON.stringify(q)}`);
+      assert.ok(a.left <= 20 && a.right > 40, `${at}: the answer is not on the left: ${JSON.stringify(a)}`);
+      assert.ok(a.top >= q.bottom, `${at}: the answer is not under its question`);
+      assert.equal(a.ground, 'rgb(255, 255, 255)', `${at}: the answer's bubble is not white`);
+      const [r, g, b] = q.ground.match(/[\d.]+/g).map(Number);
+      assert.ok(Math.max(r, g, b) - Math.min(r, g, b) > 60, `${at}: the question's bubble has no colour: ${q.ground}`);
+      assert.ok(q.contrast >= 4.5 && a.contrast >= 4.5, `${at}: a bubble's text is hard to read: ${q.contrast.toFixed(2)}, ${a.contrast.toFixed(2)}`);
+      assert.ok(wide <= 0, `${at}: the chat scrolls sideways`);
+    }
+  }
+  await page.evaluate((t) => (t === null ? document.documentElement.removeAttribute('data-appearance') : document.documentElement.setAttribute('data-appearance', t)), theme);
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await ask('long');
+  const { q, a, high } = await measure();
+  assert.ok(a.bottom > high, 'stimulus: the long answer fits the chat');
+  assert.ok(q.top >= -0.5 && q.top < 30, `a long answer is not shown from its start, under its question: ${JSON.stringify(q)}`);
+  await page.keyboard.press('Escape');
+  await settledAt(false);
 });
 
 test('a notice in the corner stands above the card, and both can be pressed', async () => {
