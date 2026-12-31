@@ -68,5 +68,27 @@ func ExportModelSet() []ExportFixture {
 		{"tagged-complete", tagged(title + body), "tree accounts for the page: source tree, H1 then P"},
 		{"tagged-untagged-paragraph", tagged(title + body + text("F1", 11, 72, 660, "Untagged extra words")), "a visible paragraph the tree lacks: page flagged tree-incomplete, proposal used"},
 		{"tagged-covered", tagged(title + body + "0 g 60 680 300 30 re f\n"), "tagged text beneath a box: the tree names words not seen, so the proposal is used and the words are not exported"},
+		{"tagged-table-untagged-paragraph", func() []byte {
+			cell := func(id, x, y int, s string) string { return mc("TD", id, text("F1", 11, x, y, s)) }
+			content := title + cell(1, 72, 690, "Year") + cell(2, 200, 690, "Rate") + cell(3, 72, 675, "2020") + cell(4, 200, 675, "4%") +
+				text("F1", 11, 72, 750, "Untagged extra words")
+			td := func(parent, id int) string {
+				return fmt.Sprintf("<< /Type /StructElem /S /TD /P %d 0 R /Pg 3 0 R /K %d >>", parent, id)
+			}
+			return assemble(with(map[int]string{
+				1:  "<< /Type /Catalog /Pages 2 0 R /MarkInfo << /Marked true >> /StructTreeRoot 7 0 R /Lang (en-US) >>",
+				2:  "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+				3:  "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /StructParents 0 /Resources << " + fonts + " >> /Contents 4 0 R >>",
+				4:  stream(content),
+				7:  "<< /Type /StructTreeRoot /K [8 0 R] /ParentTree 9 0 R /ParentTreeNextKey 1 >>",
+				8:  "<< /Type /StructElem /S /Document /P 7 0 R /K [10 0 R 11 0 R] >>",
+				9:  "<< /Nums [0 [10 0 R 14 0 R 15 0 R 16 0 R 17 0 R]] >>",
+				10: "<< /Type /StructElem /S /H1 /P 8 0 R /Pg 3 0 R /K 0 >>",
+				11: "<< /Type /StructElem /S /Table /P 8 0 R /K [12 0 R 13 0 R] >>",
+				12: "<< /Type /StructElem /S /TR /P 11 0 R /K [14 0 R 15 0 R] >>",
+				13: "<< /Type /StructElem /S /TR /P 11 0 R /K [16 0 R 17 0 R] >>",
+				14: td(12, 1), 15: td(12, 2), 16: td(13, 3), 17: td(13, 4),
+			}))
+		}(), "a tagged table on a page the tree does not account for: the proposal is used and the tree's table stands where its words do (ADR-267)"},
 	}
 }

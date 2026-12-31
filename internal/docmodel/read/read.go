@@ -103,6 +103,7 @@ func Read(ctx context.Context, pdf []byte, opts Options) (docmodel.Document, err
 				flag(docmodel.FlagTreeIncomplete)
 				usedProposal = true
 				withTreeAlts(blocks, ep, tb, boxes)
+				blocks = withTreeTables(blocks, tb)
 			}
 		} else {
 			usedProposal = true
@@ -779,6 +780,80 @@ func withTreeAlts(blocks []docmodel.Block, ep pdfops.ExportPage, tree []docmodel
 			b.Image.Alt = best.Alt
 		}
 	}
+}
+
+// withTreeTables puts each Table of a page's tree in place of the run of the proposal's paragraphs that holds exactly
+// its words, on a page read from the proposal (ADR-267): a tagged page whose words disagree with its tree as a whole
+// still has tables the author tagged, and the proposal, which finds a table only where rules draw a grid (ADR-121), wrote
+// their rows as paragraphs. A run is consecutive paragraphs, every word of which the table holds, ending where the
+// table's words are all met; the cells take the run's spans where their text is the same (`withStyles`). A run holding
+// a formula the cells do not take back is left as it is, so no formula is lost to a table.
+func withTreeTables(blocks, tree []docmodel.Block) []docmodel.Block {
+	para := func(b docmodel.Block) bool {
+		return !b.Running && b.Kind != docmodel.Figure && b.Kind != docmodel.Table
+	}
+	for _, t := range tree {
+		if t.Kind != docmodel.Table {
+			continue
+		}
+		want, total := map[string]int{}, 0
+		proseWords([]docmodel.Block{t}, want)
+		for _, n := range want {
+			total += n
+		}
+		if total == 0 {
+			continue
+		}
+	search:
+		for i := range blocks {
+			have, n := map[string]int{}, 0
+			for j := i; j < len(blocks) && para(blocks[j]); j++ {
+				bw := map[string]int{}
+				proseWords(blocks[j:j+1], bw)
+				for w, c := range bw {
+					if have[w]+c > want[w] {
+						continue search
+					}
+				}
+				for w, c := range bw {
+					have[w] += c
+					n += c
+				}
+				if n < total || j == i && n == 0 {
+					continue
+				}
+				table := withStyles([]docmodel.Block{t}, blocks[i:j+1])[0]
+				if mathSpans([]docmodel.Block{table}) < mathSpans(blocks[i:j+1]) {
+					continue search
+				}
+				blocks = append(append(append([]docmodel.Block(nil), blocks[:i]...), table), blocks[j+1:]...)
+				break search
+			}
+		}
+	}
+	return blocks
+}
+
+// mathSpans is how many formulas the blocks hold, in their paragraphs and their cells.
+func mathSpans(bs []docmodel.Block) (n int) {
+	count := func(sp []docmodel.Span) {
+		for _, s := range sp {
+			if s.Math != nil {
+				n++
+			}
+		}
+	}
+	for _, b := range bs {
+		count(b.Spans)
+		for _, r := range b.Rows {
+			for _, c := range r {
+				for _, p := range c.Paragraphs {
+					count(p)
+				}
+			}
+		}
+	}
+	return n
 }
 
 // withFigures joins the tree's pictures to the page's pictures by the largest overlap of their boxes (a tree picture
