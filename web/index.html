@@ -3022,6 +3022,7 @@
   <aside id="assistantDrawer" class="assistantdrawer" data-adv="assistant" aria-labelledby="assistantDrawerTitle" hidden inert>
     <div class="assistanthead">
       <h2 id="assistantDrawerTitle">Ask the Assistant</h2>
+      <button id="assistantNewBtn" type="button" title="Start over: the model forgets the questions so far" hidden>New chat</button>
       <button id="assistantClose" type="button" class="assistantclose" aria-label="Close the assistant" title="Close (Esc)">✕</button>
     </div>
     <p id="assistantAbout" class="assistantabout">Open a document to ask about it.</p>
@@ -3037,7 +3038,7 @@
       <button id="assistantSummaryBtn" type="button">Summarise</button>
       <span id="assistantKeysHint" class="assistanthint">Enter asks, Shift+Enter starts a new line</span>
     </div>
-    <p class="assistanthint">Each question is answered on its own, without the ones before it. A model can be wrong: check what it says against the document.</p>
+    <p class="assistanthint">You can ask about earlier answers in this chat. A model can be wrong: check what it says against the document.</p>
   </aside>
 
   <!-- What Open… opens (ADR-218): built by `paintOpenFormats` from /api/status `formats`, shown while the mouse is on

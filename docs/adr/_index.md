@@ -1153,4 +1153,4 @@ home today.
 - [ADR-264](264-a-mathabx-glyph-is-read-by-what-it-draws.md) — **A mathabx glyph is read by what it draws, not by its name**
   — extends ADR-226/228: the package's fonts name `=` as a quotation mark and pdfTeX's `/ToUnicode` repeats it; `texnames/mathabx.txt` keyed by face and glyph name is asked first, in those faces only; three maths-face rows; the checker unchanged; the window's own find is pdf.js's and stays wrong
 - [ADR-270](270-the-assistants-drawer-is-a-chat.md) — **The assistant's drawer is a chat**
-  — supersedes ADR-260's drawer contents: questions in coloured bubbles on the right, answers in white ones on the left, the box at the bottom, Enter asks; each question still goes to the model on its own
+  — supersedes ADR-260's drawer contents: questions in coloured bubbles on the right, answers in white ones on the left, the box at the bottom, Enter asks; one chat for each document, whose earlier turns go to the model after the document and before the new question, 8,000 runes of them

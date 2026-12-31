@@ -1288,7 +1288,8 @@ On the command line, `nib search DIR WORDS... [--json]`.
 model you choose. While it is on, a small *Ask the Assistant* card sits in the bottom-right corner of the window;
 pressing it slides a chat out from the right, beside the document. Type in the box at the bottom and press Enter
 (Shift+Enter starts a new line): your questions stand on the right, the answers on the left, and Escape closes it.
-Each question is answered on its own, without the ones before it. The model is one you run yourself on this computer, or a provider's,
+A question can refer to the earlier ones and their answers. Each open document has its own chat, and *New chat* starts
+it over; closing the document or reloading the window ends it, and Nib stores none of it. The model is one you run yourself on this computer, or a provider's,
 with your API key. It is off until you turn
 on *Assistant* under **Settings → Toggle Features → Advanced features**, and while it is off Nib will not make the call
 at all. Nib does not include a model. To run one yourself, install a model server such as [Ollama](https://ollama.com/)
@@ -1657,7 +1658,7 @@ background, and Nib has no telemetry, analytics or crash reporting of any kind.
 | **You open a document by URL** | The request for that document | the host you named |
 | **You run a co-signing session** | The document itself, to your counterpart, over a channel pinned to their key | the peer you pinned — and anyone who scans the port can see it is open |
 | **You arm a ceremony with an invitation** — only once *Reach peers over the internet* is turned on under *Settings → Toggle Features* | Queries that reveal this machine's public IP, and — **only if the local network does not answer first** — one small encrypted record naming the address you can be reached at | strangers on the BitTorrent DHT |
-| **You ask the assistant a question** — only once *Assistant* is turned on under *Settings → Toggle Features* | The document's text and your question | the address **you** set: a model server you run on this computer (Ollama, LM Studio), or a provider you chose, over `https://` with your key |
+| **You ask the assistant a question** — only once *Assistant* is turned on under *Settings → Toggle Features* | The document's text, your question, and the earlier questions and answers of that chat | the address **you** set: a model server you run on this computer (Ollama, LM Studio), or a provider you chose, over `https://` with your key |
 | **You run `nib rendezvous`** | Queries that reveal this machine's public IP — and with `--self-test`, one small encrypted record too | strangers on the BitTorrent DHT |
 | Never, under any circumstances | Telemetry, analytics, crash reports, usage data, your document contents to *us* | — |
 

@@ -12,6 +12,9 @@ import { join } from 'node:path';
 import { writeFixture } from './fixtures.mjs';
 
 const DOC = writeFixture('assistantdrawer.pdf', { pages: 2, label: 'assistant drawer page' });
+const OTHER = writeFixture('assistantother.pdf', { pages: 3, label: 'another document' });
+const sent = [];
+let hold = null; // a promise the next answer waits for
 
 const h = await launch({
   routes: {
@@ -22,7 +25,9 @@ const h = await launch({
       await route.fulfill({ response: res, json: answer });
     },
     '**/api/assistant/ask': async (route) => {
-      const { question } = JSON.parse(route.request().postData());
+      const { question, history } = JSON.parse(route.request().postData());
+      sent.push({ question, history });
+      if (hold) await hold;
       const answer = question === 'long' ? Array.from({ length: 80 }, (_, i) => `Clause ${i + 1} says so.`).join('\n') : 'On the first of each month.\nSee page 2.';
       await route.fulfill({ json: { answer, model: 'test-model', pages: 2, pagesOf: 2, cut: false, noText: [] } });
     },
@@ -148,6 +153,45 @@ test('a question is a coloured bubble on the right and its answer a white one on
   assert.ok(a.bottom > high, 'stimulus: the long answer fits the chat');
   assert.ok(q.top >= -0.5 && q.top < 30, `a long answer is not shown from its start, under its question: ${JSON.stringify(q)}`);
   await page.keyboard.press('Escape');
+  await settledAt(false);
+});
+
+// ADR-270: each document has its own chat. An answer lands in the chat it was asked in, though another tab is in front,
+// and no document's questions go to the model with another's.
+test('each document keeps its own chat, and an answer lands in the one it was asked in', async () => {
+  const state = () => page.evaluate(() => ({
+    about: document.getElementById('assistantAbout').textContent,
+    lines: [...document.querySelectorAll('#assistantChat .chatbubble')].map((p) => p.textContent),
+    waits: !!document.querySelector('#assistantChat .waiting'), status: document.getElementById('assistantStatus').textContent, ask: !document.getElementById('assistantAskBtn').disabled,
+  }));
+  const tab = (name) => page.evaluate((n) => [...document.querySelectorAll('#tabstrip [role="tab"], #tabstrip .tab')].find((t) => t.textContent.includes(n)).click(), name);
+  await page.click('#assistantLauncher');
+  await settledAt(true);
+  const before = (await state()).lines.length;
+  let release;
+  hold = new Promise((r) => { release = r; });
+  await page.fill('#assistantQuestion', 'asked in the first');
+  await page.press('#assistantQuestion', 'Enter');
+  await page.waitForFunction(() => document.querySelector('#assistantChat .waiting'));
+  assert.equal((await state()).ask, false, 'a second question is offered while the first waits');
+  await h.openDocument(OTHER, 3);
+  await page.waitForFunction(() => document.getElementById('assistantAbout').textContent.includes('assistantother'));
+  assert.deepEqual(await state(), { about: 'About assistantother.pdf', lines: [], waits: false, status: '', ask: true },
+    "another document shows the first one's chat, or its waiting");
+  hold = null;
+  release();
+  await page.fill('#assistantQuestion', 'asked in the second');
+  await page.press('#assistantQuestion', 'Enter');
+  await page.waitForFunction(() => document.querySelectorAll('#assistantChat .chatnote').length === 1);
+  assert.deepEqual(sent.at(-1), { question: 'asked in the second', history: [] }, "a question about one document carried another's chat");
+  assert.equal((await state()).lines[0], 'asked in the second');
+  await tab('assistantdrawer');
+  await page.waitForFunction(() => document.getElementById('assistantAbout').textContent.includes('assistantdrawer') && !document.querySelector('#assistantChat .waiting'));
+  const back = await state();
+  assert.equal(back.lines.length, before + 2, 'the first document lost its chat, or the answer that landed while it was behind');
+  assert.equal(back.lines.at(-2), 'asked in the first');
+  assert.equal(back.ask, true);
+  await page.click('#assistantClose');
   await settledAt(false);
 });
 

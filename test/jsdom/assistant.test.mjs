@@ -1,7 +1,8 @@
 // /pending 905 — the assistant, at the surface. The Go tests prove the switch stops both routes and that the address
 // must be on this computer; this tier sees the other half: with the switch off nothing of the assistant is offered, with
 // it on the corner card opens the drawer (ADR-260), the drawer asks for the document in front (pinned), and the model's
-// answer is shown as TEXT, never markup. The drawer is a chat (ADR-270): each question and its answer stay in it, in order.
+// answer is shown as TEXT, never markup. The drawer is a chat (ADR-270): each question and its answer stay in it, in
+// order, and go to the model with the next question.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { boot } from './boot.mjs';
@@ -15,6 +16,7 @@ let keySet = false;
 let minutes = 30;
 let waiting = '';
 let refusing = false;
+let more = {}; // what the next answers say besides the usual
 setNextDocument({ numPages: 2, outline: null });
 const h = await boot({
   routes: {
@@ -30,7 +32,7 @@ const h = await boot({
       waiting = h.document.getElementById('assistantStatus').textContent;
       waitingLines = lines();
       if (refusing) return new Response(JSON.stringify({ error: 'nothing answered at the address' }), { status: 502, headers: { 'Content-Type': 'application/json' } });
-      return { answer: 'Rent is due on the <b>first</b>.\nSee page 2.', model: 'qwen3:4b', pages: 1, pagesOf: 2, cut: false, noText: [2] };
+      return { answer: 'Rent is due on the <b>first</b>.\nSee page 2.', model: 'qwen3:4b', pages: 1, pagesOf: 2, cut: false, noText: [2], ...more };
     },
     '/api/settings': (opts) => { settings.push(JSON.parse(opts.body)); return { status: 'ok' }; },
     '/api/assistant/models': () => ({ models: ['claude-haiku-5-5', 'claude-opus-5-6'] }),
@@ -40,7 +42,7 @@ const { document: doc, settle } = h;
 const card = () => doc.getElementById('assistantLauncher');
 let waitingLines = [];
 // lines is the chat as it reads: each line's kind and text, in order.
-const lines = () => [...doc.getElementById('assistantChat').children].map((p) => [p.className, p.textContent]);
+const lines = () => [...doc.querySelectorAll('#assistantChat .chatlines > *')].map((p) => [p.className, p.textContent]);
 const drawer = () => doc.getElementById('assistantDrawer');
 
 test('with the switch off, nothing of the assistant is offered', () => {
@@ -69,7 +71,7 @@ test('with it on, the card asks about the document in front and shows the answer
   doc.getElementById('assistantAskBtn').click();
   await settle();
   assert.equal(asked.length, 1, 'Ask sent nothing');
-  assert.deepEqual(asked[0].body, { question: 'When is rent due?', summary: false });
+  assert.deepEqual(asked[0].body, { question: 'When is rent due?', summary: false, history: [] });
   assert.equal(asked[0].doc, META.id, 'the question did not name the document in front');
   const chat = doc.getElementById('assistantChat');
   assert.deepEqual(waitingLines, [['chatbubble question', 'When is rent due?'], ['chatbubble answer waiting', '']],
@@ -85,13 +87,15 @@ test('with it on, the card asks about the document in front and shows the answer
   doc.getElementById('assistantSummaryBtn').click();
   await settle();
   assert.equal(asked[1].body.summary, true, 'Summarise did not ask for a summary');
+  const said = 'Rent is due on the <b>first</b>.\nSee page 2.';
+  assert.deepEqual(asked[1].body.history, [{ question: 'When is rent due?', answer: said }], 'the first exchange did not go with the second question');
   assert.deepEqual(lines().map((l) => l[0]), ['chatbubble question', 'chatbubble answer', 'chatnote', 'chatbubble question', 'chatbubble answer', 'chatnote'],
     'a second question did not go under the first exchange');
   assert.equal(lines()[3][1], 'Summarise this document');
   doc.getElementById('assistantQuestion').value = 'Who is the landlord?';
   doc.getElementById('assistantQuestion').dispatchEvent(new h.window.KeyboardEvent('keydown', { key: 'Enter', ctrlKey: true, bubbles: true }));
   await settle();
-  assert.deepEqual(asked[2] && asked[2].body, { question: 'Who is the landlord?', summary: false }, 'Ctrl+Enter in the question did not ask it');
+  assert.deepEqual(asked[2] && asked[2].body, { question: 'Who is the landlord?', summary: false, history: [{ question: 'When is rent due?', answer: said }, { question: 'Summarise this document', answer: said }] }, 'Ctrl+Enter in the question did not ask it');
   const enter = (more) => {
     const e = new h.window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true, ...more });
     doc.getElementById('assistantQuestion').dispatchEvent(e);
@@ -104,7 +108,8 @@ test('with it on, the card asks about the document in front and shows the answer
   assert.equal(asked.length, 3, 'Shift+Enter, or an Enter inside a word being composed, asked the question');
   assert.equal(enter({}), true);
   await settle();
-  assert.deepEqual(asked[3] && asked[3].body, { question: 'And the tenant?', summary: false }, 'Enter in the box did not ask');
+  assert.equal(asked[3] && asked[3].body.question, 'And the tenant?', 'Enter in the box did not ask');
+  assert.equal(asked[3].body.history.length, 3);
   // A refusal is the answer's bubble, and the question goes back in the box to be asked again.
   refusing = true;
   doc.getElementById('assistantQuestion').value = 'Is there a deposit?';
@@ -114,6 +119,31 @@ test('with it on, the card asks about the document in front and shows the answer
   assert.deepEqual(lines().slice(-2), [['chatbubble question', 'Is there a deposit?'], ['chatbubble answer', 'nothing answered at the address']]);
   assert.equal(doc.getElementById('assistantQuestion').value, 'Is there a deposit?', 'a question that got no answer was lost');
   assert.equal(doc.getElementById('assistantAskBtn').disabled, false);
+  // A question that got no answer is no part of what the next one looks back at; New chat forgets the rest.
+  enter({});
+  await settle();
+  assert.deepEqual(asked.at(-1).body.history.map((t) => t.question), ['When is rent due?', 'Summarise this document', 'Who is the landlord?', 'And the tenant?'],
+    'a refused question went to the model as if it had been answered');
+  const over = doc.getElementById('assistantNewBtn');
+  assert.equal(over.hidden, false, 'New chat is not offered with a chat to end');
+  over.click();
+  assert.deepEqual(lines(), [], 'New chat left the old lines');
+  assert.equal(over.hidden, true, 'New chat is offered with nothing to end');
+  assert.equal(doc.querySelector('#assistantChat .assistantempty').hidden, false);
+  doc.getElementById('assistantQuestion').value = 'When is rent due?';
+  enter({});
+  await settle();
+  assert.deepEqual(asked.at(-1).body.history, [], 'a new chat still carried the old one');
+  assert.doesNotMatch(lines().at(-1)[1], /not given its first/, 'a short chat says something was forgotten');
+  // An answer with no words is no turn; and where the server left early turns out, the note says how many.
+  more = { answer: '', forgotten: 2 };
+  doc.getElementById('assistantSummaryBtn').click();
+  await settle();
+  more = {};
+  assert.match(lines().at(-1)[1], /the model was not given its first 2 questions\./);
+  doc.getElementById('assistantSummaryBtn').click();
+  await settle();
+  assert.deepEqual(asked.at(-1).body.history.map((t) => t.question), ['When is rent due?'], 'an empty answer was sent back as a turn');
 });
 
 // ADR-260: the drawer closes by ✕, by Escape inside it and by the card again, focus goes back to the card, and a drawer

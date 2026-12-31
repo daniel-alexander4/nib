@@ -2822,6 +2822,8 @@ function newView() {
     // one document's verification result under another's name is not a stale label; it
     // misreports a cryptographic fact.
     lastSig: null,
+    // This document's chat with the assistant (`chatOf`, ADR-270), or null before the first question is typed for it.
+    assistantChat: null,
 
     // Staleness token: bumps on each load so a stale async render/build can bail. Per
     // view because a shared one lets a background document's finishing build abort the
@@ -15153,61 +15155,94 @@ async function chooseAssistantServer() {
   $('assistantSetStatus').textContent = /^https:/.test(row.address) && !assistantKeyIsSaved
     ? 'Paste your API key, then press Find models.' : 'Now press Find models.';
 }
-// chatLine adds one line to the assistant's chat (ADR-270) and returns it: a bubble, or the small note under an answer.
-// Its text is set as text, never markup: a question is the user's, an answer the model's (ADR-258).
-function chatLine(cls, text) {
-  const log = $('assistantChat');
-  log.querySelector('.assistantempty')?.remove();
+// chatOf is a document's chat with the assistant (ADR-270): its lines, and the turns already answered, which go to the
+// model with the next question so that it can refer to them. It lives on the view, so each document has its own and an
+// answer about one is never context for another; closing the document, New chat or a reload ends it.
+function chatOf(v) {
+  if (!v.assistantChat || v.assistantChat.docId !== v.docMeta.id) {
+    const lines = document.createElement('div');
+    lines.className = 'chatlines';
+    v.assistantChat = { docId: v.docMeta.id, lines, turns: [], waiting: '', at: 0 };
+  }
+  return v.assistantChat;
+}
+// chatLine adds one line to a chat and returns it: a bubble, or the small note under an answer. Its text is set as
+// text, never markup: a question is the user's, an answer the model's (ADR-258).
+function chatLine(chat, cls, text) {
   const p = document.createElement('p');
   p.className = cls;
   p.textContent = text;
-  log.append(p);
+  chat.lines.append(p);
   return p;
+}
+// chatHistory is the turns sent with a question: the newest, up to about 60,000 letters. That only keeps the request
+// small — how much of it the model is given, and what is left out, is the server's to say (`historyBudget`).
+function chatHistory(chat) {
+  const out = [];
+  let left = 60000;
+  for (const t of chat.turns.slice().reverse()) {
+    const answer = out.length ? t.answer : t.answer.slice(0, left);
+    left -= t.question.length + answer.length;
+    if (left < 0 && out.length) break;
+    out.unshift({ question: t.question, answer });
+  }
+  return out;
 }
 async function askAssistant(summary) {
   const say = $('assistantStatus'), log = $('assistantChat'), box = $('assistantQuestion');
   const opView = view;
   if (!opView || !opView.pdfDocument || !opView.docMeta) { say.textContent = 'Open a document first.'; return; }
-  const question = box.value.trim();
-  if (!summary && !question) { say.textContent = 'Type a question about the document.'; return; }
-  // The document is named as it was at the press (ADR-001): the answer may land after another tab is in front.
+  const typed = box.value.trim();
+  if (!summary && !typed) { say.textContent = 'Type a question about the document.'; return; }
+  const question = summary ? 'Summarise this document' : typed;
+  // The document, and its chat, are the ones in front at the press (ADR-001): the answer may land after another tab is.
   const name = opView.docMeta.name || 'the document';
-  for (const id of ['assistantAskBtn', 'assistantSummaryBtn']) $(id).disabled = true;
-  const asked = chatLine('chatbubble question', summary ? 'Summarise this document' : question);
-  const reply = chatLine('chatbubble answer waiting', '');
+  const chat = chatOf(opView);
+  const history = chatHistory(chat), unsent = chat.turns.length - history.length;
+  const asked = chatLine(chat, 'chatbubble question', question);
+  const reply = chatLine(chat, 'chatbubble answer waiting', '');
   reply.setAttribute('aria-hidden', 'true'); // the status line says it in words
+  chat.waiting = `The model is reading the document… a long one can take several minutes (Nib waits up to ${assistantMinutes} minute${assistantMinutes === 1 ? '' : 's'}).`;
   if (!summary) { box.value = ''; box.focus(); }
+  paintAssistantAbout();
   log.scrollTop = log.scrollHeight;
-  say.textContent = `The model is reading the document… a long one can take several minutes (Nib waits up to ${assistantMinutes} minute${assistantMinutes === 1 ? '' : 's'}).`;
   // The answer is a new line where the dots were, so a screen reader is told of it; the question stays in sight above it.
-  const land = (cls, text, note) => {
-    const lines = [chatLine(cls, text)];
-    if (note) lines.push(chatLine('chatnote', note));
+  const land = (text, note) => {
+    const lines = [chatLine(chat, 'chatbubble answer', text)];
+    if (note) lines.push(chatLine(chat, 'chatnote', note));
     reply.replaceWith(...lines);
-    say.textContent = '';
-    log.scrollTop = asked.offsetTop - 6;
+    chat.waiting = '';
+    paintAssistantAbout();
+    if (chat.lines.isConnected) log.scrollTop = asked.offsetTop - 6;
   };
   let answered = false;
   try {
     const res = await apiFetch('/api/assistant/ask', {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, docId: opView.docMeta.id,
-      body: JSON.stringify({ question: summary ? '' : question, summary }),
+      body: JSON.stringify({ question: summary ? '' : question, summary, history }),
     });
-    if (!res.ok) { land('chatbubble answer', await errText(res, 'The assistant could not answer.')); return; }
+    if (!res.ok) { land(await errText(res, 'The assistant could not answer.')); return; }
     const a = await res.json();
     let note = `Answered by ${a.model} from ${a.pages} of ${a.pagesOf} page${a.pagesOf === 1 ? '' : 's'} of ${name}.`;
     if (a.cut) note += ' The document is longer than the model is given, so it read only the start.';
     if (a.noText && a.noText.length) note += ` Page${a.noText.length === 1 ? '' : 's'} ${a.noText.join(', ')} ${a.noText.length === 1 ? 'is a scan' : 'are scans'} with no text, which it did not see.`;
-    land('chatbubble answer', a.answer || '(the model gave no answer)', note);
+    const forgotten = unsent + (a.forgotten || 0);
+    if (forgotten) note += ` This chat is long, so the model was not given its first ${forgotten === 1 ? 'question' : `${forgotten} questions`}.`;
+    if (a.answer) chat.turns.push({ question, answer: a.answer });
+    land(a.answer || '(the model gave no answer)', note);
     answered = true;
   } finally {
-    if (reply.isConnected) land('chatbubble answer', 'Nib could not ask the assistant.');
+    if (reply.parentNode) land('Nib could not ask the assistant.');
     // A question that got no answer goes back in the box to be asked again, unless another is being typed there.
     if (!answered && !summary && !box.value) box.value = question;
-    // Back on only where a document is in front: the press may have outlived its tab.
-    const enabled = docShowing();
-    for (const id of ['assistantAskBtn', 'assistantSummaryBtn']) $(id).disabled = !enabled;
   }
+}
+// newAssistantChat starts the document's chat over: the model is given nothing of the old one. An answer still on its
+// way lands in the chat it was asked in, which is no longer shown.
+function newAssistantChat() {
+  view.assistantChat = null;
+  paintAssistantAbout();
+  $('assistantQuestion').focus();
 }
 
 // ── The assistant's card and drawer (ADR-260) ──────────────────────────────────
@@ -15230,17 +15265,31 @@ function setAssistantOpen(open) {
     b.focus();
   }
 }
-// paintAssistantAbout says which document a question would be about; setDocControls calls it on every change of
-// what is in front.
+let assistantShown = null; // the chat whose lines are in the drawer
+// paintAssistantAbout shows the chat of the document in front: its name, its lines, whether it is waiting for an answer,
+// and so whether another question can be asked. setDocControls calls it on every change of what is in front.
 function paintAssistantAbout() {
   const p = $('assistantAbout');
   if (!p) return;
-  const name = docShowing() && view.docMeta ? view.docMeta.name : '';
-  p.textContent = name ? `About ${name}` : 'Open a document to ask about it.';
+  const open = docShowing() && !!view.docMeta;
+  p.textContent = open ? `About ${view.docMeta.name}` : 'Open a document to ask about it.';
+  const log = $('assistantChat');
+  const chat = open ? chatOf(view) : null;
+  if (assistantShown !== chat) {
+    if (assistantShown) { assistantShown.at = log.scrollTop; assistantShown.lines.remove(); }
+    if (chat) { log.append(chat.lines); log.scrollTop = chat.at; }
+    assistantShown = chat;
+  }
+  const empty = !chat || !chat.lines.firstChild;
+  log.querySelector('.assistantempty').hidden = !empty;
+  $('assistantNewBtn').hidden = empty;
+  $('assistantStatus').textContent = chat ? chat.waiting : '';
+  for (const id of ['assistantAskBtn', 'assistantSummaryBtn']) $(id).disabled = !chat || !!chat.waiting;
 }
 if ($('assistantLauncher')) {
   $('assistantLauncher').onclick = () => setAssistantOpen(!$('assistantDrawer').classList.contains('open'));
   $('assistantClose').onclick = () => setAssistantOpen(false);
+  $('assistantNewBtn').onclick = newAssistantChat;
   $('assistantDrawer').addEventListener('keydown', (e) => {
     if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); setAssistantOpen(false); }
   });

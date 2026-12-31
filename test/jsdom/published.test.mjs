@@ -286,6 +286,7 @@ const EXCLUDED = {
   enrollRequest: 'request body, read by its handler',
   settingsRequest: 'request body, read by its handler',
   assistantRequest: 'request body, read by its handler (/pending 905)',
+  assistantTurn: 'part of assistantRequest, read by its handler (ADR-270)',
   handoffRequest: 'request body, read by its handler',
   addKeyRequest: 'request body, read by its handler',
   removeKeyRequest: 'request body, read by its handler',

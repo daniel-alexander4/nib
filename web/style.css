@@ -2637,6 +2637,7 @@ body.assistant-on #noticeStack { bottom: 66px; max-height: calc(100% - 80px); }
 }
 .assistanthead { display: flex; align-items: center; gap: 8px; }
 .assistanthead h2 { flex: 1; margin: 0; font-size: 16px; }
+#assistantNewBtn { font-size: 12px; padding: 3px 9px; }
 .assistantclose { background: none; border: 1px solid transparent; color: var(--subtext1); border-radius: 6px; padding: 2px 8px; font-size: 14px; cursor: pointer; }
 .assistantclose:hover { border-color: var(--surface1); color: var(--text); }
 .assistantabout { margin: 0; color: var(--subtext1); font-size: 12px; overflow-wrap: anywhere; }
@@ -2647,8 +2648,9 @@ body.assistant-on #noticeStack { bottom: 66px; max-height: calc(100% - 80px); }
    colour and not the theme's. The model's text is shown as text, its line breaks kept (ADR-258). */
 .assistantchat {
   flex: 1; min-height: 6em; overflow-y: auto; position: relative;
-  display: flex; flex-direction: column; gap: 8px; padding: 6px 2px;
+  display: flex; flex-direction: column; padding: 6px 2px;
 }
+.chatlines { flex: none; display: flex; flex-direction: column; gap: 8px; }
 .assistantchat:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
 .assistantempty { margin: auto; color: var(--subtext0); font-size: 13px; text-align: center; }
 .chatbubble {

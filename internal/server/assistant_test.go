@@ -269,6 +269,76 @@ func TestTheAssistantsKeyIsKeptAndGoesOnlyToTheSavedAddress(t *testing.T) {
 	}
 }
 
+// TestAFollowUpCarriesTheChatSoFar — ADR-270. The turns the window sends reach the model between the document and the
+// new question, as turns of their own; the document leads the first one, so nothing before the new question changes from
+// one question to the next.
+func TestAFollowUpCarriesTheChatSoFar(t *testing.T) {
+	ts, srv := startServerWith(t)
+	c, csrf := authedClient(t, ts)
+	f := &fakeModel{}
+	setAssistant(t, srv.unlockedVault(), true, f.server(t).URL+"/v1/chat/completions", "m")
+	meta := uploadPDF(t, ts.URL, c, csrf, "a.pdf", func() []byte { b, _ := testpdf.Text("Rent is due on the first."); return b }())
+	history := []assistantTurn{}
+	for i, q := range []string{"When is rent due?", "Who pays it?", "And if they do not?"} {
+		code, body := askAssistant(t, c, csrf, ts.URL, meta.ID, assistantRequest{Question: q, History: history})
+		if code != http.StatusOK {
+			t.Fatalf("question %d = %d %s", i+1, code, body)
+		}
+		history = append(history, assistantTurn{q, fmt.Sprintf("Answer %d.", i+1)})
+	}
+	var last []string
+	for _, m := range f.got[2]["messages"].([]any) {
+		m := m.(map[string]any)
+		last = append(last, m["role"].(string)+": "+m["content"].(string))
+	}
+	doc := "<document>\n[page 1]\nRent is due on the first.\n\n</document>\n\n"
+	want := []string{"system: " + assistantSystemPrompt, "user: " + doc + "When is rent due?", "assistant: Answer 1.", "user: Who pays it?", "assistant: Answer 2.", "user: And if they do not?"}
+	if strings.Join(last, "\n--\n") != strings.Join(want, "\n--\n") {
+		t.Errorf("the third question was sent as\n%s\nwant\n%s", strings.Join(last, "\n--\n"), strings.Join(want, "\n--\n"))
+	}
+	long := append([]assistantTurn{{"q", strings.Repeat("a", historyBudget)}}, history...)
+	if _, body := askAssistant(t, c, csrf, ts.URL, meta.ID, assistantRequest{Question: "and?", History: long}); !strings.Contains(body, `"forgotten":1`) {
+		t.Errorf("the answer does not say one question was left out: %s", body)
+	}
+	for i := 0; i < 2; i++ { // what a server that keeps what it has read can reuse
+		early, late := f.got[i]["messages"].([]any), f.got[i+1]["messages"].([]any)
+		if fmt.Sprint(early) != fmt.Sprint(late[:len(early)]) {
+			t.Errorf("question %d does not begin with all of what question %d sent", i+2, i+1)
+		}
+	}
+}
+
+// TestALongChatForgetsItsOldestTurnsAndSaysHowMany: what is sent of the chat stays inside its budget, whole turns
+// from the oldest go first, and the newest is always there, cut to fit.
+func TestALongChatForgetsItsOldestTurnsAndSaysHowMany(t *testing.T) {
+	turn := func(n int) assistantTurn { return assistantTurn{"q", strings.Repeat("a", n-1)} }
+	half := historyBudget / 2
+	for _, c := range []struct {
+		name            string
+		history         []assistantTurn
+		kept, forgotten int
+	}{
+		{"none", nil, 0, 0},
+		{"exactly the budget", []assistantTurn{turn(half), turn(half)}, 2, 0},
+		{"one letter over", []assistantTurn{turn(half + 1), turn(half)}, 1, 1},
+		{"the middle one does not fit, so nothing before it is sent", []assistantTurn{turn(2), turn(historyBudget), turn(5)}, 1, 2},
+		{"a newest answer longer than the budget", []assistantTurn{turn(2), turn(3 * historyBudget)}, 1, 1},
+	} {
+		msgs, forgotten := conversation("TEXT", c.history, "now?")
+		letters := 0
+		for _, m := range msgs[1:] {
+			letters += len([]rune(m.Content))
+		}
+		letters -= len("<document>\nTEXT\n</document>\n\nnow?")
+		if len(msgs) != 2+2*c.kept || forgotten != c.forgotten || letters > historyBudget {
+			t.Errorf("%s: %d messages, %d forgotten, %d letters of chat; want %d, %d, at most %d", c.name, len(msgs), forgotten, letters, 2+2*c.kept, c.forgotten, historyBudget)
+		}
+		if first := msgs[1].Content; !strings.HasPrefix(first, "<document>\nTEXT\n</document>") || !strings.HasSuffix(msgs[len(msgs)-1].Content, "now?") {
+			t.Errorf("%s: the document does not lead, or the question does not end, what was sent", c.name)
+		}
+	}
+}
+
 func TestTheAssistantSendsTheTextToItsBudgetAndSaysSo(t *testing.T) {
 	long := strings.Repeat("a", assistantTextBudget-5) // with "first", exactly the budget
 	text, sent, cut, blank := assistantText([]string{"first", "", long, "never sent"})
