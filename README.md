@@ -1516,7 +1516,9 @@ points at Compress. On the command line, `nib shrink IN -o OUT [--level N | --ta
 **Pull the contents out** (File → Export & Print): **Document as…** saves the document's words as
 Markdown, a web page (one HTML file, pictures inside it), plain text, a Word document (.docx), an
 OpenDocument text (.odt), an e-book (.epub) or a PowerPoint file (.pptx, one slide per page with each paragraph in a text box where the page sets it), in reading order, with headings, lists, tables, bold, italic and web links kept
-where the document has them (Word, OpenDocument and the e-book also keep the pictures; the page layout is not kept, the
+where the document has them (Word, OpenDocument and the e-book also keep the pictures; the e-book is cut into chapters
+where the PDF's bookmarks begin them, else at its headings, and its table of contents follows the bookmarks, nested by
+level; the page layout is not kept, the
 text reflows, and a formula in a PDF made with TeX is cut from its page as a picture and set in its sentence, with
 its text as the picture's description, in the web page, the e-book, Word, OpenDocument and PowerPoint: in the web page
 and the e-book it is sized to the text of its line, so it grows with the reader's text size and a formula wider than

@@ -33,7 +33,6 @@ func TestEveryWriterReadsModelTextThroughClean(t *testing.T) {
 		"internal/docwrite/text/text.go:plain":     "the same, for the plain-text writer: spans joined, then `docmodel.OneLine`",
 		"internal/docwrite/markdown/markdown.go:spans": "merges neighbouring runs of one style by concatenating their raw text, then every piece is " +
 			"`docmodel.Clean`ed / `OneLine`d before it is measured or written",
-		"internal/docwrite/epub/epub.go:Write": "reads `html.Heading.Text`, which `html.plainLine` produced with `OneLine`, and writes it through `xmlw.Esc`",
 	}
 	doors := map[string]bool{"Clean": true, "OneLine": true, "Esc": true, "esc": true, "text": true, "Numbered": true}
 	// Doors defined under docwrite: each must call a cleaner in its own body.

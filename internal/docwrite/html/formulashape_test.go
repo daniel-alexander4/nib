@@ -27,7 +27,7 @@ func TestAShapedFormulaIsDrawnInTheTextsOwnColour(t *testing.T) {
 	doc := docmodel.Document{Meta: docmodel.Meta{Title: "F", Lang: "en", Dir: "ltr"}, Blocks: []docmodel.Block{
 		{Kind: docmodel.Paragraph, Spans: []docmodel.Span{{Text: "before "}, {Text: `x < "y"`, Math: m}, {Text: " after"}}},
 		{Kind: docmodel.Formula, Spans: []docmodel.Span{{Text: "x", Math: m}}}}}
-	body, pics, _, err := XHTML(context.Background(), doc)
+	body, pics, _, err := wholeXHTML(context.Background(), doc)
 	if err != nil || len(pics) != 0 {
 		t.Fatalf("XHTML: %v, %d pictures", err, len(pics))
 	}

@@ -227,6 +227,15 @@ type Meta struct {
 	Lang   string
 	Dir    string
 	Cover  *Cover
+	// Outline is the document's own bookmarks, depth first, as `pdfops.Outline` reads them (ADR-265): the e-book cuts its
+	// chapters and lists its contents from them. Titles are the PDF's text, cleaned by the writer that shows them.
+	Outline []OutlineEntry
+}
+
+// OutlineEntry is one bookmark: its title, the page it opens (from 1) and its depth (0 at the top).
+type OutlineEntry struct {
+	Title       string
+	Page, Level int
 }
 
 // Cover is a cover picture the caller supplied, checked by `exportdoc.CoverOf`: its bytes as given and "jpg" or "png".

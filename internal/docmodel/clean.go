@@ -79,6 +79,9 @@ func BidiControls(s string) (n int) {
 // export can say text-direction controls were removed instead of removing them silently.
 func BidiControlsIn(d Document) (n int) {
 	n = BidiControls(d.Meta.Title) + BidiControls(d.Meta.Author)
+	for _, e := range d.Meta.Outline {
+		n += BidiControls(e.Title)
+	}
 	spans := func(ss []Span) {
 		for _, sp := range ss {
 			n += BidiControls(sp.Text)

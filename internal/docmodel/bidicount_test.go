@@ -30,15 +30,15 @@ func TestBidiControlsCountWhatCleanDrops(t *testing.T) {
 func TestBidiControlsInReadsEveryTextFieldAWriterReads(t *testing.T) {
 	x := "‮"
 	d := Document{
-		Meta: Meta{Title: x},
+		Meta: Meta{Title: x, Outline: []OutlineEntry{{Title: x, Page: 1}}},
 		Blocks: []Block{
 			{Marker: x, Spans: []Span{{Text: x}, {Text: "a" + x + x}}},
 			{Kind: Table, Rows: [][]Cell{{{Paragraphs: [][]Span{{{Text: x}}}}}}},
 			{Kind: Figure, Image: &Image{Alt: x}},
 		},
 	}
-	if n := BidiControlsIn(d); n != 7 {
-		t.Errorf("BidiControlsIn = %d, want 7 (title, marker, two spans = 3, one cell, one alt)", n)
+	if n := BidiControlsIn(d); n != 8 {
+		t.Errorf("BidiControlsIn = %d, want 8 (title, a bookmark, marker, two spans = 3, one cell, one alt)", n)
 	}
 	if n := BidiControlsIn(Document{Blocks: []Block{{Spans: []Span{{Text: "plain ‏ mark"}}}}}); n != 0 {
 		t.Errorf("a plain direction mark counted %d", n)
@@ -48,7 +48,7 @@ func TestBidiControlsInReadsEveryTextFieldAWriterReads(t *testing.T) {
 // TestEveryModelStringIsCountedOrNamed is the census: a string field added to the model is either one BidiControlsIn
 // counts or a row here with its reason, so a new text field cannot be dropped by a writer's Clean uncounted.
 func TestEveryModelStringIsCountedOrNamed(t *testing.T) {
-	counted := map[string]bool{"Meta.Title": true, "Meta.Author": true, "Block.Marker": true, "Span.Text": true, "Image.Alt": true}
+	counted := map[string]bool{"Meta.Title": true, "Meta.Author": true, "OutlineEntry.Title": true, "Block.Marker": true, "Span.Text": true, "Image.Alt": true}
 	exempt := map[string]string{
 		"Meta.Lang": "a language tag the reader sets", "Meta.Dir": "ltr or rtl", "Block.Kind": "an enum", "Block.Dir": "ltr or rtl",
 		"Span.Link": "a destination, judged by xmlw.SafeLink and not by Clean", "Image.Ext": "jpg or png", "Cover.Ext": "jpg or png", "Image.Placeholder": "an enum word",

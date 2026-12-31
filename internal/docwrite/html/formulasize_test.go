@@ -39,7 +39,7 @@ func TestAFormulaPictureIsSizedInEmsOfItsOwnTypeAndKeepsItsProportion(t *testing
 		for _, xhtml := range []bool{false, true} {
 			var out string
 			if xhtml {
-				body, _, _, err := XHTML(context.Background(), doc(c.m, c.display))
+				body, _, _, err := wholeXHTML(context.Background(), doc(c.m, c.display))
 				if err != nil {
 					t.Fatal(err)
 				}

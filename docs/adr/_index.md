@@ -1154,3 +1154,5 @@ home today.
   — extends ADR-226/228: the package's fonts name `=` as a quotation mark and pdfTeX's `/ToUnicode` repeats it; `texnames/mathabx.txt` keyed by face and glyph name is asked first, in those faces only; three maths-face rows; the checker unchanged; the window's own find is pdf.js's and stays wrong
 - [ADR-270](270-the-assistants-drawer-is-a-chat.md) — **The assistant's drawer is a chat**
   — supersedes ADR-260's drawer contents: questions in coloured bubbles on the right, answers in white ones on the left, the box at the bottom, Enter asks; one chat for each document, whose earlier turns go to the model after the document and before the new question, 8,000 runes of them
+- [ADR-265](265-an-e-book-is-cut-into-chapters-and-its-contents-follow-the-bookmarks.md) — **An e-book is cut into chapters, and its contents follow the bookmarks**
+  — supersedes ADR-195's one content document and flat navigation: `chapter-N.xhtml` cut at the bookmarks' shallowest repeated level (else the headings', else by size past 256 KiB), each with its own glyph outlines; nested nav, an NCX, and the contents as the first page

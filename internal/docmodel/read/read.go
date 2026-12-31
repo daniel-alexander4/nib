@@ -45,6 +45,13 @@ func Read(ctx context.Context, pdf []byte, opts Options) (docmodel.Document, err
 	}
 	tree, at, terr := pdfops.ReadStructureJoined(pdf)
 	doc := docmodel.Document{Meta: docmodel.Meta{Title: opts.Title, Author: opts.Author, Lang: ed.Lang}}
+	// The bookmarks, for a writer that cuts chapters from them (ADR-265). A document whose outline does not read is
+	// written as one with none: the writer falls back to its headings.
+	if items, err := pdfops.Outline(pdf); err == nil {
+		for _, it := range items {
+			doc.Meta.Outline = append(doc.Meta.Outline, docmodel.OutlineEntry{Title: it.Title, Page: it.Page, Level: it.Level})
+		}
+	}
 	if doc.Meta.Lang == "" {
 		doc.Meta.Lang = "und"
 	}

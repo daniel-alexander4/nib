@@ -31,7 +31,7 @@ import (
 // The writers and kinds the census below is pinned to, outside the census (PLAN-pdf-maths D7's census pin): a writer or
 // a kind added without the census being told fails here first.
 const (
-	pinnedFlowingWriters = 6 // md, html, txt, docx, odt, epub — epub through html.XHTML
+	pinnedFlowingWriters = 6 // md, html, txt, docx, odt, epub — epub through html.XHTMLParts
 	pinnedSlideWriters   = 1 // pptx, written from the page reader, which has no model kinds
 	pinnedKinds          = 6 // heading, paragraph, listitem, table, figure, formula
 )
@@ -39,7 +39,7 @@ const (
 // TestEveryWriterNamesEveryKind is the writers' kind census (PLAN-pdf-maths D7, grill T07): every flowing format in
 // exportdoc.Formats has a `case docmodel.<Kind>` for every Kind in the model's const block, read from the source with
 // go/ast, so a kind a writer does not handle cannot fall silently to its default paragraph. A writer whose package names
-// no kind at all is followed to the writer package it delegates to (epub writes html.XHTML's body).
+// no kind at all is followed to the writer package it delegates to (epub writes html.XHTMLParts's body).
 func TestEveryWriterNamesEveryKind(t *testing.T) {
 	kinds := kindIdents(t)
 	if len(kinds) != pinnedKinds || len(docmodel.AllKinds) != pinnedKinds {

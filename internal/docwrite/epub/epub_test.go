@@ -14,7 +14,7 @@ import (
 	"nib/internal/docwrite/wtest"
 )
 
-// read is what a reader of content.xhtml finds, from the XML alone (R1's second oracle).
+// read is what a reader of a chapter finds, from the XML alone (R1's second oracle).
 type read struct {
 	text     string
 	headings int
@@ -112,7 +112,7 @@ func TestEPUBReadsBackAsTheModel(t *testing.T) {
 	d := wtest.Hostile()
 	pkg := write(t, d)
 	pkg.WellFormed(t)
-	r := parse(t, pkg.Files["OEBPS/content.xhtml"])
+	r := parse(t, pkg.Files["OEBPS/chapter-1.xhtml"])
 	// Extra: the six words of the placeholder line "[Picture: Scanned page 3 "quoted" <b>]".
 	extra, ok := wtest.ReadBack(r.text, wtest.Words(d))
 	if !ok || !wtest.SameWords(extra, hostileExtras) {
@@ -241,7 +241,7 @@ func TestEPUBIsAWellFormedPublication(t *testing.T) {
 	if len(o.navs) != 1 || o.navs[0] != "nav.xhtml" {
 		t.Errorf("nav items = %q", o.navs)
 	}
-	if len(o.spine) != 1 || o.ids[o.spine[0]] != "content.xhtml" {
+	if len(o.spine) != 1 || o.ids[o.spine[0]] != "chapter-1.xhtml" {
 		t.Errorf("spine = %q", o.spine)
 	}
 	// Every manifest item is a member, and every member but the three package files is in the manifest.
@@ -261,13 +261,13 @@ func TestEPUBIsAWellFormedPublication(t *testing.T) {
 		t.Errorf("the picture's media type = %q", o.manifest["images/img-1.png"])
 	}
 	// The body names its picture by a member, and no remote or data reference.
-	r := parse(t, pkg.Files["OEBPS/content.xhtml"])
+	r := parse(t, pkg.Files["OEBPS/chapter-1.xhtml"])
 	if len(r.images) != 1 || r.images[0] != "images/img-1.png" {
 		t.Errorf("img src = %q", r.images)
 	}
 	// The navigation links every heading, and each target exists in the content.
 	nav := string(pkg.Files["OEBPS/nav.xhtml"])
-	if !strings.Contains(nav, `epub:type="toc"`) || !strings.Contains(nav, `href="content.xhtml#h-1"`) {
+	if !strings.Contains(nav, `epub:type="toc"`) || !strings.Contains(nav, `href="chapter-1.xhtml#h-1"`) {
 		t.Errorf("nav.xhtml:\n%s", nav)
 	}
 	if !r.ids["h-1"] {
@@ -283,7 +283,7 @@ func TestEPUBHoldsOnlyItsNamedPartsAndNoClaims(t *testing.T) {
 		allowed[p] = true
 	}
 	for _, n := range pkg.Order {
-		if !allowed[n] {
+		if !allowed[n] && !isChapter(n) {
 			t.Errorf("unexpected part %q", n)
 		}
 	}
@@ -316,7 +316,7 @@ func TestEPUBNavigationNeedsAnEntryAndAHeadinglessDocumentGetsItsTitle(t *testin
 	pkg := write(t, d)
 	pkg.WellFormed(t)
 	nav := string(pkg.Files["OEBPS/nav.xhtml"])
-	if !strings.Contains(nav, `<li><a href="content.xhtml">Notes</a></li>`) {
+	if !strings.Contains(nav, `<li><a href="chapter-1.xhtml">Notes</a></li>`) {
 		t.Errorf("nav.xhtml has no entry:\n%s", nav)
 	}
 	if o := readOPF(t, pkg); o.lang != "fr" {
@@ -353,7 +353,7 @@ func TestEPUBContentOpensInLibreOffice(t *testing.T) {
 	// it, and the model's words must come back in order. epubcheck is the package-level confirmation, and is not run here.
 	d := wtest.Hostile()
 	pkg := write(t, d)
-	got := wtest.LibreOfficeText(t, "content.xhtml", pkg.Files["OEBPS/content.xhtml"])
+	got := wtest.LibreOfficeText(t, "chapter-1.xhtml", pkg.Files["OEBPS/chapter-1.xhtml"])
 	if _, ok := wtest.ReadBack(got, wtest.Words(d)); !ok { // the extras differ with the engine; the words and their order are what is judged here
 		t.Errorf("LibreOffice does not read the model's words in order:\n%s", got)
 	}
@@ -366,12 +366,12 @@ func TestEPUBNavigationNamesEachHeadingByItsOwnTarget(t *testing.T) {
 	pkg := write(t, docmodel.Document{Blocks: []docmodel.Block{h(1, "One"), h(2, "Two"), h(2, "Three & <four>")}})
 	pkg.WellFormed(t)
 	nav := string(pkg.Files["OEBPS/nav.xhtml"])
-	for i, want := range []string{`<a href="content.xhtml#h-1">One</a>`, `<a href="content.xhtml#h-2">Two</a>`, `<a href="content.xhtml#h-3">Three &amp; &lt;four&gt;</a>`} {
+	for i, want := range []string{`<a href="chapter-1.xhtml#h-1">One</a>`, `<a href="chapter-1.xhtml#h-2">Two</a>`, `<a href="chapter-1.xhtml#h-3">Three &amp; &lt;four&gt;</a>`} {
 		if !strings.Contains(nav, want) {
 			t.Errorf("entry %d: %s missing from\n%s", i+1, want, nav)
 		}
 	}
-	r := parse(t, pkg.Files["OEBPS/content.xhtml"])
+	r := parse(t, pkg.Files["OEBPS/chapter-1.xhtml"])
 	for _, id := range []string{"h-1", "h-2", "h-3"} {
 		if !r.ids[id] {
 			t.Errorf("the content has no %s", id)
@@ -388,7 +388,7 @@ func TestEPUBCarriesAPictureAReaderCanDecode(t *testing.T) {
 	write(t, wtest.Hostile()).DecodesAsPNG(t, "OEBPS/images/img-1.png")
 }
 
-// TestAFormulaIsCarriedAndTheBookValidates (PLAN-pdf-maths P02.S01 T07, D12): the EPUB's body is html.XHTML's, so an
+// TestAFormulaIsCarriedAndTheBookValidates (PLAN-pdf-maths P02.S01 T07, D12): the EPUB's body is html.XHTMLParts's, so an
 // inline formula is a marked span in its sentence and a display formula a paragraph of its own — and the book passes
 // EPUBCheck when one is found (NIB_EPUBCHECK_JAR; NOT RUN by name otherwise).
 func TestAFormulaIsCarriedAndTheBookValidates(t *testing.T) {

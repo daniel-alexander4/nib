@@ -46,15 +46,212 @@ type Heading struct {
 	Text  string
 }
 
-// XHTML is the model's body as well-formed XML — the same blocks, escapes and link allowlist as Write, through the same
+// wholeXHTML is the model's body as well-formed XML — the same blocks, escapes and link allowlist as Write, through the same
 // code — for a package that wraps it (EPUB, P03.S03): void elements self-close, each heading carries an id (`h-N`) for a
 // table of contents, and a picture is a separate member (`images/img-N.ext`) the body refers to.
-func XHTML(ctx context.Context, doc docmodel.Document) (body string, pics []Picture, heads []Heading, err error) {
+func wholeXHTML(ctx context.Context, doc docmodel.Document) (body string, pics []Picture, heads []Heading, err error) {
 	r := &render{xhtml: true}
 	if err := r.blocks(ctx, doc.Blocks); err != nil {
 		return "", nil, nil, err
 	}
 	return r.glyphDefs() + r.b.String(), r.pics, r.heads, nil
+}
+
+// Part is one content document of a book cut at its chapters (ADR-265): its body, with the outlines its own formulas
+// draw ahead of it (a `<use>` reaches only into its own document in the readers that matter), and the headings it holds.
+type Part struct {
+	Body  string
+	Heads []Heading
+}
+
+// ChapterBytes is the size past which a part is ended at the next block a list does not continue, chapter or not:
+// older reading systems (Adobe's RMSDK, early Kindle conversion) refuse or slow on a content document much past 300 KB.
+const ChapterBytes = 256 << 10
+
+// ChapterLevel is the level a book is cut at: the shallowest heading level that occurs at least twice, so a title set
+// once above the chapters cuts nothing on its own; 0 when no level repeats, and the book is cut by size alone.
+func ChapterLevel(bs []docmodel.Block) int {
+	var n [7]int
+	for _, b := range bs {
+		if b.Kind == docmodel.Heading {
+			n[headingLevel(b)]++
+		}
+	}
+	for l := 1; l <= 6; l++ {
+		if n[l] >= 2 {
+			return l
+		}
+	}
+	return 0
+}
+
+func headingLevel(b docmodel.Block) int { return min(max(b.Level, 1), 6) }
+
+// XHTMLParts is XHTML cut into parts (ADR-265), with the contents each part holds. Where the document's bookmarks can
+// be followed (`outlinePlan`) they decide both: a part begins at each bookmark of the shallowest level that has two,
+// and the contents are the bookmarks, each pointing at the heading on its page that its title names, else at the
+// page's first block (a `p-N` anchor written ahead of it). Otherwise the headings decide (`headingPlan`). Either way a
+// part also ends at the first block past maxBytes that neither continues a list nor follows a heading, so no heading is
+// left at the foot of a file. Joined, the parts' bodies are wholeXHTML's body less the glyph outlines and the anchors, byte
+// for byte: a run of list items is rendered as one unit, and every other block closes the lists before it already.
+// Heading ids stay `h-N` across the whole book and pictures `images/img-N`, so nothing names a part but the part list.
+func XHTMLParts(ctx context.Context, doc docmodel.Document, maxBytes int) ([]Part, []Picture, error) {
+	pl, ok := outlinePlan(doc)
+	if !ok {
+		pl = headingPlan(doc.Blocks)
+	}
+	r := &render{xhtml: true}
+	var parts []Part
+	var heads []Heading
+	onlyHeads, afterHead := true, false
+	cut := func() {
+		if r.b.Len() > 0 {
+			parts = append(parts, Part{Body: r.glyphDefs() + r.b.String(), Heads: heads})
+		}
+		r.b.Reset()
+		r.glyphs, r.glyphList, r.glyphBytes = nil, nil, 0
+		heads, onlyHeads = nil, true
+	}
+	bs := doc.Blocks
+	for i := 0; i < len(bs); {
+		j := i + 1
+		if bs[i].Kind == docmodel.ListItem {
+			for j < len(bs) && bs[j].Kind == docmodel.ListItem {
+				j++
+			}
+		}
+		head := bs[i].Kind == docmodel.Heading
+		starts := false
+		for k := i; k < j; k++ {
+			starts = starts || pl.starts[k]
+		}
+		if r.b.Len() > 0 && (starts && !(pl.keepHeads && onlyHeads) || r.b.Len()+r.glyphBytes >= maxBytes && !afterHead) {
+			cut()
+		}
+		written := map[string]bool{}
+		for k := i; k < j; k++ {
+			if id := pl.anchors[k]; id != "" && !written[id] {
+				r.b.WriteString(`<div id="` + id + `"></div>` + "\n")
+				written[id] = true
+			}
+			heads = append(heads, pl.entries[k]...)
+		}
+		if err := r.blocks(ctx, bs[i:j]); err != nil {
+			return nil, nil, err
+		}
+		if !head && r.b.Len() > 0 {
+			onlyHeads = false
+		}
+		afterHead = head
+		i = j
+	}
+	cut()
+	return parts, r.pics, nil
+}
+
+// plan is where a book is cut and what its contents name, by block index.
+type plan struct {
+	starts  map[int]bool      // a part begins at this block
+	entries map[int][]Heading // the contents entries that point at this block, in order
+	anchors map[int]string    // an id written ahead of this block, for an entry no heading names
+	// keepHeads keeps a part that so far holds only headings open across a start ("Part One" with its first chapter):
+	// the headings' rule, where a part title is a heading of its own; bookmarks name a page, not a heading.
+	keepHeads bool
+}
+
+// headingIDs is each heading block's id as `render` will write it (`h-N`, counted over the whole document).
+func headingIDs(bs []docmodel.Block) map[int]string {
+	ids := map[int]string{}
+	for i, b := range bs {
+		if b.Kind == docmodel.Heading {
+			ids[i] = "h-" + strconv.Itoa(len(ids)+1)
+		}
+	}
+	return ids
+}
+
+// headingPlan cuts at each heading at or above `ChapterLevel` and lists every heading.
+func headingPlan(bs []docmodel.Block) plan {
+	level := ChapterLevel(bs)
+	pl := plan{starts: map[int]bool{}, entries: map[int][]Heading{}, keepHeads: true}
+	ids := headingIDs(bs)
+	for i, b := range bs {
+		if b.Kind != docmodel.Heading {
+			continue
+		}
+		pl.entries[i] = []Heading{{ID: ids[i], Level: headingLevel(b), Text: plainLine(b.Spans)}}
+		if level > 0 && headingLevel(b) <= level {
+			pl.starts[i] = true
+		}
+	}
+	return pl
+}
+
+// outlinePlan follows the document's bookmarks, or answers false when they cannot be followed: fewer than two, no level
+// with two, a page out of order (a bookmark list is not a reading order then), or none landing on a written block.
+func outlinePlan(doc docmodel.Document) (plan, bool) {
+	o, bs := doc.Meta.Outline, doc.Blocks
+	if len(o) < 2 || len(bs) == 0 {
+		return plan{}, false
+	}
+	count := map[int]int{}
+	for i, e := range o {
+		if e.Page < 1 || i > 0 && e.Page < o[i-1].Page || e.Level < 0 {
+			return plan{}, false
+		}
+		count[e.Level]++
+	}
+	cutAt := -1
+	for l := 0; l <= len(o); l++ {
+		if count[l] >= 2 {
+			cutAt = l
+			break
+		}
+	}
+	if cutAt < 0 {
+		return plan{}, false
+	}
+	ids := headingIDs(bs)
+	pl := plan{starts: map[int]bool{}, entries: map[int][]Heading{}, anchors: map[int]string{}}
+	used := map[int]bool{}
+	at, landed := 0, 0
+	for _, e := range o {
+		title := docmodel.OneLine(e.Title)
+		for at < len(bs) && bs[at].Page < e.Page {
+			at++
+		}
+		if at == len(bs) {
+			break
+		}
+		target, id := at, ""
+		for k := at; k < len(bs) && bs[k].Page == bs[at].Page; k++ {
+			if bs[k].Kind == docmodel.Heading && !used[k] && names(title, plainLine(bs[k].Spans)) {
+				target, id = k, ids[k]
+				used[k] = true
+				break
+			}
+		}
+		if id == "" {
+			id = "p-" + strconv.Itoa(bs[at].Page)
+			pl.anchors[at] = id
+		}
+		if title == "" {
+			title = "Section " + strconv.Itoa(landed+1)
+		}
+		pl.entries[target] = append(pl.entries[target], Heading{ID: id, Level: min(e.Level-cutAt+1, 6), Text: title})
+		if e.Level <= cutAt {
+			pl.starts[target] = true
+		}
+		landed++
+	}
+	return pl, landed > 0
+}
+
+// names says a bookmark's title and a heading's text are the same words, one holding the other ("1. Lines" and
+// "Lines"), compared without case or the spaces between.
+func names(title, heading string) bool {
+	t, h := strings.ToLower(strings.Join(strings.Fields(title), "")), strings.ToLower(strings.Join(strings.Fields(heading), ""))
+	return t != "" && h != "" && (strings.Contains(t, h) || strings.Contains(h, t))
 }
 
 // render holds one pass: the output, and in XHTML mode the pictures and headings it met.
@@ -66,6 +263,8 @@ type render struct {
 	// glyphs are the outlines the document's formulas draw, each once: its path → its place in glyphList.
 	glyphs    map[string]int
 	glyphList []string
+	// glyphBytes is about what glyphDefs will write for glyphList, so a part's size counts its outlines (ADR-265).
+	glyphBytes int
 }
 
 func (r *render) void(tag string) string {
@@ -281,6 +480,7 @@ func (r *render) formulaSVG(m *docmodel.Math, alt string, display bool) string {
 				}
 				at = len(r.glyphList)
 				r.glyphs[k.D], r.glyphList = at, append(r.glyphList, k.D)
+				r.glyphBytes += len(k.D) + 32
 			}
 			b.WriteString("<use xlink:href=\"#nib-g" + strconv.Itoa(at) + "\" x=\"" + n(k.X) + "\" y=\"" + n(k.Y) + "\"")
 		} else {

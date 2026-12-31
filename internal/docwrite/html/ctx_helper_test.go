@@ -16,7 +16,7 @@ func writeOK(d docmodel.Document) []byte {
 }
 
 func xhtmlOK(d docmodel.Document) (string, []Picture, []Heading) {
-	b, p, hd, err := XHTML(context.Background(), d)
+	b, p, hd, err := wholeXHTML(context.Background(), d)
 	if err != nil {
 		panic(err)
 	}

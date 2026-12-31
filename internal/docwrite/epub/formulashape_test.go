@@ -12,7 +12,7 @@ import (
 // TestABookOfShapedFormulasPassesEpubcheck (ADR-263): the manifest declares that its content document holds SVG, which
 // EPUB 3 requires, and only then; a book that holds nothing but a drawn formula is not an empty one.
 func TestABookOfShapedFormulasPassesEpubcheck(t *testing.T) {
-	const item = `<item id="content" href="content.xhtml" media-type="application/xhtml+xml"`
+	const item = `<item id="c1" href="chapter-1.xhtml" media-type="application/xhtml+xml"`
 	m := &docmodel.Math{Outcome: docmodel.MathOutcomePicture, EmPt: 10, Shape: &docmodel.FormulaShape{Width: 20, Height: 10, WidthPt: 20, HeightPt: 10,
 		Marks: []docmodel.FormulaMark{{Glyph: true, D: "M0 -5L4 -5L4 0ZM0 -5", X: 1, Y: 6, Fill: docmodel.ShapeInk},
 			{D: "M1 8L11 8", Stroke: "#ff0000", StrokeWidth: 0.4, Cap: "butt", Join: "miter", Miter: 10}}}}
