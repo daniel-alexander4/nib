@@ -267,7 +267,9 @@ func CropFormulas(ctx context.Context, pdf []byte, pages []ExportPage, reqs []Fo
 			floor(i, docmodel.MathCauseToolFailed)
 			continue
 		}
-		if w*h > formulaCropPixels {
+		// The pixel cap is a PNG's: shapes are cut from numbers, and a formula too large to draw is asked of them first.
+		overPixels := w*h > formulaCropPixels
+		if overPixels && !rq.Shape {
 			floor(i, docmodel.MathCauseOverPixels)
 			continue
 		}
@@ -312,6 +314,10 @@ func CropFormulas(ctx context.Context, pdf []byte, pages []ExportPage, reqs []Fo
 				out[i] = c
 				continue
 			}
+		}
+		if overPixels {
+			floor(i, docmodel.MathCauseOverPixels)
+			continue
 		}
 		if !(pageImg != nil && pageAt == rq.Page) && asked >= formulaCropCount { // the page's shapes may have spent the last process
 			floor(i, docmodel.MathCauseOverExportBudget)

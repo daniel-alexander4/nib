@@ -20,7 +20,9 @@ import (
 // A formula as shapes (ADR-263): a page is written once as SVG by pdftocairo, read here into numbers, and each formula
 // cut from those numbers. Nothing pdftocairo wrote is passed on. What it wrote describes a stranger's document, so every
 // element, attribute and path command is either one this file names or the page is refused, and a refused page's
-// formulas are cut as PNGs, as they always were.
+// formulas are cut as PNGs, as they always were. A picture, or anything drawn through a clip, a mask or a filter, is
+// not refused for the page (ADR-266): it is read as the box it is drawn within, and only a formula that box reaches is
+// cut as a PNG.
 
 // Bounds on one page's SVG. A corpus page is 0.2-1 MB (measured 2026-12-30, 27 pages).
 var (
@@ -124,8 +126,12 @@ type shapeMark struct {
 	join    string
 	miter   float64
 	box     [4]float64
-	// uncarried is a path drawn in a way a formula's shapes do not write, a dash or part transparency. Where it stands is
-	// known, so it refuses the formulas it touches and not the page: a dashed line in a figure is no formula's.
+	// rgb and strokeRGB are the colours as drawn, "#rrggbb" or "": a formula that cannot take the reader's text colour
+	// is written in these (ADR-266).
+	rgb, strokeRGB string
+	// uncarried is a mark drawn in a way a formula's shapes do not write: a dash, part transparency, a picture, or
+	// whatever a clip, a mask or a filter draws. Where it stands is known (never less than its box), so it refuses the
+	// formulas it touches and not the page: a dashed line or a photograph in a figure is no formula's.
 	uncarried bool
 }
 
@@ -137,14 +143,20 @@ type pageSVG struct {
 // shapeColour reads cairo's `rgb(r%, g%, b%)`. A colour as dark as print is the ink: it is written as the reader's own
 // text colour, so a formula follows a dark theme as the words round it do.
 func shapeColour(s string) (string, bool) {
+	themed, _, ok := shapeColours(s)
+	return themed, ok
+}
+
+// shapeColours is shapeColour and the colour as drawn, "#rrggbb" even where it is the ink.
+func shapeColours(s string) (themed, rgb string, ok bool) {
 	if s == "none" {
-		return "", true
+		return "", "", true
 	}
 	in, ok := strings.CutPrefix(s, "rgb(")
 	in, ok2 := strings.CutSuffix(in, ")")
 	parts := strings.Split(in, ",")
 	if !ok || !ok2 || len(parts) != 3 {
-		return "", false
+		return "", "", false
 	}
 	var c [3]int
 	dark := true
@@ -152,15 +164,66 @@ func shapeColour(s string) (string, bool) {
 		n, pct := strings.CutSuffix(strings.TrimSpace(p), "%")
 		v, err := strconv.ParseFloat(n, 64)
 		if !pct || err != nil || !(v >= 0 && v <= 100) {
-			return "", false
+			return "", "", false
 		}
 		c[i] = int(math.Round(v * 255 / 100))
 		dark = dark && v <= shapeInkMax
 	}
+	rgb = fmt.Sprintf("#%02x%02x%02x", c[0], c[1], c[2])
 	if dark {
-		return docmodel.ShapeInk, true
+		return docmodel.ShapeInk, rgb, true
 	}
-	return fmt.Sprintf("#%02x%02x%02x", c[0], c[1], c[2]), true
+	return rgb, rgb, true
+}
+
+// paint is a group's fill, as shapeColours reads it.
+type paint struct{ themed, rgb string }
+
+// mapBox is the upright box holding b moved by the matrix t.
+func mapBox(t [6]float64, b [4]float64) [4]float64 {
+	out := [4]float64{math.Inf(1), math.Inf(1), math.Inf(-1), math.Inf(-1)}
+	for _, p := range [][2]float64{{b[0], b[1]}, {b[2], b[1]}, {b[0], b[3]}, {b[2], b[3]}} {
+		x, y := t[0]*p[0]+t[2]*p[1]+t[4], t[1]*p[0]+t[3]*p[1]+t[5]
+		out[0], out[1], out[2], out[3] = math.Min(out[0], x), math.Min(out[1], y), math.Max(out[2], x), math.Max(out[3], y)
+	}
+	return out
+}
+
+// shapeRectOf reads an element's x, y, width and height (x and y default to 0) and its transform, as the box it covers.
+func shapeRectOf(at map[string]string) ([4]float64, bool) {
+	num := func(k string, def bool) (float64, bool) {
+		if v, ok := at[k]; ok {
+			return shapeNumber(v)
+		}
+		return 0, def
+	}
+	x, ok1 := num("x", true)
+	y, ok2 := num("y", true)
+	w, ok3 := num("width", false)
+	h, ok4 := num("height", false)
+	if !ok1 || !ok2 || !ok3 || !ok4 || w < 0 || h < 0 {
+		return [4]float64{}, false
+	}
+	b := [4]float64{x, y, x + w, y + h}
+	if v, ok := at["transform"]; ok {
+		t, ok := shapeMatrix(v)
+		if !ok {
+			return b, false
+		}
+		b = mapBox(t, b)
+	}
+	return b, true
+}
+
+// filterRef is the filter id a `url(#id)` names, when it is one the page defines drawing within its element's own box
+// (cairo writes every filter so), else "".
+func filterRef(v string, filters map[string]bool) string {
+	in, ok := strings.CutPrefix(v, "url(#")
+	in, ok2 := strings.CutSuffix(in, ")")
+	if !ok || !ok2 || !filters[in] {
+		return ""
+	}
+	return in
 }
 
 // shapeInkMax is the brightest channel, in percent, of a colour taken for black ink: process black drawn as RGB comes
@@ -176,7 +239,15 @@ func readPageSVG(r io.Reader) (*pageSVG, error) {
 	pg := &pageSVG{}
 	glyphs := map[string][]shapeSeg{}
 	texts := map[string]string{}
-	var fills []string // the fill of each open <g>, inherited by what it holds
+	images := map[string][4]float64{} // a picture the page defines, as the box it covers
+	filters := map[string]bool{}      // a filter that draws within its element's box
+	var fills []paint                 // the fill of each open <g>, inherited by what it holds
+	var seals []bool                  // whether each open <g> is drawn through a clip, a mask, a filter or part transparency
+	sealed := func() bool { return len(seals) > 0 && seals[len(seals)-1] }
+	add := func(m shapeMark) {
+		m.uncarried = m.uncarried || sealed()
+		pg.marks = append(pg.marks, m)
+	}
 	inDefs, glyph, seen := false, "", false
 	refuse := func(what string) error { return fmt.Errorf("%w: %s", errShapeRefused, what) }
 	for {
@@ -197,7 +268,7 @@ func readPageSVG(r io.Reader) (*pageSVG, error) {
 			case end.Name.Local == "g" && inDefs:
 				glyph = ""
 			case end.Name.Local == "g":
-				fills = fills[:len(fills)-1]
+				fills, seals = fills[:len(fills)-1], seals[:len(seals)-1]
 			}
 			continue
 		}
@@ -234,54 +305,134 @@ func readPageSVG(r io.Reader) (*pageSVG, error) {
 				return nil, refuse("a glyph's path")
 			}
 			glyphs[glyph], texts[glyph] = segs, writeShapePath(segs, 0, 0)
+		case inDefs && name == "image":
+			// Drawn only where a <use> names it, as the box it covers. An attribute this does not name leaves it out,
+			// and a use of it then refuses the page.
+			known := true
+			for k := range at {
+				known = known && (k == "id" || k == "x" || k == "y" || k == "width" || k == "height" || k == "href" ||
+					k == "transform" || k == "preserveAspectRatio")
+			}
+			if b, ok := shapeRectOf(at); ok && known && at["id"] != "" {
+				images[at["id"]] = b
+			}
+			if err := d.Skip(); err != nil {
+				return nil, fmt.Errorf("%w: %v", errShapeRefused, err)
+			}
+		case inDefs && name == "filter":
+			// cairo's filters change colour within the element's own box; one that names any other region is not known.
+			if at["id"] != "" && at["x"] == "0%" && at["y"] == "0%" && at["width"] == "100%" && at["height"] == "100%" &&
+				(at["filterUnits"] == "" || at["filterUnits"] == "objectBoundingBox") {
+				filters[at["id"]] = true
+			}
+			if err := d.Skip(); err != nil {
+				return nil, fmt.Errorf("%w: %v", errShapeRefused, err)
+			}
 		case inDefs:
-			// A picture, a clip or a gradient: drawn only by what names it, which is refused below.
+			// A clip, a mask or a gradient: drawn only by what names it.
 			if err := d.Skip(); err != nil {
 				return nil, fmt.Errorf("%w: %v", errShapeRefused, err)
 			}
 		case name == "g":
-			fill := ""
+			var fill paint
 			if len(fills) > 0 {
 				fill = fills[len(fills)-1]
 			}
+			seal := sealed()
 			for k, v := range at {
 				switch {
 				case k == "fill":
-					if fill, ok = shapeColour(v); !ok {
+					if fill.themed, fill.rgb, ok = shapeColours(v); !ok {
 						return nil, refuse("a colour")
 					}
 				case k == "fill-opacity" && v == "1":
+				case k == "fill-opacity" || k == "opacity" || k == "clip-path" || k == "mask":
+					// What it holds is drawn in part, or within a region: never outside its own marks' boxes.
+					seal = true
+				case k == "filter" && filterRef(v, filters) != "":
+					seal = true
 				default:
 					return nil, refuse("a group's " + k)
 				}
 			}
-			fills = append(fills, fill)
+			fills, seals = append(fills, fill), append(seals, seal)
 		case name == "use":
-			for k := range at {
-				if k != "href" && k != "x" && k != "y" {
-					return nil, refuse("a glyph's " + k)
+			t, moved, seal := [6]float64{1, 0, 0, 1, 0, 0}, false, sealed()
+			for k, v := range at {
+				switch {
+				case k == "href" || k == "x" || k == "y":
+				case k == "transform":
+					if t, ok = shapeMatrix(v); !ok {
+						return nil, refuse("a use's transform")
+					}
+					moved = true
+				case k == "clip-path" || k == "mask" || k == "opacity":
+					seal = true
+				case k == "filter" && filterRef(v, filters) != "":
+					seal = true
+				default:
+					return nil, refuse("a use's " + k)
 				}
 			}
 			id, isRef := strings.CutPrefix(at["href"], "#")
-			segs, known := glyphs[id]
-			x, ok1 := shapeNumber(at["x"])
-			y, ok2 := shapeNumber(at["y"])
-			if !isRef || !known || !ok1 || !ok2 || len(fills) == 0 || fills[len(fills)-1] == "" {
-				return nil, refuse("a use of no glyph")
+			segs, isGlyph := glyphs[id]
+			picture, isPicture := images[id]
+			xy := func(k string) (float64, bool) { // absent is 0, as SVG reads it
+				if v, ok := at[k]; ok {
+					return shapeNumber(v)
+				}
+				return 0, true
 			}
-			if len(segs) == 0 {
-				continue // a space
+			x, ok1 := xy("x")
+			y, ok2 := xy("y")
+			if !isRef || !isGlyph && !isPicture || !ok1 || !ok2 {
+				return nil, refuse("a use of nothing the page names")
 			}
-			b := shapeBox(segs)
-			pg.marks = append(pg.marks, shapeMark{glyph: texts[id], x: x, y: y, fill: fills[len(fills)-1],
-				box: [4]float64{b[0] + x, b[1] + y, b[2] + x, b[3] + y}})
+			if isGlyph && !moved && !seal {
+				if len(fills) == 0 || fills[len(fills)-1].themed == "" {
+					return nil, refuse("a glyph with no paint")
+				}
+				if len(segs) == 0 {
+					continue // a space
+				}
+				b := shapeBox(segs)
+				f := fills[len(fills)-1]
+				add(shapeMark{glyph: texts[id], x: x, y: y, fill: f.themed, rgb: f.rgb,
+					box: [4]float64{b[0] + x, b[1] + y, b[2] + x, b[3] + y}})
+				continue
+			}
+			b := picture
+			if isGlyph {
+				if len(segs) == 0 {
+					continue
+				}
+				b = shapeBox(segs)
+			}
+			// A glyph turned or set through a clip, or a picture: only where it stands is read.
+			add(shapeMark{uncarried: true, box: mapBox(t, [4]float64{b[0] + x, b[1] + y, b[2] + x, b[3] + y})})
+		case name == "image" || name == "rect":
+			for k, v := range at {
+				switch {
+				case k == "id" || k == "x" || k == "y" || k == "width" || k == "height" || k == "transform" ||
+					k == "clip-path" || k == "mask" || k == "opacity" || k == "fill" || k == "fill-opacity" ||
+					name == "image" && (k == "href" || k == "preserveAspectRatio"):
+				case k == "filter" && filterRef(v, filters) != "":
+				default:
+					return nil, refuse("a " + name + "'s " + k) // a pen, say, reaches outside the box
+				}
+			}
+			b, ok := shapeRectOf(at)
+			if !ok {
+				return nil, refuse("a " + name + " of no size")
+			}
+			add(shapeMark{uncarried: true, box: b})
 		case name == "path":
 			m, err := shapePathMark(at)
 			if err != nil {
 				return nil, err
 			}
 			if m != nil {
-				pg.marks = append(pg.marks, *m)
+				add(*m)
 			}
 		default:
 			return nil, refuse("a " + name)
@@ -301,9 +452,9 @@ func shapePathMark(at map[string]string) (*shapeMark, error) {
 		case "d":
 			d = v
 		case "fill":
-			m.fill, ok = shapeColour(v)
+			m.fill, m.rgb, ok = shapeColours(v)
 		case "stroke":
-			m.stroke, ok = shapeColour(v)
+			m.stroke, m.strokeRGB, ok = shapeColours(v)
 		case "fill-rule":
 			m.evenOdd, ok = v == "evenodd", v == "evenodd" || v == "nonzero"
 		case "fill-opacity", "stroke-opacity":
@@ -320,8 +471,10 @@ func shapePathMark(at map[string]string) (*shapeMark, error) {
 			m.join, ok = v, v == "miter" || v == "round" || v == "bevel"
 		case "transform":
 			t, ok = shapeMatrix(v)
+		case "clip-path", "mask":
+			m.uncarried = true // what it leaves of the path is not known, and is within the path's box
 		default:
-			ok = false // a clip, a mask: what it leaves of the path is not known
+			ok = false
 		}
 		if !ok {
 			return refuse("a path's " + k)
@@ -375,30 +528,58 @@ func shapeMatrix(s string) ([6]float64, bool) {
 
 // cut is the rectangle x0, y0, x1, y1 of the sheet as a formula's shapes: everything whose box reaches into it, in the
 // order it is drawn, the frame cutting what crosses it as the PNG's edge does. ok is false where the picture is the
-// honest answer: nothing drawn there (a scan, a bitmap font), too much, or a ground — a filled area that is not ink.
-// Black letters on a yellow box become white letters on a yellow box when the reader's theme is dark. A white sheet
-// laid under everything is no ground: it is the page, and is left out.
+// honest answer: nothing drawn there (a scan, a bitmap font), too much, or a mark the shapes do not write (uncarried).
+//
+// A ground laid first under the whole frame, a white sheet or a coloured box, is left out (ADR-266): the words round the
+// formula lost their box when the text was read, so the formula is drawn as they are, in the reader's text colour.
+// Where some mark cannot take that colour (white, or a filled shape in a colour that is not ink) the formula is written
+// in its own colours over a white sheet, as its PNG draws it: black letters on a yellow box would become white letters
+// on a yellow box in a dark theme.
 func (pg *pageSVG) cut(x0, y0, x1, y1 float64) (*docmodel.FormulaShape, bool) {
-	out := &docmodel.FormulaShape{Width: x1 - x0, Height: y1 - y0}
-	for _, m := range pg.marks {
+	var in []*shapeMark
+	for i := range pg.marks {
+		m := &pg.marks[i]
 		if m.box[2] <= x0 || m.box[0] >= x1 || m.box[3] <= y0 || m.box[1] >= y1 {
 			continue
 		}
 		if m.uncarried {
 			return nil, false
 		}
-		if m.fill == shapeWhite || m.stroke == shapeWhite || m.glyph == "" && m.fill != "" && m.fill != docmodel.ShapeInk {
-			under := len(out.Marks) == 0 && m.fill == shapeWhite && m.glyph == "" && isShapeRect(m.segs) &&
-				m.box[0] <= x0 && m.box[1] <= y0 && m.box[2] >= x1 && m.box[3] >= y1
-			if under {
-				continue
-			}
-			return nil, false
+		in = append(in, m)
+	}
+	grounds := 0
+	for grounds < len(in) {
+		m := in[grounds]
+		if m.glyph != "" || m.stroke != "" || m.fill == "" || m.fill == docmodel.ShapeInk || !isShapeRect(m.segs) ||
+			m.box[0] > x0 || m.box[1] > y0 || m.box[2] < x1 || m.box[3] < y1 {
+			break
 		}
+		grounds++
+	}
+	if grounds == len(in) {
+		return nil, false
+	}
+	own := false
+	for _, m := range in[grounds:] {
+		own = own || m.fill == shapeWhite || m.stroke == shapeWhite || m.glyph == "" && m.fill != "" && m.fill != docmodel.ShapeInk
+	}
+	out := &docmodel.FormulaShape{Width: x1 - x0, Height: y1 - y0}
+	marks := in[grounds:]
+	if own {
+		marks = in
+		out.Marks = append(out.Marks, docmodel.FormulaMark{Fill: shapeWhite, D: writeShapePath([]shapeSeg{
+			{op: 'M'}, {op: 'L', p: [3][2]float64{{x1 - x0, 0}}}, {op: 'L', p: [3][2]float64{{x1 - x0, y1 - y0}}},
+			{op: 'L', p: [3][2]float64{{0, y1 - y0}}}, {op: 'Z'}}, 0, 0)})
+	}
+	for _, m := range marks {
 		if len(out.Marks) >= formulaShapeMarks {
 			return nil, false
 		}
-		k := docmodel.FormulaMark{Fill: m.fill, EvenOdd: m.evenOdd, Stroke: m.stroke, StrokeWidth: m.width, Cap: m.lineCap,
+		fill, stroke := m.fill, m.stroke
+		if own {
+			fill, stroke = m.rgb, m.strokeRGB
+		}
+		k := docmodel.FormulaMark{Fill: fill, EvenOdd: m.evenOdd, Stroke: stroke, StrokeWidth: m.width, Cap: m.lineCap,
 			Join: m.join, Miter: m.miter}
 		if m.glyph != "" {
 			k.Glyph, k.D, k.X, k.Y = true, m.glyph, m.x-x0, m.y-y0
@@ -407,7 +588,7 @@ func (pg *pageSVG) cut(x0, y0, x1, y1 float64) (*docmodel.FormulaShape, bool) {
 		}
 		out.Marks = append(out.Marks, k)
 	}
-	return out, len(out.Marks) > 0
+	return out, true
 }
 
 // isShapeRect says the path is one upright rectangle, so its box is its area.

@@ -18,7 +18,10 @@ import (
 )
 
 const shapeHead = `<?xml version="1.0"?><svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="100" height="100">` +
-	`<defs><g><g id="glyph-0-0"><path d=""/></g><g id="glyph-0-1"><path d="M 0 -5 L 4 -5 L 4 0 L 0 0 Z M 0 -5 "/></g></g><clipPath id="clip-0"><path d="M 0 0 L 1 0 Z"/></clipPath></defs>`
+	`<defs><g><g id="glyph-0-0"><path d=""/></g><g id="glyph-0-1"><path d="M 0 -5 L 4 -5 L 4 0 L 0 0 Z M 0 -5 "/></g></g><clipPath id="clip-0"><path d="M 0 0 L 1 0 Z"/></clipPath>` +
+	`<image id="source-1" x="0" y="0" width="10" height="20" xlink:href="data:image/png;base64,AA"/>` +
+	`<filter id="filter-remove-color" x="0%" y="0%" width="100%" height="100%"><feColorMatrix/></filter>` +
+	`<filter id="filter-wide" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur/></filter></defs>`
 const shapeInkG = `<g fill="rgb(0%, 0%, 0%)" fill-opacity="1"><use xlink:href="#glyph-0-1" x="20" y="30"/><use xlink:href="#glyph-0-0" x="26" y="30"/></g>`
 
 func svgOf(t *testing.T, body string) *pageSVG {
@@ -40,11 +43,12 @@ func TestAPageOfShapesIsReadOnlyThroughItsList(t *testing.T) {
 	for name, extra := range map[string]string{
 		"a script":              `<script>alert(1)</script>`,
 		"a foreign object":      `<foreignObject><p/></foreignObject>`,
-		"a picture":             `<image x="0" y="0" width="9" height="9" xlink:href="data:image/png;base64,AA"/>`,
-		"a clipped group":       `<g clip-path="url(#clip-0)"><use xlink:href="#glyph-0-1" x="1" y="1"/></g>`,
-		"half ink":              `<g fill="rgb(0%, 0%, 0%)" fill-opacity="0.5"><use xlink:href="#glyph-0-1" x="1" y="1"/></g>`,
+		"a picture with a pen":  `<image x="0" y="0" width="9" height="9" stroke="rgb(0%, 0%, 0%)" xlink:href="data:image/png;base64,AA"/>`,
+		"a picture of no size":  `<image x="0" y="0" xlink:href="data:image/png;base64,AA"/>`,
+		"a use of nothing":      `<use xlink:href="#source-9" transform="matrix(1, 0, 0, 1, 0, 0)"/>`,
+		"a wide filter":         `<use xlink:href="#source-1" filter="url(#filter-wide)" transform="matrix(1, 0, 0, 1, 0, 0)"/>`,
+		"a turned group":        `<g transform="matrix(0, 1, -1, 0, 0, 0)"><use xlink:href="#glyph-0-1" x="1" y="1"/></g>`,
 		"an event on a path":    strings.Replace(line, `<path `, `<path onload="alert(1)" `, 1),
-		"a clipped path":        strings.Replace(line, `<path `, `<path clip-path="url(#clip-0)" `, 1),
 		"a gradient":            strings.Replace(line, `fill="none"`, `fill="url(#g)"`, 1),
 		"a relative path":       strings.Replace(line, `M 1 1 L 9 1 `, `m 1 1 l 9 1`, 1),
 		"an endless number":     strings.Replace(line, `L 9 1`, `L 1e300 1`, 1),
@@ -52,11 +56,33 @@ func TestAPageOfShapesIsReadOnlyThroughItsList(t *testing.T) {
 		"a flattened pen":       strings.Replace(line, `matrix(1, 0, 0, -1, 10, 40)`, `matrix(3, 0, 0, -1, 10, 40)`, 1),
 		"an unknown glyph":      `<g fill="rgb(0%, 0%, 0%)"><use xlink:href="#glyph-9-9" x="1" y="1"/></g>`,
 		"another file's glyph":  `<g fill="rgb(0%, 0%, 0%)"><use xlink:href="http://x/#glyph-0-1" x="1" y="1"/></g>`,
-		"a clipped glyph":       `<g fill="rgb(0%, 0%, 0%)"><use xlink:href="#glyph-0-1" x="1" y="1" clip-path="url(#clip-0)"/></g>`,
 		"a glyph with no paint": `<use xlink:href="#glyph-0-1" x="1" y="1"/>`,
 	} {
 		if _, err := readPageSVG(strings.NewReader(shapeHead + shapeInkG + extra + "</svg>")); !errors.Is(err, errShapeRefused) {
 			t.Errorf("%s: %v, want the page refused", name, err)
+		}
+	}
+	// What a formula's shapes do not write, but whose place is known, is read as the box it is drawn within (ADR-266):
+	// it refuses the formulas it reaches, not the page.
+	for name, c := range map[string]struct {
+		extra string
+		box   [4]float64
+	}{
+		"a picture":          {`<image x="1" y="2" width="9" height="9" xlink:href="data:image/png;base64,AA"/>`, [4]float64{1, 2, 10, 11}},
+		"a picture placed":   {`<use xlink:href="#source-1" transform="matrix(2, 0, 0, 0.5, 60, 70)"/>`, [4]float64{60, 70, 80, 80}},
+		"a filtered picture": {`<use xlink:href="#source-1" filter="url(#filter-remove-color)" transform="matrix(1, 0, 0, 1, 5, 5)"/>`, [4]float64{5, 5, 15, 25}},
+		"a turned glyph":     {`<g fill="rgb(0%, 0%, 0%)"><use xlink:href="#glyph-0-1" x="0" y="0" transform="matrix(0, 1, -1, 0, 50, 50)"/></g>`, [4]float64{50, 50, 55, 54}},
+		"a clipped group":    {`<g clip-path="url(#clip-0)"><use xlink:href="#glyph-0-1" x="1" y="10"/></g>`, [4]float64{1, 5, 5, 10}},
+		"a clipped glyph":    {`<g fill="rgb(0%, 0%, 0%)"><use xlink:href="#glyph-0-1" x="1" y="10" clip-path="url(#clip-0)"/></g>`, [4]float64{1, 5, 5, 10}},
+		"half ink":           {`<g fill="rgb(0%, 0%, 0%)" fill-opacity="0.5"><use xlink:href="#glyph-0-1" x="1" y="10"/></g>`, [4]float64{1, 5, 5, 10}},
+		"a filtered group":   {`<g filter="url(#filter-remove-color)"><path fill="rgb(0%, 0%, 0%)" d="M 1 1 L 3 1 L 3 3 Z"/></g>`, [4]float64{1, 1, 3, 3}},
+		"a clipped path":     {`<path clip-path="url(#clip-0)" fill="rgb(0%, 0%, 0%)" d="M 1 1 L 3 1 L 3 3 Z"/>`, [4]float64{1, 1, 3, 3}},
+		"a masked rectangle": {`<rect x="0" y="0" width="10" height="4" mask="url(#mask-0)" transform="matrix(1, 0, 0, 1, 2, 3)"/>`, [4]float64{2, 3, 12, 7}},
+	} {
+		pg := svgOf(t, shapeInkG+c.extra)
+		last := pg.marks[len(pg.marks)-1]
+		if len(pg.marks) != 2 || !last.uncarried || last.box != c.box || pg.marks[0].uncarried {
+			t.Errorf("%s: marks %+v, want the glyph carried and one box %v not", name, pg.marks, c.box)
 		}
 	}
 	for name, whole := range map[string]string{"nothing": "", "no svg": "<html/>", "cut short": shapeHead + shapeInkG} {
@@ -98,17 +124,52 @@ func TestAFormulasShapesAreWhatItsRectangleHolds(t *testing.T) {
 		t.Errorf("the frame is %gx%g, want 35x15", s.Width, s.Height)
 	}
 	for name, body := range map[string]string{
-		"a dashed line across it":        shapeInkG + strings.Replace(dash, "M 60 ", "M 20 ", 1),
-		"a see-through box over it":      shapeInkG + strings.Replace(box(docmodelInk, sheet), `fill-opacity="1"`, `fill-opacity="0.3"`, 1),
-		"nothing drawn there":            far,
-		"a yellow ground":                box("rgb(100%, 100%, 0%)", sheet) + shapeInkG,
-		"a white box inside the formula": shapeInkG + box(white, "M 22 22 L 30 22 L 30 30 L 22 30 Z M 22 22"),
-		"a white sheet over the ink":     shapeInkG + box(white, sheet),
-		"a white shape that is no sheet": box(white, "M 0 0 L 100 0 L 0 100 Z M 0 0") + shapeInkG,
-		"white letters":                  strings.Replace(shapeInkG, "rgb(0%, 0%, 0%)", white, 1),
+		"a dashed line across it":   shapeInkG + strings.Replace(dash, "M 60 ", "M 20 ", 1),
+		"a see-through box over it": shapeInkG + strings.Replace(box(docmodelInk, sheet), `fill-opacity="1"`, `fill-opacity="0.3"`, 1),
+		"nothing drawn there":       far,
+		"only a ground":             box("rgb(100%, 100%, 0%)", sheet) + far,
+		"a picture reaching it":     shapeInkG + `<use xlink:href="#source-1" transform="matrix(1, 0, 0, 1, 45, 30)"/>`,
 	} {
 		if _, ok := svgOf(t, body).cut(15, 20, 50, 35); ok {
 			t.Errorf("%s was given as shapes, want the picture", name)
+		}
+	}
+	// A picture beside the formula is no part of it.
+	if _, ok := svgOf(t, shapeInkG+`<use xlink:href="#source-1" transform="matrix(1, 0, 0, 1, 60, 30)"/>`).cut(15, 20, 50, 35); !ok {
+		t.Error("a picture beside the formula refused it")
+	}
+	// A ground under the whole frame goes with the box the words round it lost (ADR-266): the letters take the text's
+	// colour, white and yellow alike.
+	for name, ground := range map[string]string{"a white sheet": white, "a yellow box": "rgb(100%, 100%, 0%)"} {
+		s, ok := svgOf(t, box(white, sheet)+box(ground, sheet)+shapeInkG).cut(15, 20, 50, 35)
+		if !ok || len(s.Marks) != 1 || s.Marks[0].Fill != docmodel.ShapeInk {
+			t.Errorf("%s under the ink: %v %+v, want the one glyph in the text's colour", name, ok, s)
+		}
+	}
+	// Where a mark cannot take the text's colour the formula is written as its picture draws it: its own colours over
+	// a white sheet the size of the frame, the ground kept, the ink as drawn.
+	for name, c := range map[string]struct {
+		body  string
+		fills string
+	}{
+		"white letters on a blue box":    {box("rgb(0%, 0%, 50.2%)", sheet) + strings.Replace(shapeInkG, "rgb(0%, 0%, 0%)", white, 1), "#ffffff #000080 #ffffff"},
+		"a white box inside the formula": {shapeInkG + box(white, "M 22 22 L 30 22 L 30 30 L 22 30 Z M 22 22"), "#ffffff #000000 #ffffff"},
+		"a white sheet over the ink":     {shapeInkG + box(white, sheet), "#ffffff #000000 #ffffff"},
+		"a white shape that is no sheet": {box(white, "M 0 0 L 100 0 L 0 100 Z M 0 0") + shapeInkG, "#ffffff #ffffff #000000"},
+		"a green triangle":               {shapeInkG + box("rgb(0%, 50.2%, 0%)", "M 20 21 L 30 21 L 25 30 Z M 20 21"), "#ffffff #000000 #008000"},
+		"ink in process black":           {box(white, "M 22 22 L 30 22 L 30 30 L 22 30 Z M 22 22") + strings.Replace(shapeInkG, "rgb(0%, 0%, 0%)", "rgb(13.7%, 12.2%, 12.5%)", 1), "#ffffff #ffffff #231f20"},
+	} {
+		s, ok := svgOf(t, c.body).cut(15, 20, 50, 35)
+		if !ok {
+			t.Errorf("%s was not given as shapes", name)
+			continue
+		}
+		var fills []string
+		for _, m := range s.Marks {
+			fills = append(fills, m.Fill)
+		}
+		if got := strings.Join(fills, " "); got != c.fills || s.Marks[0].D != "M0 0L35 0L35 15L0 15Z" || s.Marks[0].Glyph {
+			t.Errorf("%s: fills %q, first %+v, want %q over the frame's own sheet", name, got, s.Marks[0], c.fills)
 		}
 	}
 }
@@ -246,8 +307,9 @@ func TestShapesAreCutFromTheDisplayedPage(t *testing.T) {
 			c[i] = got[0]
 		}
 		if name == "a grey ground" {
-			if c[1].Shape != nil || len(c[1].Data) == 0 {
-				t.Errorf("a grey ground was given as shapes")
+			// A grey mark cannot take the text's colour: the formula is its own colours over a white sheet (ADR-266).
+			if s := c[1].Shape; s == nil || c[1].Data != nil || len(s.Marks) < 2 || s.Marks[0].Fill != "#ffffff" || !strings.HasPrefix(s.Marks[1].Fill, "#b") {
+				t.Errorf("a grey ground: %+v, want shapes in their own colours", c[1].Shape)
 			}
 			continue
 		}
@@ -298,5 +360,39 @@ func TestAToolThatWritesNoSVGCostsNoFormula(t *testing.T) {
 	}
 	if svg != 3 || len(calls) != 8 {
 		t.Errorf("%d processes, %d of them for SVG; want 8 and 3", len(calls), svg)
+	}
+}
+
+// TestThePixelCapIsAPicturesAlone (ADR-266): shapes are cut from numbers, so a formula too large to draw as a PNG is
+// still given as shapes; the picture asked for the same formula is over-pixels.
+func TestThePixelCapIsAPicturesAlone(t *testing.T) {
+	skipNoPdftocairo(t)
+	forgetPdftocairo()
+	pdf := cropFixture("", 150, 300, 100, 40)
+	rq, _ := boxRequest(t, pdf, 0.02)
+	old := formulaCropPixels
+	formulaCropPixels = 1
+	t.Cleanup(func() { formulaCropPixels = old })
+	for _, shape := range []bool{true, false} {
+		rq.Shape = shape
+		got, err := CropFormulas(context.Background(), pdf, exportPagesOf(t, pdf), []FormulaRequest{rq})
+		if err != nil {
+			t.Fatal(err)
+		}
+		switch c := got[0]; {
+		case shape && (c.Outcome != docmodel.MathOutcomePicture || c.Shape == nil):
+			t.Errorf("shapes over the pixel cap: %+v, want shapes", c)
+		case !shape && c.Cause != docmodel.MathCauseOverPixels:
+			t.Errorf("a picture over the pixel cap: %+v, want over-pixels", c)
+		}
+	}
+	// Shapes asked for and refused for the page: the picture it falls back to is over the cap.
+	oldBytes := formulaShapeBytes
+	formulaShapeBytes = 1
+	t.Cleanup(func() { formulaShapeBytes = oldBytes })
+	rq.Shape = true
+	got, err := CropFormulas(context.Background(), pdf, exportPagesOf(t, pdf), []FormulaRequest{rq})
+	if err != nil || got[0].Shape != nil || got[0].Cause != docmodel.MathCauseOverPixels {
+		t.Errorf("shapes refused, a picture over the cap: %v %+v, want over-pixels", err, got)
 	}
 }
