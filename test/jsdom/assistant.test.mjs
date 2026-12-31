@@ -1,6 +1,7 @@
 // /pending 905 — the assistant, at the surface. The Go tests prove the switch stops both routes and that the address
 // must be on this computer; this tier sees the other half: with the switch off nothing of the assistant is offered, with
-// it on the File card asks for the document in front (pinned), and the model's answer is shown as TEXT, never markup.
+// it on the corner card opens the drawer (ADR-260), the drawer asks for the document in front (pinned), and the model's
+// answer is shown as TEXT, never markup.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { boot } from './boot.mjs';
@@ -32,10 +33,13 @@ const h = await boot({
   },
 });
 const { document: doc, settle } = h;
-const group = () => doc.querySelector('.tbgroup[data-label="Ask the Assistant"]');
+const card = () => doc.getElementById('assistantLauncher');
+const drawer = () => doc.getElementById('assistantDrawer');
 
 test('with the switch off, nothing of the assistant is offered', () => {
-  assert.equal(group().hidden, true, 'the Ask the Assistant card is offered while the assistant is off');
+  assert.equal(card().hidden, true, 'the Ask the Assistant card is offered while the assistant is off');
+  assert.equal(drawer().hidden, true, 'the drawer is in the page while the assistant is off');
+  assert.equal(doc.querySelector('.tbgroup[data-label="Ask the Assistant"]'), null, 'the File tab still holds a second door to the assistant');
   assert.equal(doc.getElementById('advAssistantChk').checked, false, 'the switch is ticked on a machine that never asked');
   assert.equal(doc.getElementById('assistantEndpoint').closest('[data-adv]').hidden, true, 'the address field shows while off');
 });
@@ -44,8 +48,16 @@ test('with it on, the card asks about the document in front and shows the answer
   on = true;
   doc.getElementById('helpersRecheck').click(); // re-reads /api/status
   await settle();
-  assert.equal(group().hidden, false, 'the card is not offered with the assistant on');
+  assert.equal(card().hidden, false, 'the card is not offered with the assistant on');
+  assert.equal(drawer().classList.contains('open'), false, 'the drawer is open before the card was pressed');
+  assert.equal(drawer().hasAttribute('inert'), true, 'the closed drawer can take focus');
   assert.equal(doc.getElementById('assistantModel').value, 'qwen3:4b', 'the model setting was not shown');
+  card().click();
+  assert.equal(drawer().classList.contains('open'), true, 'pressing the card did not open the drawer');
+  assert.equal(drawer().hasAttribute('inert'), false, 'the open drawer is inert');
+  assert.equal(card().getAttribute('aria-expanded'), 'true', 'the card does not say the drawer is open');
+  assert.equal(doc.activeElement, doc.getElementById('assistantQuestion'), 'opening the drawer did not put the caret in the question');
+  assert.equal(doc.getElementById('assistantAbout').textContent, 'About lease.pdf', 'the drawer does not name the document a question is about');
   doc.getElementById('assistantQuestion').value = 'When is rent due?';
   doc.getElementById('assistantAskBtn').click();
   await settle();
@@ -56,10 +68,45 @@ test('with it on, the card asks about the document in front and shows the answer
   assert.equal(out.hidden, false);
   assert.equal(out.querySelector('b'), null, "the model's answer was read as markup");
   assert.equal(out.textContent, 'Rent is due on the <b>first</b>.\nSee page 2.');
-  assert.match(doc.getElementById('assistantStatus').textContent, /from 1 of 2 pages\. Page 2 is a scan/);
+  assert.match(doc.getElementById('assistantStatus').textContent, /from 1 of 2 pages of lease\.pdf\. Page 2 is a scan/);
   doc.getElementById('assistantSummaryBtn').click();
   await settle();
   assert.equal(asked[1].body.summary, true, 'Summarise did not ask for a summary');
+  doc.getElementById('assistantQuestion').value = 'Who is the landlord?';
+  doc.getElementById('assistantQuestion').dispatchEvent(new h.window.KeyboardEvent('keydown', { key: 'Enter', ctrlKey: true, bubbles: true }));
+  await settle();
+  assert.deepEqual(asked[2] && asked[2].body, { question: 'Who is the landlord?', summary: false }, 'Ctrl+Enter in the question did not ask it');
+  doc.getElementById('assistantQuestion').dispatchEvent(new h.window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+  await settle();
+  assert.equal(asked.length, 3, 'a plain Enter in the question asked it, so the question can hold no new line');
+});
+
+// ADR-260: the drawer closes by ✕, by Escape inside it and by the card again, focus goes back to the card, and a drawer
+// left open when the switch goes off does not come back open with it.
+test('the drawer closes three ways, gives focus back to the card, and the switch closes it', async () => {
+  const closedBy = (how) => {
+    if (!drawer().classList.contains('open')) card().click();
+    assert.equal(drawer().classList.contains('open'), true);
+    how();
+    assert.equal(drawer().classList.contains('open'), false, 'the drawer stayed open');
+    assert.equal(drawer().hasAttribute('inert'), true, 'the closed drawer can take focus');
+    assert.equal(card().getAttribute('aria-expanded'), 'false', 'the card still says the drawer is open');
+  };
+  closedBy(() => doc.getElementById('assistantClose').click());
+  assert.equal(doc.activeElement, card(), 'closing by ✕ left focus nowhere');
+  closedBy(() => doc.getElementById('assistantQuestion').dispatchEvent(new h.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true })));
+  assert.equal(doc.activeElement, card(), 'closing by Escape left focus nowhere');
+  closedBy(() => card().click());
+  card().click();
+  on = false;
+  doc.getElementById('helpersRecheck').click();
+  await settle();
+  assert.equal(card().hidden, true, 'the card stayed with the switch off');
+  assert.equal(drawer().hidden, true, 'the drawer stayed with the switch off');
+  on = true;
+  doc.getElementById('helpersRecheck').click();
+  await settle();
+  assert.equal(drawer().classList.contains('open'), false, 'the drawer came back open with the switch');
 });
 
 // ADR-259: a provider's key is sent once and never shown again; the page knows only whether one is saved.

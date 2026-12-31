@@ -1284,8 +1284,11 @@ Hidden folders and links out of the folder are not followed. Nothing is sent any
 saved: what Nib read is kept in memory, to make the next search of the same folder quick, and forgotten when Nib quits.
 On the command line, `nib search DIR WORDS... [--json]`.
 
-**Ask the Assistant** (File tab) answers a question about the open document, or summarises it, using a language
-model you choose: one you run yourself on this computer, or a provider's, with your API key. It is off until you turn
+**Ask the Assistant** answers a question about the open document, or summarises it, using a language
+model you choose. While it is on, a small *Ask the Assistant* card sits in the bottom-right corner of the window;
+pressing it slides a panel out from the right with a box for your question and the answer below it, beside the
+document (Ctrl+Enter asks, Escape closes it). The model is one you run yourself on this computer, or a provider's,
+with your API key. It is off until you turn
 on *Assistant* under **Settings → Toggle Features → Advanced features**, and while it is off Nib will not make the call
 at all. Nib does not include a model. To run one yourself, install a model server such as [Ollama](https://ollama.com/)
 or LM Studio, pull a model with it (`ollama pull qwen3:4b-instruct`), then press *Find models* under the switch and pick

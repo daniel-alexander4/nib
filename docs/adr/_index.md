@@ -1142,3 +1142,5 @@ home today.
   — /pending 905, Wave Terminal's method: `featAssistant` off by default; `internal/assistant` OpenAI-compatible client, loopback at save, call and dial, no proxy; `POST /api/assistant/ask`, `GET /api/assistant/models`; File → Ask the Assistant
 - [ADR-259](259-the-assistant-may-use-a-providers-model-with-the-users-key.md) — **The assistant may use a provider's model, with the user's key**
   — supersedes ADR-258 §3: `https://` anywhere or `http://` on loopback (`CheckEndpoint`); `clientFor` picks the loopback-only or the provider client; key in the vault (`AssistantKey`, `CheckKey`), only `assistantKeySet` sent back, the key goes with the saved address alone; no warning (Dan)
+- [ADR-260](260-the-assistant-is-a-card-in-the-corner-that-opens-a-drawer.md) — **The assistant is a card in the window's corner that opens a drawer**
+  — supersedes ADR-258's File-tab placement (Dan): `#assistantLauncher` bottom-right and `#assistantDrawer` from the right, both `data-adv`; not a modal, `setAssistantOpen` the one writer, `inert` when closed; the answer names its document; notices stand above the card

@@ -311,7 +311,7 @@ fi
 # only a real renderer draws it, and a pdf.js bump that stopped would change no real document's look.
 # 67 since /pending 984 (decoders.test.mjs): a JBIG2, CCITT, JPEG 2000 and CCITT-stencil picture read off the
 # viewer's own canvas — the decode happens in pdf.js's worker, from modules it loads at wasmUrl.
-expect_files=67
+expect_files=68
 nib_population "browser UI" test/ui "$expect_files" "$out" || exit $?
 
 exit "$code"

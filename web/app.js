@@ -14934,7 +14934,7 @@ const ADVANCED_SURFACES = {
   discovery: [],
   rendezvous: [],
   timestamp: ['#timestampBtn', '#timestampVerifyBtn', '[data-forward="timestampVerifyBtn"]'],
-  // The assistant's surfaces are marked `data-adv="assistant"` (its File group and its Settings fields).
+  // The assistant's surfaces are marked `data-adv="assistant"` (its corner card, its drawer and its Settings fields).
   assistant: [],
 };
 
@@ -14967,6 +14967,10 @@ function applyAdvanced(state, fromServer = true) {
     if (el._head) el._head.hidden = el.hidden;
   }
   for (const el of all('[data-advoff]')) el.hidden = !!advanced[el.dataset.advoff];
+  // The corner's notices stand above the assistant's card while it is shown (ADR-260), and a drawer left open when the
+  // switch goes off is closed, so it does not come back open with it.
+  document.body.classList.toggle('assistant-on', advanced.assistant);
+  if (!advanced.assistant) setAssistantOpen(false);
   // A step whose feature is off says so instead of leading to a button that is not there. **Only when a
   // switch actually moved**: this runs on every status read, and a repaint on each of those would paint over a
   // checklist that had stopped following the document — the defect
@@ -15084,6 +15088,8 @@ async function askAssistant(summary) {
   if (!opView || !opView.pdfDocument || !opView.docMeta) { say.textContent = 'Open a document first.'; return; }
   const question = $('assistantQuestion').value.trim();
   if (!summary && !question) { say.textContent = 'Type a question about the document.'; return; }
+  // The document is named as it was at the press (ADR-001): the answer may land after another tab is in front.
+  const name = opView.docMeta.name || 'the document';
   for (const id of ['assistantAskBtn', 'assistantSummaryBtn']) $(id).disabled = true;
   say.textContent = `The model is reading the document… a long one can take several minutes (Nib waits up to ${assistantMinutes} minute${assistantMinutes === 1 ? '' : 's'}).`;
   try {
@@ -15094,14 +15100,58 @@ async function askAssistant(summary) {
     if (!res.ok) { say.textContent = await errText(res, 'The assistant could not answer.'); return; }
     const a = await res.json();
     out.textContent = a.answer || '(the model gave no answer)';
-    out.hidden = false;
-    let note = `Answered by ${a.model} from ${a.pages} of ${a.pagesOf} page${a.pagesOf === 1 ? '' : 's'}.`;
+    out.scrollTop = 0;
+    let note = `Answered by ${a.model} from ${a.pages} of ${a.pagesOf} page${a.pagesOf === 1 ? '' : 's'} of ${name}.`;
     if (a.cut) note += ' The document is longer than the model is given, so it read only the start.';
     if (a.noText && a.noText.length) note += ` Page${a.noText.length === 1 ? '' : 's'} ${a.noText.join(', ')} ${a.noText.length === 1 ? 'is a scan' : 'are scans'} with no text, which it did not see.`;
     say.textContent = note;
   } finally {
-    for (const id of ['assistantAskBtn', 'assistantSummaryBtn']) $(id).disabled = false;
+    // Back on only where a document is in front: the press may have outlived its tab.
+    const enabled = docShowing();
+    for (const id of ['assistantAskBtn', 'assistantSummaryBtn']) $(id).disabled = !enabled;
   }
+}
+
+// ── The assistant's card and drawer (ADR-260) ──────────────────────────────────
+//
+// The card sits in the window's bottom-right corner while the switch is on (`data-adv`, written by applyAdvanced) and
+// opens the drawer; the drawer's ✕, Escape inside it, and the card again close it. Not a modal: the document stays in
+// reach beside it, so focus is not trapped — it goes to the question on opening and back to the card on closing.
+// Closed, the drawer is `inert` and `visibility: hidden` as well as off the screen, so Tab never reaches into it.
+function setAssistantOpen(open) {
+  const d = $('assistantDrawer'), b = $('assistantLauncher');
+  if (!d || !b) return;
+  const had = d.contains(document.activeElement);
+  d.classList.toggle('open', open);
+  d.toggleAttribute('inert', !open);
+  b.setAttribute('aria-expanded', String(open));
+  if (open) {
+    paintAssistantAbout();
+    $('assistantQuestion').focus();
+  } else if (had && !b.hidden) {
+    b.focus();
+  }
+}
+// paintAssistantAbout says which document a question would be about; setDocControls calls it on every change of
+// what is in front.
+function paintAssistantAbout() {
+  const p = $('assistantAbout');
+  if (!p) return;
+  const name = docShowing() && view.docMeta ? view.docMeta.name : '';
+  p.textContent = name ? `About ${name}` : 'Open a document to ask about it.';
+}
+if ($('assistantLauncher')) {
+  $('assistantLauncher').onclick = () => setAssistantOpen(!$('assistantDrawer').classList.contains('open'));
+  $('assistantClose').onclick = () => setAssistantOpen(false);
+  $('assistantDrawer').addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); setAssistantOpen(false); }
+  });
+  $('assistantQuestion').addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
+      e.preventDefault();
+      if (!$('assistantAskBtn').disabled) askAssistant(false);
+    }
+  });
 }
 if ($('assistantAskBtn')) {
   $('assistantAskBtn').onclick = () => askAssistant(false);
@@ -16249,6 +16299,7 @@ function setDocControls(enabled) {
   all('button[data-mode]').forEach((t) => { t.disabled = !enabled; });
   reflectSignControls(); // keep the Flags-panel controls in step with open/closed
   reflectUndoControls(enabled);
+  paintAssistantAbout(); // the assistant's drawer names the document a question would be about (ADR-260)
 }
 setDocControls(false); // nothing open yet
 

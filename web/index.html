@@ -318,17 +318,6 @@
       <button id="browserRecheck" type="button" hidden>Check again for a browser</button>
 
             </div>
-      <!-- The assistant (/pending 905, ADR-258, ADR-259): a question about the open document, answered by a model the user
-           runs on this computer or a provider's, with the user's key. With the switch off the group is hidden (`data-adv`) AND both routes refuse. -->
-      <div class="tbgroup" data-label="Ask the Assistant" data-fold="4" data-adv="assistant" hidden>
-      <label for="assistantQuestion" class="libhint">Ask about this document</label>
-      <textarea id="assistantQuestion" rows="3" placeholder="When is the rent due?"></textarea>
-      <button id="assistantAskBtn" type="button">Ask</button>
-      <button id="assistantSummaryBtn" type="button">Summarise</button>
-      <p id="assistantStatus" class="libhint" role="status" aria-live="polite"></p>
-      <div id="assistantAnswer" class="assistantanswer" hidden></div>
-      <p class="libhint">Answered by a model running on this computer. A model can be wrong: check what it says against the document.</p>
-            </div>
       <div class="tbgroup" data-label="Save a Copy" data-fold="2">
       <button id="saveAsBtn" title="Save this document under its own name, or one you type, in a folder you choose — unchanged if you have not changed it">Save As…</button>
       <button id="saveFlatBtn">Save flattened PDF</button>
@@ -1121,7 +1110,7 @@
               </div>
               <div class="setrow">
                 <label class="check"><input id="advAssistantChk" type="checkbox" /> Assistant (a language model you choose)</label>
-                <p class="sethelp">Answers questions about the open document and summarises it (File → Ask the Assistant),
+                <p class="sethelp">Answers questions about the open document and summarises it (the <b>Ask the Assistant</b> card in the window's bottom-right corner),
                   using a model you run yourself with a program such as Ollama or LM Studio, or a provider's model with
                   your API key. Nib does not include a model. It sends the document's text only to the address you set
                   here.</p>
@@ -3000,6 +2989,34 @@
       </div>
     </div>
   </div>
+
+  <!-- The assistant (ADR-260; ADR-258, ADR-259): a card in the window's bottom-right corner, shown while the switch is on
+       (`data-adv`), opens a drawer from the right with the question and the answer. Not a modal: the document stays
+       usable beside it. Closed, the drawer is off the screen and `inert`, so nothing in it takes focus. With the switch
+       off both are hidden AND both routes refuse. -->
+  <button id="assistantLauncher" class="assistantlauncher" type="button" data-adv="assistant" hidden
+    aria-expanded="false" aria-controls="assistantDrawer">
+    <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" focusable="false"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" d="M4 5h16v11H9l-5 4z"/><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M8 9.5h8M8 12.5h5"/></svg>
+    <span>Ask the Assistant</span>
+  </button>
+  <aside id="assistantDrawer" class="assistantdrawer" data-adv="assistant" aria-labelledby="assistantDrawerTitle" hidden inert>
+    <div class="assistanthead">
+      <h2 id="assistantDrawerTitle">Ask the Assistant</h2>
+      <button id="assistantClose" type="button" class="assistantclose" aria-label="Close the assistant" title="Close (Esc)">✕</button>
+    </div>
+    <p id="assistantAbout" class="assistantabout">Open a document to ask about it.</p>
+    <label for="assistantQuestion">Your question</label>
+    <textarea id="assistantQuestion" rows="4" placeholder="When is the rent due?" aria-describedby="assistantKeysHint"></textarea>
+    <div class="assistantbtns">
+      <button id="assistantAskBtn" type="button" class="primary">Ask</button>
+      <button id="assistantSummaryBtn" type="button">Summarise</button>
+      <span id="assistantKeysHint" class="assistanthint">Ctrl+Enter asks</span>
+    </div>
+    <p id="assistantStatus" class="assistanthint" role="status" aria-live="polite"></p>
+    <h3 class="assistantanswerhead">Answer</h3>
+    <div id="assistantAnswer" class="assistantanswer" tabindex="0" aria-label="The assistant's answer"><p class="assistantempty">The answer appears here.</p></div>
+    <p class="assistanthint">A model can be wrong: check what it says against the document.</p>
+  </aside>
 
   <!-- What Open… opens (ADR-218): built by `paintOpenFormats` from /api/status `formats`, shown while the mouse is on
        Open… or on this panel, or while Open… has focus, and scrolled when it is taller than the window. Before the
