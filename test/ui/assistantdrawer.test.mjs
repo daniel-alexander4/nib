@@ -29,7 +29,7 @@ const h = await launch({
       sent.push({ question, history });
       if (hold) await hold;
       const answer = question === 'long' ? Array.from({ length: 80 }, (_, i) => `Clause ${i + 1} says so.`).join('\n') : 'On the first of each month.\nSee page 2.';
-      await route.fulfill({ json: { answer, model: 'test-model', pages: 2, pagesOf: 2, cut: false, noText: [] } });
+      await route.fulfill({ json: { answer, pages: 2, pagesOf: 2, cut: false, noText: [] } });
     },
     '**/api/pages': async (route) => {
       const res = await route.fetch();
@@ -122,10 +122,10 @@ test('a question is a coloured bubble on the right and its answer a white one on
   await settledAt(true);
   const theme = await page.evaluate(() => document.documentElement.getAttribute('data-appearance'));
   const ask = async (text) => {
-    const n = await page.$$eval('#assistantChat .chatnote', (l) => l.length);
+    const n = await page.$$eval('#assistantChat .answer:not(.waiting)', (l) => l.length);
     await page.fill('#assistantQuestion', text);
     await page.press('#assistantQuestion', 'Enter');
-    await page.waitForFunction((k) => document.querySelectorAll('#assistantChat .chatnote').length === k + 1, n);
+    await page.waitForFunction((k) => document.querySelectorAll('#assistantChat .answer:not(.waiting)').length === k + 1, n);
   };
   for (const [width, height] of [[1280, 900], [375, 667]]) {
     await page.setViewportSize({ width, height });
@@ -182,7 +182,7 @@ test('each document keeps its own chat, and an answer lands in the one it was as
   release();
   await page.fill('#assistantQuestion', 'asked in the second');
   await page.press('#assistantQuestion', 'Enter');
-  await page.waitForFunction(() => document.querySelectorAll('#assistantChat .chatnote').length === 1);
+  await page.waitForFunction(() => document.querySelectorAll('#assistantChat .answer:not(.waiting)').length === 1);
   assert.deepEqual(sent.at(-1), { question: 'asked in the second', history: [] }, "a question about one document carried another's chat");
   assert.equal((await state()).lines[0], 'asked in the second');
   await tab('assistantdrawer');

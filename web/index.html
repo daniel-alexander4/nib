@@ -3026,19 +3026,15 @@
       <button id="assistantClose" type="button" class="assistantclose" aria-label="Close the assistant" title="Close (Esc)">✕</button>
     </div>
     <p id="assistantAbout" class="assistantabout">Open a document to ask about it.</p>
-    <div id="assistantChat" class="assistantchat" role="log" aria-label="Your questions and the assistant's answers" tabindex="0">
-      <p class="assistantempty">Your questions and the answers appear here.</p>
-    </div>
+    <div id="assistantChat" class="assistantchat" role="log" aria-label="Your questions and the assistant's answers" tabindex="0"></div>
     <p id="assistantStatus" class="assistanthint" role="status" aria-live="polite"></p>
     <div class="assistantcompose">
-      <textarea id="assistantQuestion" rows="2" aria-label="Your question" placeholder="Ask about this document" aria-describedby="assistantKeysHint"></textarea>
+      <textarea id="assistantQuestion" rows="2" aria-label="Your question" placeholder="Ask about this document"></textarea>
       <button id="assistantAskBtn" type="button" class="primary">Ask</button>
     </div>
     <div class="assistantbtns">
       <button id="assistantSummaryBtn" type="button">Summarise</button>
-      <span id="assistantKeysHint" class="assistanthint">Enter asks, Shift+Enter starts a new line</span>
     </div>
-    <p class="assistanthint">You can ask about earlier answers in this chat. A model can be wrong: check what it says against the document.</p>
   </aside>
 
   <!-- What Open… opens (ADR-218): built by `paintOpenFormats` from /api/status `formats`, shown while the mouse is on

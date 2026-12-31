@@ -67,13 +67,12 @@ func TestAnUnlockDoesNotWaitForTheConversionsItQueued(t *testing.T) {
 		t.Fatalf("the unlock took %v: it waited for a queued conversion to get the gate", took)
 	}
 	waitDocs(t, srv, 2, 2*time.Minute)
+	// A document is listed before its window is told of it, so the telling is waited for and not read at once.
 	var plainTold, docxTold bool
-	for _, ev := range srv.push.since(0) {
-		if ev.result == "opened" && ev.imported.from == "" {
-			plainTold = true
-		}
-		if ev.result == "opened" && ev.imported.from == "letter.docx" {
-			docxTold = true
+	for deadline := time.Now().Add(10 * time.Second); !(plainTold && docxTold) && time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
+		for _, ev := range srv.push.since(0) {
+			plainTold = plainTold || ev.result == "opened" && ev.imported.from == ""
+			docxTold = docxTold || ev.result == "opened" && ev.imported.from == "letter.docx"
 		}
 	}
 	if !plainTold || !docxTold {

@@ -13,8 +13,9 @@ left. Q bubbles should have a colored background, A bubbles just white."*
 
 1. **The chat takes the drawer's height, and the box is at the bottom.** `#assistantChat` is a `role="log"` list of
    lines, each added by `chatLine`: a question bubble on the right, its answer's bubble on the left, and a small note
-   under the answer with the model, the pages and the document it read (ADR-001: the document is the one in front when
-   the question was asked).
+   under the answer only when the model was not given something: a document cut to its start, pages with no text, or
+   earlier questions left out. The drawer explains nothing else (Dan: *"remove the extraneous explanation in the chat
+   window"*): no hint lines, and the model is named in Settings. `#assistantAbout` names the document (ADR-001).
 2. **Colours.** A question is on the theme's `--blue` with `--question-text`; an answer is white in both themes, with
    fixed dark text, because a white bubble with the dark theme's light text could not be read. Both pass 4.5:1.
 3. **Enter asks and Shift+Enter starts a new line**, as in any chat. An Enter that accepts an input method's word does

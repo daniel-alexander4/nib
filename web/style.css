@@ -2652,7 +2652,6 @@ body.assistant-on #noticeStack { bottom: 66px; max-height: calc(100% - 80px); }
 }
 .chatlines { flex: none; display: flex; flex-direction: column; gap: 8px; }
 .assistantchat:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
-.assistantempty { margin: auto; color: var(--subtext0); font-size: 13px; text-align: center; }
 .chatbubble {
   flex: none; max-width: 85%; box-sizing: border-box; margin: 0; padding: 8px 12px; border-radius: 14px;
   white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13px; line-height: 1.5;
@@ -2672,5 +2671,4 @@ body.assistant-on #noticeStack { bottom: 66px; max-height: calc(100% - 80px); }
 #assistantQuestion::placeholder { color: var(--subtext0); opacity: 1; }
 #assistantQuestion:focus-visible { outline: 2px solid var(--blue); outline-offset: 0; }
 .assistantbtns { display: flex; align-items: center; gap: 8px; }
-.assistantbtns .assistanthint { margin-left: auto; }
 body.presenting .assistantlauncher, body.presenting .assistantdrawer { display: none; }

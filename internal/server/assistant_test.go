@@ -110,7 +110,7 @@ func TestTheAssistantIsOffUntilSwitchedOnAndThenAsksTheLocalModel(t *testing.T) 
 	}
 	var ans assistantAnswer
 	json.Unmarshal([]byte(body), &ans)
-	if ans.Answer != "It is a lease." || ans.Model != "qwen3:4b" || ans.Pages != 2 || ans.PagesOf != 2 || ans.Cut {
+	if ans.Answer != "It is a lease." || ans.Pages != 2 || ans.PagesOf != 2 || ans.Cut {
 		t.Errorf("answer %+v", ans)
 	}
 	if len(f.got) != 1 {

@@ -15196,13 +15196,12 @@ async function askAssistant(summary) {
   if (!summary && !typed) { say.textContent = 'Type a question about the document.'; return; }
   const question = summary ? 'Summarise this document' : typed;
   // The document, and its chat, are the ones in front at the press (ADR-001): the answer may land after another tab is.
-  const name = opView.docMeta.name || 'the document';
   const chat = chatOf(opView);
   const history = chatHistory(chat), unsent = chat.turns.length - history.length;
   const asked = chatLine(chat, 'chatbubble question', question);
   const reply = chatLine(chat, 'chatbubble answer waiting', '');
   reply.setAttribute('aria-hidden', 'true'); // the status line says it in words
-  chat.waiting = `The model is reading the document… a long one can take several minutes (Nib waits up to ${assistantMinutes} minute${assistantMinutes === 1 ? '' : 's'}).`;
+  chat.waiting = 'Reading the document…';
   if (!summary) { box.value = ''; box.focus(); }
   paintAssistantAbout();
   log.scrollTop = log.scrollHeight;
@@ -15223,13 +15222,14 @@ async function askAssistant(summary) {
     });
     if (!res.ok) { land(await errText(res, 'The assistant could not answer.')); return; }
     const a = await res.json();
-    let note = `Answered by ${a.model} from ${a.pages} of ${a.pagesOf} page${a.pagesOf === 1 ? '' : 's'} of ${name}.`;
-    if (a.cut) note += ' The document is longer than the model is given, so it read only the start.';
-    if (a.noText && a.noText.length) note += ` Page${a.noText.length === 1 ? '' : 's'} ${a.noText.join(', ')} ${a.noText.length === 1 ? 'is a scan' : 'are scans'} with no text, which it did not see.`;
+    // Only what the answer was NOT given is said under it; an answer from the whole document stands alone.
+    const notes = [];
+    if (a.cut) notes.push(`Only the start of the document was read: ${a.pages} of ${a.pagesOf} page${a.pagesOf === 1 ? '' : 's'}.`);
+    if (a.noText && a.noText.length) notes.push(`Page${a.noText.length === 1 ? '' : 's'} ${a.noText.join(', ')} ${a.noText.length === 1 ? 'has' : 'have'} no text and ${a.noText.length === 1 ? 'was' : 'were'} not read.`);
     const forgotten = unsent + (a.forgotten || 0);
-    if (forgotten) note += ` This chat is long, so the model was not given its first ${forgotten === 1 ? 'question' : `${forgotten} questions`}.`;
+    if (forgotten) notes.push(`This chat is long: its first ${forgotten === 1 ? 'question was' : `${forgotten} questions were`} left out.`);
     if (a.answer) chat.turns.push({ question, answer: a.answer });
-    land(a.answer || '(the model gave no answer)', note);
+    land(a.answer || '(the model gave no answer)', notes.join(' '));
     answered = true;
   } finally {
     if (reply.parentNode) land('Nib could not ask the assistant.');
@@ -15281,7 +15281,6 @@ function paintAssistantAbout() {
     assistantShown = chat;
   }
   const empty = !chat || !chat.lines.firstChild;
-  log.querySelector('.assistantempty').hidden = !empty;
   $('assistantNewBtn').hidden = empty;
   $('assistantStatus').textContent = chat ? chat.waiting : '';
   for (const id of ['assistantAskBtn', 'assistantSummaryBtn']) $(id).disabled = !chat || !!chat.waiting;

@@ -83,7 +83,6 @@ type assistantTurn struct {
 
 type assistantAnswer struct {
 	Answer string `json:"answer"`
-	Model  string `json:"model"`
 	// Pages is how many pages' text was sent, of PagesOf; Cut says the text was cut to the budget; NoText the pages
 	// that set no text (a scan), which the model never saw.
 	Pages   int   `json:"pages"`
@@ -153,7 +152,7 @@ func (s *Server) handleAssistantAsk(w http.ResponseWriter, r *http.Request) {
 		httpError(w, http.StatusBadGateway, err.Error())
 		return
 	}
-	writeJSON(w, assistantAnswer{Answer: answer, Model: set.AssistantModel, Pages: sent, PagesOf: len(pages), Cut: cut, NoText: blank, Forgotten: forgotten})
+	writeJSON(w, assistantAnswer{Answer: answer, Pages: sent, PagesOf: len(pages), Cut: cut, NoText: blank, Forgotten: forgotten})
 }
 
 // conversation is what the model is sent: the instructions, the document, then the chat's earlier turns and the new

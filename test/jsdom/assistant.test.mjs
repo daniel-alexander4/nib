@@ -32,7 +32,7 @@ const h = await boot({
       waiting = h.document.getElementById('assistantStatus').textContent;
       waitingLines = lines();
       if (refusing) return new Response(JSON.stringify({ error: 'nothing answered at the address' }), { status: 502, headers: { 'Content-Type': 'application/json' } });
-      return { answer: 'Rent is due on the <b>first</b>.\nSee page 2.', model: 'qwen3:4b', pages: 1, pagesOf: 2, cut: false, noText: [2], ...more };
+      return { answer: 'Rent is due on the <b>first</b>.\nSee page 2.', pages: 1, pagesOf: 2, cut: false, noText: [2], ...more };
     },
     '/api/settings': (opts) => { settings.push(JSON.parse(opts.body)); return { status: 'ok' }; },
     '/api/assistant/models': () => ({ models: ['claude-haiku-5-5', 'claude-opus-5-6'] }),
@@ -81,7 +81,7 @@ test('with it on, the card asks about the document in front and shows the answer
   assert.deepEqual(got.slice(0, 2), [['chatbubble question', 'When is rent due?'], ['chatbubble answer', 'Rent is due on the <b>first</b>.\nSee page 2.']]);
   assert.equal(got.length, 3);
   assert.equal(got[2][0], 'chatnote');
-  assert.match(got[2][1], /from 1 of 2 pages of lease\.pdf\. Page 2 is a scan/);
+  assert.match(got[2][1], /^Page 2 has no text and was not read\.$/);
   assert.equal(doc.getElementById('assistantStatus').textContent, '', 'the window still says the model is reading');
   assert.equal(doc.getElementById('assistantQuestion').value, '', 'the question stayed in the box after it was asked');
   doc.getElementById('assistantSummaryBtn').click();
@@ -129,18 +129,31 @@ test('with it on, the card asks about the document in front and shows the answer
   over.click();
   assert.deepEqual(lines(), [], 'New chat left the old lines');
   assert.equal(over.hidden, true, 'New chat is offered with nothing to end');
-  assert.equal(doc.querySelector('#assistantChat .assistantempty').hidden, false);
   doc.getElementById('assistantQuestion').value = 'When is rent due?';
   enter({});
   await settle();
   assert.deepEqual(asked.at(-1).body.history, [], 'a new chat still carried the old one');
-  assert.doesNotMatch(lines().at(-1)[1], /not given its first/, 'a short chat says something was forgotten');
+  assert.doesNotMatch(lines().at(-1)[1], /left out/, 'a short chat says something was forgotten');
   // An answer with no words is no turn; and where the server left early turns out, the note says how many.
+  // An answer from the whole document has nothing under it: the note is only for what was not read.
+  more = { pages: 2, noText: [] };
+  doc.getElementById('assistantSummaryBtn').click();
+  await settle();
+  assert.equal(lines().at(-1)[0], 'chatbubble answer', 'an answer from the whole document carries a note');
+  more = { cut: true, noText: [] };
+  doc.getElementById('assistantSummaryBtn').click();
+  await settle();
+  assert.equal(lines().at(-1)[1], 'Only the start of the document was read: 1 of 2 pages.');
+  over.click();
+  more = {};
+  doc.getElementById('assistantQuestion').value = 'When is rent due?';
+  enter({});
+  await settle();
   more = { answer: '', forgotten: 2 };
   doc.getElementById('assistantSummaryBtn').click();
   await settle();
   more = {};
-  assert.match(lines().at(-1)[1], /the model was not given its first 2 questions\./);
+  assert.match(lines().at(-1)[1], /its first 2 questions were left out\./);
   doc.getElementById('assistantSummaryBtn').click();
   await settle();
   assert.deepEqual(asked.at(-1).body.history.map((t) => t.question), ['When is rent due?'], 'an empty answer was sent back as a turn');
@@ -249,14 +262,14 @@ test('a key is saved from its field, the field is emptied, and it can be removed
 
 // The time limit is the user's: shown from the status, saved as a whole number of minutes, refused in the window
 // when it is not one, and named while a question waits.
-test('the time limit is shown, saved, refused when it is no whole number of minutes, and named while waiting', async () => {
+test('the time limit is shown, saved, refused when it is no whole number of minutes', async () => {
   const mn = doc.getElementById('assistantMinutes');
   assert.equal(mn.closest('[data-adv]').dataset.adv, 'assistant', 'the time limit is not under the assistant switch');
   assert.equal(mn.value, '30', 'the saved time limit was not shown');
   doc.getElementById('assistantQuestion').value = 'When?';
   doc.getElementById('assistantAskBtn').click();
   await settle();
-  assert.match(waiting, /waits up to 30 minutes/, 'the window does not say how long it waits');
+  assert.equal(waiting, 'Reading the document…', 'a screen reader is not told the answer is on its way');
   mn.value = '45';
   mn.dispatchEvent(new h.window.Event('change'));
   await settle();
@@ -269,8 +282,4 @@ test('the time limit is shown, saved, refused when it is no whole number of minu
   }
   assert.equal(settings.length, sent, 'a time limit outside 1..120 whole minutes was sent');
   assert.match(doc.getElementById('assistantSetStatus').textContent, /whole number of minutes from 1 to 120/);
-  doc.getElementById('assistantQuestion').value = 'When?';
-  doc.getElementById('assistantAskBtn').click();
-  await settle();
-  assert.match(waiting, /waits up to 45 minutes/, 'the window does not name the limit it saved');
 });
