@@ -30,6 +30,7 @@ const h = await boot({
       return { answer: 'Rent is due on the <b>first</b>.\nSee page 2.', model: 'qwen3:4b', pages: 1, pagesOf: 2, cut: false, noText: [2] };
     },
     '/api/settings': (opts) => { settings.push(JSON.parse(opts.body)); return { status: 'ok' }; },
+    '/api/assistant/models': () => ({ models: ['claude-haiku-5-5', 'claude-opus-5-6'] }),
   },
 });
 const { document: doc, settle } = h;
@@ -107,6 +108,56 @@ test('the drawer closes three ways, gives focus back to the card, and the switch
   doc.getElementById('helpersRecheck').click();
   await settle();
   assert.equal(drawer().classList.contains('open'), false, 'the drawer came back open with the switch');
+});
+
+// The model server choice (ADR-259): read back from the address, it fills the address, says what that server needs,
+// starts the model over, and shows the key row only for an address on another computer; Find models offers the list
+// as a choice under the field, and choosing one saves it.
+test('the model server choice fills the address, shows the key only for a provider, and Find models offers a choice', async () => {
+  const sel = doc.getElementById('assistantProvider'), ep = doc.getElementById('assistantEndpoint');
+  const keyRows = () => [...doc.querySelectorAll('.assistantset .askey')];
+  assert.equal(sel.value, 'ollama', "Ollama's address does not read as Ollama");
+  assert.equal(keyRows().length, 2, 'the key row is not one label and one field');
+  assert.ok(keyRows().every((r) => r.hidden), 'a key is asked for a model on this computer');
+  assert.match(doc.getElementById('assistantProviderHint').textContent, /ollama pull/, "Ollama's row does not say how to get a model");
+  const sent = settings.length;
+  sel.value = 'anthropic';
+  sel.dispatchEvent(new h.window.Event('change'));
+  await settle();
+  assert.equal(ep.value, 'https://api.anthropic.com/v1/chat/completions', "choosing Anthropic did not fill its address");
+  assert.deepEqual(settings.slice(sent), [{ assistantEndpoint: 'https://api.anthropic.com/v1/chat/completions' }, { assistantModel: '' }],
+    'choosing a server did not save its address and start the model over');
+  assert.equal(doc.getElementById('assistantModel').value, '', "the last server's model stayed");
+  assert.ok(keyRows().every((r) => !r.hidden), 'no key is asked for a provider');
+  assert.match(doc.getElementById('assistantProviderHint').textContent, /platform\.claude\.com/, "Anthropic's row does not say where the key comes from");
+  // An address typed by hand reads as the row it matches, and as "another address" otherwise.
+  ep.value = 'https://openrouter.ai/api/v1/chat/completions';
+  ep.dispatchEvent(new h.window.Event('input'));
+  assert.equal(sel.value, 'openrouter', 'a typed address does not show the server it is');
+  ep.value = 'http://127.0.0.1:8080/v1/chat/completions';
+  ep.dispatchEvent(new h.window.Event('input'));
+  assert.equal(sel.value, 'other', 'an unknown address shows a named server');
+  assert.ok(keyRows().every((r) => r.hidden), 'a key is asked for an address on this computer');
+  // Find models: the list is a choice, and with no model yet the first is taken.
+  const pick = doc.getElementById('assistantModelPick');
+  assert.equal(pick.hidden, true, 'the choice of models shows before anything was found');
+  doc.getElementById('assistantFindModels').click();
+  await settle();
+  assert.equal(pick.hidden, false, 'Find models did not offer the models it found');
+  assert.deepEqual([...pick.options].map((o) => o.value), ['', 'claude-haiku-5-5', 'claude-opus-5-6']);
+  assert.equal(doc.getElementById('assistantModel').value, 'claude-haiku-5-5', 'with no model, the first found was not taken');
+  pick.value = 'claude-opus-5-6';
+  pick.dispatchEvent(new h.window.Event('change'));
+  await settle();
+  assert.deepEqual(settings.at(-1), { assistantModel: 'claude-opus-5-6' }, 'choosing a model from the list did not save it');
+  assert.equal(doc.getElementById('assistantModel').value, 'claude-opus-5-6');
+  // Back to Ollama for the tests after this one, which read its address.
+  sel.value = 'ollama';
+  sel.dispatchEvent(new h.window.Event('change'));
+  await settle();
+  assert.deepEqual(settings.slice(-2), [{ assistantEndpoint: '' }, { assistantModel: '' }], "Ollama's row does not return the address to the default");
+  assert.equal(sel.value, 'ollama', 'the default address (an empty field) does not read as Ollama');
+  assert.ok(keyRows().every((r) => r.hidden), 'a key is asked for Ollama');
 });
 
 // ADR-259: a provider's key is sent once and never shown again; the page knows only whether one is saved.

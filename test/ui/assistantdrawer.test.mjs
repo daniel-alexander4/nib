@@ -107,3 +107,43 @@ test('a notice in the corner stands above the card, and both can be pressed', as
   assert.ok(got.dismissReachable, "the notice's Dismiss is under something else");
   assert.deepEqual(h.consoleErrors, []);
 });
+
+// The assistant's settings (ADR-259): one column of labels and one of controls at a desktop width, one column at a
+// phone's, every control inside the card, and the key row only for a provider.
+test('the settings are a label column and a control column, nothing runs out of the card, and a phone gets one column', async () => {
+  const id = await h.settingsPage('Toggle Features');
+  await page.waitForFunction(() => !document.querySelector('.assistantset').hidden);
+  const measure = () => page.evaluate(() => {
+    const box = (el) => { const r = el.getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top, bottom: r.bottom }; };
+    const set = document.querySelector('.assistantset');
+    const shown = (el) => el.checkVisibility();
+    return {
+      card: box(document.getElementById('featuresAdvancedCard')),
+      labels: [...set.querySelectorAll(':scope > label')].filter(shown).map((l) => ({ text: l.textContent.trim(), ...box(l) })),
+      controls: [...set.querySelectorAll('input, select, button')].filter(shown).map((c) => ({ id: c.id, ...box(c) })),
+      keyShown: shown(document.getElementById('assistantKey')),
+    };
+  });
+  for (const [width, height] of [[1280, 900], [375, 667]]) {
+    await page.setViewportSize({ width, height });
+    await page.waitForFunction((w) => innerWidth === w, width);
+    await page.$eval('.assistantset', (el) => el.scrollIntoView({ block: 'start' }));
+    if (process.env.NIB_UI_SHOTS) await page.screenshot({ path: join(process.env.NIB_UI_SHOTS, `assistant-settings-${width}.png`) });
+    const at = `${width}×${height}`;
+    const m = await measure();
+    assert.ok(m.controls.length >= 5, `${at}: fewer controls than the settings hold: ${JSON.stringify(m.controls.map((c) => c.id))}`);
+    for (const c of m.controls) {
+      assert.ok(c.left >= m.card.left - 0.5 && c.right <= m.card.right + 0.5, `${at}: #${c.id} runs out of the card: ${JSON.stringify(c)} in ${JSON.stringify(m.card)}`);
+    }
+    const lefts = new Set(m.labels.map((l) => Math.round(l.left)));
+    assert.equal(lefts.size, 1, `${at}: the labels do not start in one column: ${JSON.stringify(m.labels)}`);
+    const labelRight = Math.max(...m.labels.map((l) => l.right));
+    const field = m.controls.find((c) => c.id === 'assistantEndpoint');
+    if (width === 1280) assert.ok(field.left > labelRight, `${at}: the address is not in a column beside its label`);
+    else assert.ok(field.top > m.labels.find((l) => l.text === 'Address').bottom - 0.5, `${at}: on a phone the address is not under its label`);
+    assert.equal(m.keyShown, false, `${at}: a key is asked for Ollama on this computer`);
+  }
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await h.closeAppPage(id);
+  assert.deepEqual(h.consoleErrors, []);
+});

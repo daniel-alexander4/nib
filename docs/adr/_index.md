@@ -1144,3 +1144,5 @@ home today.
   — supersedes ADR-258 §3: `https://` anywhere or `http://` on loopback (`CheckEndpoint`); `clientFor` picks the loopback-only or the provider client; key in the vault (`AssistantKey`, `CheckKey`), only `assistantKeySet` sent back, the key goes with the saved address alone; no warning (Dan)
 - [ADR-260](260-the-assistant-is-a-card-in-the-corner-that-opens-a-drawer.md) — **The assistant is a card in the window's corner that opens a drawer**
   — supersedes ADR-258's File-tab placement (Dan): `#assistantLauncher` bottom-right and `#assistantDrawer` from the right, both `data-adv`; not a modal, `setAssistantOpen` the one writer, `inert` when closed; the answer names its document; notices stand above the card
+- [ADR-261](261-the-settings-name-the-model-server-and-anthropics-list-is-asked-its-way.md) — **The settings name the model server, and Anthropic's model list is asked its own way**
+  — extends ADR-259: a choice fills the address, the key row shows only for https or a saved key, Find models offers a choice; `assistant.Models` sends `anthropic-version` and `limit=1000` to api.anthropic.com only

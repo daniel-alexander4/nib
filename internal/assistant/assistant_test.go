@@ -195,3 +195,34 @@ func TestTheTimeLimitIsWholeMinutesFromOneToTwoHours(t *testing.T) {
 		}
 	}
 }
+
+// Anthropic's model list is the Claude API's own: it is asked with an API version and for every model in one page, and
+// no other server is sent either (an OpenAI-compatible one has no use for them).
+func TestAnthropicsModelListIsAskedWithItsAPIVersion(t *testing.T) {
+	var version, limit []string
+	ts := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		version = append(version, r.Header.Get("anthropic-version"))
+		limit = append(limit, r.URL.Query().Get("limit"))
+		if r.URL.Path != "/v1/models" {
+			http.NotFound(w, r)
+			return
+		}
+		io.WriteString(w, `{"data":[{"id":"claude-opus-5-6","display_name":"Claude Opus 5.6"}],"has_more":false}`)
+	}))
+	defer ts.Close()
+	trusting(t, ts)
+	ep := ts.URL + "/v1/chat/completions"
+	if _, err := Models(context.Background(), ep, "sk-ant-test"); err != nil {
+		t.Fatal(err)
+	}
+	host := strings.Split(strings.TrimPrefix(ts.URL, "https://"), ":")[0]
+	anthropicHosts[host] = true
+	defer delete(anthropicHosts, host)
+	models, err := Models(context.Background(), ep, "sk-ant-test")
+	if err != nil || len(models) != 1 || models[0] != "claude-opus-5-6" {
+		t.Fatalf("Models = %v %v", models, err)
+	}
+	if strings.Join(version, "|") != "|"+anthropicVersion || strings.Join(limit, "|") != "|1000" {
+		t.Errorf("anthropic-version sent %q and limit %q; want none to another server and %q, 1000 to Anthropic's", version, limit, anthropicVersion)
+	}
+}

@@ -1114,25 +1114,45 @@
                   using a model you run yourself with a program such as Ollama or LM Studio, or a provider's model with
                   your API key. Nib does not include a model. It sends the document's text only to the address you set
                   here.</p>
-                <div data-adv="assistant" hidden>
-                  <label>Address <input id="assistantEndpoint" type="text" spellcheck="false" placeholder="http://127.0.0.1:11434/v1/chat/completions" /></label>
-                  <label>API key <input id="assistantKey" type="password" autocomplete="off" spellcheck="false" placeholder="only for a provider" /></label>
-                  <button id="assistantKeyRemove" type="button" hidden>Remove the key</button>
-                  <label>Model <input id="assistantModel" type="text" list="assistantModelList" spellcheck="false" placeholder="for example qwen3:4b-instruct" /></label>
-                  <datalist id="assistantModelList"></datalist>
-                  <button id="assistantFindModels" type="button">Find models</button>
-                  <label>Time limit <input id="assistantMinutes" type="number" min="1" max="120" step="1" inputmode="numeric" /> minutes</label>
-                  <p id="assistantSetStatus" class="sethelp" role="status" aria-live="polite"></p>
-                  <p class="sethelp">The address is Ollama's unless you change it. LM Studio's is usually
-                    <code>http://127.0.0.1:1234/v1/chat/completions</code>. Install a model with your program first (for
-                    Ollama, <code>ollama pull qwen3:4b-instruct</code>), then press Find models. For a provider, put its
-                    OpenAI-compatible address and your key: OpenAI's is
-                    <code>https://api.openai.com/v1/chat/completions</code>, Anthropic's
-                    <code>https://api.anthropic.com/v1/chat/completions</code>, OpenRouter's
-                    <code>https://openrouter.ai/api/v1/chat/completions</code>. An address on another computer must start
-                    with <code>https://</code>. If Find models gets no list, type the model's name. The time limit is how long
-                    Nib waits for an answer, 15 minutes unless you change it: a model on a computer with no graphics
-                    card reads a long document slowly, several minutes before it starts to answer.</p>
+                <!-- The assistant's settings (ADR-258, ADR-259): one label column and one control column. The model server
+                     choice fills the address and says, in one line, what that server needs; the key row shows only
+                     for an address on another computer (or while a key is saved), since a model on this computer
+                     takes none. -->
+                <div class="assistantset" data-adv="assistant" hidden>
+                  <label for="assistantProvider">Model server</label>
+                  <div class="asfield">
+                    <select id="assistantProvider">
+                      <option value="ollama">Ollama, on this computer</option>
+                      <option value="lmstudio">LM Studio, on this computer</option>
+                      <option value="openai">OpenAI</option>
+                      <option value="anthropic">Anthropic</option>
+                      <option value="openrouter">OpenRouter</option>
+                      <option value="other">Another address</option>
+                    </select>
+                    <p id="assistantProviderHint" class="sethelp"></p>
+                  </div>
+                  <label for="assistantEndpoint">Address</label>
+                  <div class="asfield"><input id="assistantEndpoint" type="text" spellcheck="false" placeholder="http://127.0.0.1:11434/v1/chat/completions" /></div>
+                  <label for="assistantKey" class="askey">API key</label>
+                  <div class="asfield asrow askey">
+                    <input id="assistantKey" type="password" autocomplete="off" spellcheck="false" placeholder="paste the key from your provider" />
+                    <button id="assistantKeyRemove" type="button" hidden>Remove</button>
+                  </div>
+                  <label for="assistantModel">Model</label>
+                  <div class="asfield">
+                    <div class="asrow">
+                      <input id="assistantModel" type="text" spellcheck="false" placeholder="for example qwen3:4b-instruct" />
+                      <button id="assistantFindModels" type="button">Find models</button>
+                    </div>
+                    <select id="assistantModelPick" aria-label="Models the server offers" hidden></select>
+                  </div>
+                  <label for="assistantMinutes">Time limit</label>
+                  <div class="asfield">
+                    <div class="asrow"><input id="assistantMinutes" type="number" min="1" max="120" step="1" inputmode="numeric" /> <span>minutes</span></div>
+                    <p class="sethelp">How long Nib waits for an answer. Without a graphics card a model reads a long document
+                      slowly, several minutes before it starts to answer.</p>
+                  </div>
+                  <p id="assistantSetStatus" class="sethelp asstatus" role="status" aria-live="polite"></p>
                 </div>
               </div>
               <p id="advError" class="cererror" hidden></p>

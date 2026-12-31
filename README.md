@@ -1296,9 +1296,8 @@ one. On a computer with no graphics card a model reads slowly, a few dozen words
 take several minutes before the answer starts: Nib waits 15 minutes, and the *Time limit* under the switch sets it
 anywhere from 1 to 120. Ollama reads only about 4,000 tokens of a document unless its service is started with
 `OLLAMA_CONTEXT_LENGTH=16384`.
-To use a provider, put its OpenAI-compatible address and your key under the switch: OpenAI's is
-`https://api.openai.com/v1/chat/completions`, Anthropic's `https://api.anthropic.com/v1/chat/completions`,
-OpenRouter's `https://openrouter.ai/api/v1/chat/completions`. This is how Wave Terminal's AI works too: the model is
+To use a provider, choose OpenAI, Anthropic or OpenRouter under *Model server*, which fills in its address, paste
+your API key, then press *Find models*. *Another address* takes any OpenAI-compatible chat address. This is how Wave Terminal's AI works too: the model is
 yours or your provider's, and Nib talks to its OpenAI-compatible address (Ollama's,
 `http://127.0.0.1:11434/v1/chat/completions`, unless you change it). An address on another computer must start with
 `https://`, so the document and the key are never sent in the clear. The key is kept in the vault, and Nib sends it

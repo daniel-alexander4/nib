@@ -547,6 +547,26 @@ input[type="search"] { width: 100%; }
 .setstatus, .pagebody .cererror { overflow-wrap: anywhere; }
 .setstatus:empty { display: none; }
 .pagebody .cererror { margin: 0; font-size: 13px; }
+/* The assistant's settings (ADR-258, ADR-259): labels in one column, controls in the other, each control as wide as
+   the column allows; below 520px one column, each label over its control. */
+.assistantset { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 10px 14px; align-items: start; margin-top: 4px; }
+.assistantset > label { font-size: 13px; font-weight: 600; padding-top: 8px; }
+.assistantset .asfield { display: flex; flex-direction: column; gap: 6px; min-width: 0; max-width: 520px; }
+.assistantset .asrow { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.assistantset .asrow > input:not([type="number"]) { flex: 1; }
+.assistantset input[type="text"], .assistantset input[type="password"], .assistantset input[type="number"], .assistantset select {
+  background: var(--crust); color: var(--text); border: 1px solid var(--surface1);
+  border-radius: 6px; padding: 7px 9px; font: inherit; font-size: 13px; min-width: 0; max-width: none; width: auto; box-sizing: border-box;
+}
+.assistantset .asfield > input, .assistantset .asfield > select { width: 100%; }
+.assistantset input[type="number"] { width: 5.5em; }
+.assistantset button { flex: none; white-space: nowrap; }
+.assistantset .asstatus { grid-column: 1 / -1; overflow-wrap: anywhere; }
+.assistantset .asstatus:empty { display: none; }
+@media (max-width: 519px) {
+  .assistantset { grid-template-columns: minmax(0, 1fr); gap: 4px; }
+  .assistantset > label { padding-top: 8px; }
+}
 /* A group of boxes, or a choice of one: a plain column, the labels at the weight of a list. */
 .setrow.setgroup { gap: 10px; }
 .setrow.setgroup label.check { font-weight: 400; }

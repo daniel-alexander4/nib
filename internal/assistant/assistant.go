@@ -211,6 +211,13 @@ func Ask(ctx context.Context, endpoint, key, model string, messages []Message, l
 	return strings.TrimSpace(out.Choices[0].Message.Content), nil
 }
 
+// anthropicHosts are the hosts whose model list is the Claude API's own rather than an OpenAI-compatible one, and
+// anthropicVersion the API version that list is asked under (the Claude API reference, "List Models"). A var so a test
+// can name its own server.
+var anthropicHosts = map[string]bool{"api.anthropic.com": true}
+
+const anthropicVersion = "2026-10-21"
+
 // Models lists the models the server offers, from the `/v1/models` beside the chat address.
 func Models(ctx context.Context, endpoint, key string) ([]string, error) {
 	u, err := CheckEndpoint(endpoint)
@@ -224,10 +231,21 @@ func Models(ctx context.Context, endpoint, key string) ([]string, error) {
 	} else {
 		lu.Path = strings.TrimSuffix(lu.Path, "/") + "/models"
 	}
+	// Anthropic's compatibility layer answers the chat call only; its model list is the Claude API's own, which refuses a
+	// request without an API version ("anthropic-version: header is required") and gives 20 models a page unless asked.
+	anthropic := anthropicHosts[strings.ToLower(lu.Hostname())]
+	if anthropic {
+		q := lu.Query()
+		q.Set("limit", "1000")
+		lu.RawQuery = q.Encode()
+	}
 	ctx, cancel := context.WithTimeout(ctx, listTimeout)
 	defer cancel()
 	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, lu.String(), nil)
 	authorize(req, key)
+	if anthropic {
+		req.Header.Set("anthropic-version", anthropicVersion)
+	}
 	resp, err := clientFor(&lu).Do(req)
 	if err != nil {
 		return nil, reachErr(err, "the model server did not list its models within ten seconds")

@@ -15023,17 +15023,21 @@ for (const el of [els.advCeremonyChk, els.advDiscoveryChk, els.advRendezvousChk,
 // server makes the call, refuses plain http off this machine, and refuses both routes while the switch is off. The key
 // is sent to the server once and never comes back: the status says only whether one is saved. The answer is the
 // model's text, shown as text.
+let assistantKeyIsSaved = false; // whether the vault holds a provider's key (ADR-259): the page is told only that
 function showAssistantKeySaved(saved) {
+  assistantKeyIsSaved = saved;
   const k = $('assistantKey'), rm = $('assistantKeyRemove');
   if (!k) return;
-  k.placeholder = saved ? 'a key is saved; type to replace it' : 'only for a provider';
+  k.placeholder = saved ? 'a key is saved; type to replace it' : 'paste the key from your provider';
   rm.hidden = !saved;
+  paintAssistantServer();
 }
 // How long the server waits for an answer, in minutes, as the status says; the window says it while a question waits.
 let assistantMinutes = 15;
 function applyAssistantSettings(st) {
   const ep = $('assistantEndpoint'), m = $('assistantModel'), mn = $('assistantMinutes');
   if (ep && document.activeElement !== ep) ep.value = st.assistantEndpoint || '';
+  if (ep && document.activeElement !== ep) paintAssistantServer();
   if (m && document.activeElement !== m) m.value = st.assistantModel || '';
   if (st.assistantMinutes) assistantMinutes = st.assistantMinutes;
   if (mn && document.activeElement !== mn) mn.value = String(assistantMinutes);
@@ -15066,21 +15070,88 @@ async function saveAssistantSetting(which, value) {
   return res.ok;
 }
 async function findAssistantModels() {
-  const say = $('assistantSetStatus');
+  const say = $('assistantSetStatus'), pick = $('assistantModelPick');
   say.textContent = 'Asking the model server…';
   const ep = $('assistantEndpoint').value.trim();
   const res = await apiFetch('/api/assistant/models' + (ep ? '?' + 'endpoint=' + encodeURIComponent(ep) : ''), { unpinned: true });
-  if (!res.ok) { say.textContent = await errText(res, 'Nothing answered at that address.'); return; }
+  if (!res.ok) { pick.hidden = true; say.textContent = await errText(res, 'Nothing answered at that address.'); return; }
   const listed = await res.json();
-  const models = listed.models;
-  const list = $('assistantModelList');
-  list.replaceChildren(...(models || []).map((name) => { const o = document.createElement('option'); o.value = name; return o; }));
-  if (!models || !models.length) { say.textContent = 'The model server has no models yet: install one with it first.'; return; }
-  say.textContent = `Found ${models.length}: ${models.join(', ')}.`;
-  if (!$('assistantModel').value.trim()) {
+  const models = listed.models || [];
+  if (!models.length) { pick.hidden = true; say.textContent = 'The model server has no models yet: install one with it first.'; return; }
+  // The list is a choice under the field, not a datalist that shows nothing until the field is pressed.
+  const current = $('assistantModel').value.trim();
+  const first = document.createElement('option');
+  first.value = '';
+  first.textContent = `Choose one of ${models.length} model${models.length === 1 ? '' : 's'}…`;
+  pick.replaceChildren(first, ...models.map((name) => { const o = document.createElement('option'); o.value = name; o.textContent = name; return o; }));
+  pick.value = models.includes(current) ? current : '';
+  pick.hidden = false;
+  say.textContent = models.includes(current) ? `The server offers ${current}.` : 'Choose a model from the list.';
+  if (!current) {
     $('assistantModel').value = models[0];
+    pick.value = models[0];
     await saveAssistantSetting('model', models[0]);
   }
+}
+async function pickAssistantModel() {
+  const name = $('assistantModelPick').value;
+  if (!name) return;
+  $('assistantModel').value = name;
+  await saveAssistantSetting('model', name);
+}
+
+// ── The model server choice (ADR-259) ──────────────────────────────────────────
+//
+// Each row fills the address with the server's OpenAI-compatible chat address and says in one line what that server
+// needs. Nothing is stored for the choice itself: it is read back from the address, so an address typed by hand that
+// matches a row shows that row, and any other is "Another address". Ollama's row stores "" — Ollama's address is the
+// default (`assistant.DefaultEndpoint`).
+const ASSISTANT_SERVERS = {
+  ollama: { address: '', hint: 'Install Ollama, pull a model with it (ollama pull qwen3:4b-instruct), then press Find models. Ollama reads only about 4,000 tokens of a document unless its service is started with OLLAMA_CONTEXT_LENGTH=16384.' },
+  lmstudio: { address: 'http://127.0.0.1:1234/v1/chat/completions', hint: "Start LM Studio's local server with a model loaded, then press Find models." },
+  openai: { address: 'https://api.openai.com/v1/chat/completions', hint: 'Paste an API key from platform.openai.com, then press Find models.' },
+  anthropic: { address: 'https://api.anthropic.com/v1/chat/completions', hint: 'Paste an API key from platform.claude.com, then press Find models.' },
+  openrouter: { address: 'https://openrouter.ai/api/v1/chat/completions', hint: 'Paste an API key from openrouter.ai, then press Find models.' },
+  other: { address: null, hint: 'Any OpenAI-compatible chat address: https:// for another computer, or http:// on this one.' },
+};
+const OLLAMA_ADDRESS = 'http://127.0.0.1:11434/v1/chat/completions';
+function assistantServerOf(address) {
+  const a = (address || '').trim();
+  if (a === '' || a === OLLAMA_ADDRESS) return 'ollama';
+  for (const [k, row] of Object.entries(ASSISTANT_SERVERS)) if (row.address && row.address === a) return k;
+  return 'other';
+}
+// paintAssistantServer sets the choice from the address field, its one-line hint, and whether the key row shows: a
+// key is for an address on another computer, and a saved key stays offered for removal whatever the address.
+function paintAssistantServer() {
+  const sel = $('assistantProvider');
+  if (!sel) return;
+  const address = $('assistantEndpoint').value.trim();
+  const k = assistantServerOf(address);
+  sel.value = k;
+  $('assistantProviderHint').textContent = ASSISTANT_SERVERS[k].hint;
+  const wantsKey = /^https:\/\//i.test(address) || assistantKeyIsSaved;
+  for (const el of all('.assistantset .askey')) el.hidden = !wantsKey;
+}
+async function chooseAssistantServer() {
+  const k = $('assistantProvider').value;
+  const row = ASSISTANT_SERVERS[k];
+  const ep = $('assistantEndpoint');
+  if (row.address === null) { // another address: the user types it
+    ep.value = '';
+    paintAssistantServer();
+    $('assistantProvider').value = 'other';
+    ep.focus();
+    return;
+  }
+  ep.value = row.address;
+  paintAssistantServer();
+  // A model named for one server means nothing to another, so the choice starts the model over.
+  $('assistantModel').value = '';
+  $('assistantModelPick').hidden = true;
+  if (await saveAssistantSetting('endpoint', row.address)) await saveAssistantSetting('model', '');
+  $('assistantSetStatus').textContent = /^https:/.test(row.address) && !assistantKeyIsSaved
+    ? 'Paste your API key, then press Find models.' : 'Now press Find models.';
 }
 async function askAssistant(summary) {
   const say = $('assistantStatus'), out = $('assistantAnswer');
@@ -15157,7 +15228,10 @@ if ($('assistantAskBtn')) {
   $('assistantAskBtn').onclick = () => askAssistant(false);
   $('assistantSummaryBtn').onclick = () => askAssistant(true);
   $('assistantFindModels').onclick = findAssistantModels;
-  $('assistantEndpoint').onchange = () => saveAssistantSetting('endpoint', $('assistantEndpoint').value.trim());
+  $('assistantEndpoint').onchange = () => { paintAssistantServer(); saveAssistantSetting('endpoint', $('assistantEndpoint').value.trim()); };
+  $('assistantEndpoint').oninput = paintAssistantServer;
+  $('assistantProvider').onchange = chooseAssistantServer;
+  $('assistantModelPick').onchange = pickAssistantModel;
   $('assistantModel').onchange = () => saveAssistantSetting('model', $('assistantModel').value.trim());
   $('assistantKey').onchange = () => { const k = $('assistantKey').value.trim(); if (k) saveAssistantSetting('key', k); };
   $('assistantKeyRemove').onclick = () => saveAssistantSetting('key', '');
