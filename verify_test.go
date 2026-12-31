@@ -760,7 +760,7 @@ func TestDocsREADMEMatchesTheCaps(t *testing.T) {
 // could not be produced AT ALL — on the platform whose `nib register` command exists only
 // for it. Every tier stayed green, because every tier builds for the host.
 //
-// The cost is three cross-compiles of a small tree; the thing it catches is the whole
+// The cost is three cross-compiles of a small tree and two of its tests; the thing it catches is the whole
 // product missing on a platform the README documents.
 func TestEveryPlatformCompiles(t *testing.T) {
 	if testing.Short() {
@@ -775,6 +775,16 @@ func TestEveryPlatformCompiles(t *testing.T) {
 			cmd.Env = append(os.Environ(), "GOOS="+goos, "GOARCH=amd64", "CGO_ENABLED=0")
 			if out, err := cmd.CombinedOutput(); err != nil {
 				t.Errorf("GOOS=%s does not build:\n%s", goos, out)
+			}
+			if goos == "linux" {
+				return // this suite is that compile
+			}
+			// The test files too: `go build` never opens them, and three packages' had stopped compiling off Linux while
+			// CONTRIBUTING.md said they were clean (found 2026-12-30).
+			vet := exec.Command("go", "vet", "./...")
+			vet.Env = append(os.Environ(), "GOOS="+goos, "GOARCH=amd64", "CGO_ENABLED=0")
+			if out, err := vet.CombinedOutput(); err != nil {
+				t.Errorf("GOOS=%s go vet ./... is not clean:\n%s", goos, out)
 			}
 		})
 	}

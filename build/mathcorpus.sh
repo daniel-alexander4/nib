@@ -85,7 +85,8 @@
 # The TeX tree (build pin A7). The machine's TeX Live 2023 has neither cm-super nor the lmodern package, so an EC text
 # face came out as Type 3 bitmap fonts Nib cannot read (45 equation numbers on 2506.05492); nor REVTeX, the class most
 # two-column physics papers use, which the corpus needs to see a gutter (code review 2026-12-08, K1). The corpus builds
-# with a tree of the instrument's OWN, never a system change: TeX Live 2023's final archives of the three packages, each pinned
+# with a tree of the instrument's OWN, never a system change: TeX Live 2023's final archives of these packages (and of
+# soul, listofitems, elsarticle and ulem, without which five of the fifteen held-out sources did not build), each pinned
 # below by URL and SHA-256, fetched by `--fetch-tex` into a fresh directory, refused on any other digest, and unpacked
 # into a fresh $NIB_MATHCORPUS_TEXMF (default ~/.cache/pdf2epub-eval/texmf). pdflatex reaches it ONLY through the
 # environment of each build (TEXMFHOME = the tree, TEXMFVAR beside it, so nothing is written to ~/texmf or
@@ -104,10 +105,15 @@ TEX_PINS=(
 	"cm-super https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2023/tlnet-final/archive/cm-super.tar.xz 70867904e38451ab1a11ba4677dd5891914f128170b53fac26d3e9dca9d326e4 64562404"
 	"lm https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2023/tlnet-final/archive/lm.tar.xz edc2b597c0b9c70ed6d18ca12778dde3dee59396c1e2ec983beea9c34099519c 11944816"
 	"revtex https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2023/tlnet-final/archive/revtex.tar.xz d25056f590995ebfe95edf1ee16057cbe8e091dec4ce9fb5aa6579c42d4adb8d 67824"
+	"soul https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2023/tlnet-final/archive/soul.tar.xz d5bdc439d8e316682d433f0610063953eed6fbdf3263974081e919dd8902c082 8944"
+	"listofitems https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2023/tlnet-final/archive/listofitems.tar.xz d8595677502817b4c1ee76f4c0cc2ef040903a12759a1a50053beea82af289cb 7752"
+	"elsarticle https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2023/tlnet-final/archive/elsarticle.tar.xz 7b6deee92f8c089378dfdb6121f1cb0e3c301a8bd8506034529039848baa54a5 18868"
+	"ulem https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2023/tlnet-final/archive/ulem.tar.xz cb1af29d7f2c9d9c08f8f5b065b3a78b0ffe25b32f8e2a833408c25e8b7b29d5 6512"
 )
 TEXMF="${NIB_MATHCORPUS_TEXMF:-$HOME/.cache/pdf2epub-eval/texmf}"
 # The files a build needs from the tree; texTreeFiles in mathcorpus_test.go names the same.
-TEX_NEEDS=(.nib-texmf tex/latex/lm/lmodern.sty fonts/map/dvips/lm/lm.map fonts/map/dvips/cm-super/cm-super-t1.map fonts/map/dvips/cm-super/cm-super-ts1.map tex/latex/revtex/revtex4-2.cls)
+TEX_NEEDS=(.nib-texmf tex/latex/lm/lmodern.sty fonts/map/dvips/lm/lm.map fonts/map/dvips/cm-super/cm-super-t1.map fonts/map/dvips/cm-super/cm-super-ts1.map tex/latex/revtex/revtex4-2.cls
+	tex/generic/soul/soul.sty tex/generic/listofitems/listofitems.sty tex/latex/elsarticle/elsarticle.cls tex/generic/ulem/ulem.sty)
 
 if [ "${1:-}" = "--fetch-tex" ]; then
 	if [ -e "$TEXMF" ]; then
@@ -239,7 +245,7 @@ keep='^(MATHCORPUS|--- (FAIL|SKIP)|FAIL|ok|panic|    )'
 # A previous run's EPUB inputs are never checked again: a scoring that stops before writing its own leaves none.
 rm -f "$DIR/epub-inputs.tsv"
 NIB_MATHCORPUS_LIST="$LIST" NIB_MATHCORPUS_DIR="$DIR" NIB_PANDOC="$PANDOC" NIB_MATHCORPUS_NIB="$nibkey" NIB_MATHCORPUS_TEXMF="$TEXMF" \
-	go test ./internal/pdfops/ -run '^TestMathCorpus$' -count=1 -timeout 6h -v 2>&1 | tee "$work/score.log" | grep -E "$keep"
+	go test ./internal/pdfops/ -run '^TestMathCorpus$' -count=1 -timeout 6h -v 2>&1 | tee "$work/score.log" | grep --line-buffered -E "$keep"
 status=${PIPESTATUS[0]}
 grep -q '^MATHCORPUS verdict=NOT-RUN' "$work/score.log" && status=3
 # A run that scored the carve-out but not the parser measured half of what this instrument is for.
@@ -249,7 +255,7 @@ grep -q '^MATHCORPUS parser NOT RUN' "$work/score.log" && [ "$status" -eq 0 ] &&
 # The corpus EPUBs, from the inputs TestMathCorpus wrote (each scored source's build).
 if [ -f "$DIR/epub-inputs.tsv" ]; then
 	NIB_MATHCORPUS_EPUBS="$DIR/epub-inputs.tsv" NIB_EPUBCHECK_JAR="${NIB_EPUBCHECK_JAR:-}" \
-		go test ./internal/docwrite/epub/ -run '^TestMathCorpusEpubs$' -count=1 -timeout 1h -v 2>&1 | tee "$work/epub.log" | grep -E "$keep"
+		go test ./internal/docwrite/epub/ -run '^TestMathCorpusEpubs$' -count=1 -timeout 1h -v 2>&1 | tee "$work/epub.log" | grep --line-buffered -E "$keep"
 	estatus=${PIPESTATUS[0]}
 	grep -q '^MATHCORPUS epubcheck verdict=NOT-RUN' "$work/epub.log" && estatus=3
 else

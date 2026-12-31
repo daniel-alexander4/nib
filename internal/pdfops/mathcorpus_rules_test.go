@@ -447,7 +447,10 @@ func TestAFormulaInAMovingArgumentIsTaggedWhereTheArgumentCloses(t *testing.T) {
 		"\\begin{itemize}\\item[$f$] item $g$\\end{itemize}\n" + // 10
 		"\\subcaption{$\\theta = 1.5$\n" + // 11
 		"}\n" + // 12
-		"\\section{unclosed $h$\n" + // 13
+		"\\textcolor[rgb]{1,0,0}{Revised $i$ and\n" + // 13
+		"\\emph{also $j$\n" + // 14
+		"here}}\n" + // 15
+		"\\section{unclosed $h$\n" + // 16
 		"\\end{document}\n"
 	fs := scanTeXFormulas(src)
 	got := map[string][3]int{}
@@ -462,7 +465,8 @@ func TestAFormulaInAMovingArgumentIsTaggedWhereTheArgumentCloses(t *testing.T) {
 		"$d$": {9, 0, 2}, "$e$": {9, 1, 2}, // a footnote inside a caption: the caption is read whole
 		"$f$": {10, 0, 1}, "$g$": {0, 0, 0},
 		`$\theta = 1.5$`: {12, 0, 1},
-		"$h$":            {0, 0, 0}, // an argument that never closes is none
+		"$i$":            {15, 0, 2}, "$j$": {15, 1, 2}, // a coloured run's second argument, and the \emph in it
+		"$h$": {0, 0, 0}, // an argument that never closes is none
 	}
 	for k, w := range want {
 		if g, ok := got[k]; !ok || g != w {

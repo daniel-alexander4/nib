@@ -14,7 +14,7 @@ for things it never looked at.
 **Building needs Go 1.26 or newer** (`go.mod`'s `go` directive; since v2.2.5 — pdfcpu v0.16 requires it, and the toolchain was
 moved first, on its own). With `GOTOOLCHAIN=auto` (the default) an older `go` fetches 1.26 into the module cache and changes
 nothing on the system; with `GOTOOLCHAIN=local` it stops at the directive. `GOOS=windows go vet ./...` and
-`GOOS=darwin go vet ./...` are clean and stay so: they compile the test files that `TestEveryPlatformCompiles` does not.
+`GOOS=darwin go vet ./...` are clean and stay so: `TestEveryPlatformCompiles` runs both, because `go build` never opens a test file.
 
 **pdfcpu is v0.16.2, as published (ADR-174).** `go.mod` requires it with no `replace`. The content digest is taken over
 pdfcpu's own post-validation graph, so it is **rule 7** (`ContentDigestVersion`), and `digestRulePdfcpu`

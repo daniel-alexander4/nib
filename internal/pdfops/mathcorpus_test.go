@@ -19,9 +19,13 @@ import (
 	"path"
 	"path/filepath"
 	"regexp"
+	"runtime"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -34,8 +38,8 @@ import (
 // Per source: the pinned bytes are unpacked into their own temporary directory (one `.tex` only — pandoc --sandbox
 // cannot follow \input, so a multi-file source is refused and counted); the TeX scanner below finds every formula; a
 // line-split copy puts each on source lines of its own (SyncTeX ignores the column, measured), and its pdftotext must
-// equal the original build's; pandoc's tree (body and meta) must hold as many formulas as the scanner, of the same kinds
-// in the same order, or the document is excluded and counted; `synctex view` then places each formula: a display
+// equal the original build's; what the scanner missed is counted from SyncTeX itself (`Unscanned`: maths TeX set on a line no scanned
+// formula holds; pandoc's count is printed and decides nothing, /pending 1014); `synctex view` then places each formula: a display
 // formula's box, an inline formula's start and end points (its math-on and math-off nodes). Recall
 // is a region holding both points on one baseline (`whole`); a formula whose end point is on another line is scored by
 // its start alone (`start-only`, apart). A display formula is scored by its INK (T03b, 2026-12-07): the pdftotext words
@@ -49,10 +53,13 @@ import (
 // An inline formula is whole only when the region holding both its points also reaches no word outside its span along
 // its line (takesProseBeside), the display's prose test in one dimension.
 //
+// A picture's labels (tikz, xy-pic, tikzcd) are maths placed by coordinates and no formula of the text: a region SyncTeX
+// sends back to one is counted apart (`diagram`), neither hit nor false.
+//
 // Verdicts (MATHCORPUS verdict=…): go (whole ≥ 0.89 and false positives ≤ 5% of the judged regions, build pin A9), no-go,
 // insufficient (the third verdict: fewer than 300 located formulas; more than 5% of the scanned formulas in excluded
-// documents; more than 10% of the listed documents excluded; more than 10% of the scored formulas unlocated; more than
-// 10% of the regions unjudged — the ceilings' reasons are at mathCorpusMaxExcludedDoc), and NOT-RUN (a tool is missing,
+// documents; more than 10% of the listed documents excluded; more than 10% of the scored formulas unlocated, or of
+// the formulas TeX set unscanned; more than 10% of the regions unjudged — the ceilings' reasons are at mathCorpusMaxExcludedDoc), and NOT-RUN (a tool is missing,
 // named). Everything but go fails the test, so the script exits non-zero.
 func TestMathCorpus(t *testing.T) {
 	list := os.Getenv("NIB_MATHCORPUS_LIST")
@@ -107,11 +114,27 @@ func TestMathCorpus(t *testing.T) {
 			t.Errorf("the EPUB inputs could not be written: %v", err)
 		}
 	}()
-	for _, s := range sources {
-		key := s.sha256 + "|" + nibKey + "|" + tools.key
+	keyOf := func(s mathSource) string { return s.sha256 + "|" + nibKey + "|" + tools.key }
+	// Sources are scored side by side, their rows written and printed in the list's order as each comes due. The cost is
+	// `synctex`, a process for each formula, which `toolSlots` bounds across them all.
+	scored := make([]chan mathCorpusResult, len(sources))
+	turn := make(chan struct{}, 4)
+	for i, s := range sources {
+		if _, ok := rows[keyOf(s)]; ok {
+			continue
+		}
+		scored[i] = make(chan mathCorpusResult, 1)
+		go func(out chan<- mathCorpusResult) {
+			turn <- struct{}{}
+			defer func() { <-turn }()
+			out <- runMathCorpusSource(t, s, dir, tools, regionsFor)
+		}(scored[i])
+	}
+	for i, s := range sources {
+		key := keyOf(s)
 		r, ok := rows[key]
 		if !ok {
-			r = runMathCorpusSource(t, s, dir, tools, regionsFor)
+			r = <-scored[i]
 			if keyed && r.persists() {
 				appendMathCorpusRow(t, filepath.Join(dir, "results.tsv"), key, r)
 			}
@@ -236,7 +259,8 @@ type mathTools struct {
 // texTreeFiles are the files a corpus build needs from the instrument's TeX tree; build/mathcorpus.sh's TEX_NEEDS names
 // the same. `.nib-texmf` lists the pinned archives' digests and goes into the row key.
 var texTreeFiles = []string{".nib-texmf", "tex/latex/lm/lmodern.sty", "fonts/map/dvips/lm/lm.map",
-	"fonts/map/dvips/cm-super/cm-super-t1.map", "fonts/map/dvips/cm-super/cm-super-ts1.map", "tex/latex/revtex/revtex4-2.cls"}
+	"fonts/map/dvips/cm-super/cm-super-t1.map", "fonts/map/dvips/cm-super/cm-super-ts1.map", "tex/latex/revtex/revtex4-2.cls",
+	"tex/generic/soul/soul.sty", "tex/generic/listofitems/listofitems.sty", "tex/latex/elsarticle/elsarticle.cls", "tex/generic/ulem/ulem.sty"}
 
 // texTreeMaps are added to pdfTeX's map by `\pdfmapfile{+…}` ahead of each source: no updmap, nothing written.
 var texTreeMaps = []string{"cm-super-t1.map", "cm-super-ts1.map", "lm.map"}
@@ -368,6 +392,8 @@ type mathCorpusResult struct {
 	StartHit     int
 	Regions      int
 	FalsePos     int
+	Unscanned    int // formulas TeX set that the scanner did not see: in no recall figure, so their share is gated
+	Diagram      int // regions sent back to a diagram: its labels, neither hit nor false (/pending 1014)
 	Unjudged     int // regions holding a scanned formula the instrument could not place there: neither hit nor false
 	Pages        int
 	BuildSeconds float64
@@ -393,8 +419,8 @@ func (r mathCorpusResult) line() string {
 	if r.Resumed {
 		res = " (resumed)"
 	}
-	return fmt.Sprintf("located=%d unlocated=%d whole=%d/%d start-only=%d/%d regions=%d unjudged=%d false-positives=%d pages=%d build=%.1fs%s",
-		r.Located, r.Unlocated, r.WholeHit, r.WholeN, r.StartHit, r.StartN, r.Regions, r.Unjudged, r.FalsePos, r.Pages, r.BuildSeconds, res)
+	return fmt.Sprintf("located=%d unlocated=%d whole=%d/%d start-only=%d/%d regions=%d unjudged=%d diagram=%d false-positives=%d unscanned=%d pandoc=%d/%d pages=%d build=%.1fs%s",
+		r.Located, r.Unlocated, r.WholeHit, r.WholeN, r.StartHit, r.StartN, r.Regions, r.Unjudged, r.Diagram, r.FalsePos, r.Unscanned, r.Pandoc, r.Scanned, r.Pages, r.BuildSeconds, res)
 }
 
 func runMathCorpusSource(t *testing.T, s mathSource, dir string, tl mathTools, regionsFor func([]byte) ([]corpusRect, error)) mathCorpusResult {
@@ -436,7 +462,12 @@ func runMathCorpusSource(t *testing.T, s mathSource, dir string, tl mathTools, r
 		t.Errorf("%s: the regions could not be read: %v", s.id, err)
 		return r
 	}
-	sv := synctexViewer{tl: tl, pdf: located.PDF}
+	sv := synctexViewer{tl: tl, pdf: located.PDF, pages: t.TempDir()}
+	if err := splitSynctex(strings.TrimSuffix(located.PDF, ".pdf")+".synctex.gz", sv.pages); err != nil {
+		r.Status = "synctex-failed"
+		t.Errorf("%s: %v", s.id, err)
+		return r
+	}
 	sc := scoreMathRegions(located.Formulas, located.Words, regs)
 	if err := sc.judge(located, regs, sv.edit); err != nil {
 		r.Status = "synctex-failed"
@@ -447,7 +478,7 @@ func runMathCorpusSource(t *testing.T, s mathSource, dir string, tl mathTools, r
 	r.Scanned, r.Pandoc, r.Pages, r.BuildSeconds = located.Scanned, located.Pandoc, located.Pages, located.BuildSeconds
 	r.Located, r.Unlocated = sc.located, located.Unlocated
 	r.WholeN, r.WholeHit, r.StartN, r.StartHit, r.Regions, r.FalsePos = sc.wholeN, sc.wholeHit, sc.startN, sc.startHit, sc.regions, sc.falsePos
-	r.Unjudged = sc.unjudged
+	r.Unjudged, r.Unscanned, r.Diagram = sc.unjudged, located.Unscanned, sc.diagram
 	if d := os.Getenv("NIB_MATHCORPUS_DUMP"); d != "" {
 		if err := dumpMathCorpusSource(d, s.id, located, regs, sc); err != nil {
 			t.Errorf("%s: the dump: %v", s.id, err)
@@ -463,16 +494,22 @@ func runMathCorpusSource(t *testing.T, s mathSource, dir string, tl mathTools, r
 // mathLocated is what the expensive half (two builds, pandoc, SyncTeX) learns about a source; it is cached per source
 // hash and tool versions, so a change to nib re-scores without rebuilding.
 type mathLocated struct {
-	PDF          string
-	Pages        int
-	Scanned      int
-	Pandoc       int
-	Unlocated    int
+	PDF       string
+	Pages     int
+	Scanned   int
+	Pandoc    int
+	Unlocated int
+	// Unscanned is how many inline formulas TeX set from the main file on a line no scanned formula and no diagram holds:
+	// maths the scanner did not see (`unscannedMaths`).
+	Unscanned    int
 	BuildSeconds float64
 	Formulas     []locatedFormula
-	Words        []inkWord // every pdftotext -bbox word of the split build: a display's ink, and the prose it may not take
-	Lines        []scannedLines
-	Main         string // the source's one .tex file, the input `synctex edit` must name for a scanned line
+	// Diagrams are the pictures the scanner read past, by their lines in the split copy: a region sent back to one is a
+	// diagram's label, counted apart (mathScore.judge).
+	Diagrams []texLines
+	Words    []inkWord // every pdftotext -bbox word of the split build: a display's ink, and the prose it may not take
+	Lines    []scannedLines
+	Main     string // the source's one .tex file, the input `synctex edit` must name for a scanned line
 	// BblMaths names, per bibliography file the source ships (its base name), the lines that hold maths: a region
 	// `synctex edit` sends to one of them is unjudged, one sent to a prose line of the bibliography stays false.
 	BblMaths map[string][]int
@@ -576,18 +613,11 @@ func locateMathCorpusSource(t *testing.T, s mathSource, data []byte, dir string,
 		r.Status = "pandoc-failed"
 		return l, nil
 	}
-	kinds := pm.kinds
-	r.Pandoc, l.Pandoc = len(kinds), len(kinds)
-	if len(kinds) != len(formulas) {
-		r.Status = "count-differs"
-		return l, nil
-	}
-	for i, k := range kinds {
-		if k != formulas[i].display {
-			r.Status = "kind-differs"
-			return l, nil
-		}
-	}
+	// A count, never a gate (/pending 1014, PLAN-mathml-gate D8). Pandoc drops the labels of a picture, a custom
+	// environment's formulas and a \takeout, moves a footnote, and counts a `$` inside a macro used in maths: on the ten
+	// held-out sources it excluded, that was most of the difference, and the source was dropped whole for it. What a gate
+	// on it protected against — a scanner that misses formulas — is asked of TeX instead: `Unscanned`, below.
+	r.Pandoc, l.Pandoc = len(pm.kinds), len(pm.kinds)
 	// The parser's reference (P03.S01): each scanned formula's source TeX, and pandoc's MathML for it.
 	if l.MathML, err = pandocMathML(tl, work, string(orig), formulas); err != nil {
 		l.RefError = err.Error() // the source is scored for regions and not for the parser, and the count says so
@@ -603,7 +633,8 @@ func locateMathCorpusSource(t *testing.T, s mathSource, data []byte, dir string,
 		return l, nil
 	}
 	split := splitTeXFormulas(string(orig), formulas)
-	splitFormulas := scanTeXFormulas(split)
+	splitFormulas, diagrams := scanTeX(split)
+	l.Diagrams = diagrams
 	if len(splitFormulas) != len(formulas) {
 		r.Status = "split-differs"
 		return l, nil
@@ -649,22 +680,56 @@ func locateMathCorpusSource(t *testing.T, s mathSource, data []byte, dir string,
 	if sv.math, err = synctexMathNodes(filepath.Join(outB, strings.TrimSuffix(main, filepath.Ext(main))+".synctex.gz"), main); err != nil {
 		return l, fmt.Errorf("the SyncTeX file: %v", err)
 	}
+	if sv.pages, err = os.MkdirTemp(outB, "pages-"); err != nil {
+		return l, err
+	}
+	if err := splitSynctex(filepath.Join(outB, strings.TrimSuffix(jobPDF, ".pdf")+".synctex.gz"), sv.pages); err != nil {
+		return l, fmt.Errorf("the SyncTeX file: %v", err)
+	}
 	words, err := pdftotextWords(tl, filepath.Join(outB, jobPDF))
 	if err != nil {
 		return l, fmt.Errorf("pdftotext -bbox: %v", err)
 	}
 	l.Words = words
-	for _, f := range splitFormulas {
-		lf, ok, err := sv.locate(f)
-		if err != nil {
-			return l, err // a SyncTeX that answered an error is never an unlocated formula
-		}
-		if ok && lf.Display {
-			if lf.Ink, err = displayInk(words, lf, l.Main, sv.edit); err != nil {
-				return l, err
+	type placed struct {
+		lf  locatedFormula
+		ok  bool
+		err error
+	}
+	at := make([]placed, len(splitFormulas))
+	const hands = 8
+	var wg sync.WaitGroup
+	var next atomic.Int64 // one at a time: a display asks a question for each word in its box, an inline formula two
+	for range hands {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			own := sv // the math nodes are shared and only read; what `view` remembers is this hand's own
+			own.cache = map[int][]synctexRecord{}
+			for {
+				i := int(next.Add(1)) - 1
+				if i >= len(splitFormulas) {
+					return
+				}
+				p := &at[i]
+				if p.lf, p.ok, p.err = own.locate(splitFormulas[i]); p.err == nil && p.ok && p.lf.Display {
+					p.lf.Ink, p.err = displayInk(words, p.lf, l.Main, own.edit)
+					p.ok = len(p.lf.Ink) > 0 // a display with no word in its box cannot be scored by its ink
+				}
+				if p.err != nil {
+					return
+				}
 			}
-			ok = len(lf.Ink) > 0 // a display with no word in its box cannot be scored by its ink
+		}()
+	}
+	wg.Wait()
+	for _, p := range at {
+		if p.err != nil {
+			return l, p.err // a SyncTeX that answered an error is never an unlocated formula
 		}
+	}
+	for i, f := range splitFormulas {
+		lf, ok := at[i].lf, at[i].ok
 		l.Lines = append(l.Lines, scannedLines{f.line, f.endLine, ok, f.argLine})
 		if !ok {
 			l.Unlocated++
@@ -672,6 +737,7 @@ func locateMathCorpusSource(t *testing.T, s mathSource, data []byte, dir string,
 		}
 		l.Formulas = append(l.Formulas, lf)
 	}
+	l.Unscanned = unscannedMaths(sv.math, l.Lines, l.Diagrams)
 
 	// Keep the split build (written to a temporary name, then renamed) and the cache entry, so a rerun resumes.
 	built, err := mathCorpusBuilt(dir, s, tl)
@@ -886,7 +952,14 @@ func pandocMaths(tl mathTools, dir string, tex []byte) (pandocMath, error) {
 // display kind that disagrees is an error for the source, never a shifted pairing. A formula texmath cannot render is
 // written as TeX in a span: its reference is "" (the grill pin: labelled when the parser read a tree, never dropped).
 func pandocMathML(tl mathTools, dir string, src string, fs []texFormula) ([]string, error) {
-	doc, err := formulaDocument(src, fs, "\n\n")
+	// Each formula follows a paragraph naming it, and is read back from between two such paragraphs: a formula pandoc
+	// drops, or sets as two paragraphs, costs its own reference and no other's.
+	marked := make([]texFormula, len(fs))
+	for i, f := range fs {
+		marked[i] = f
+		marked[i].text = fmt.Sprintf("%s%d\n\n%s", refMarker, i, f.text)
+	}
+	doc, err := formulaDocument(src, marked, "\n\n")
 	if err != nil {
 		return nil, err
 	}
@@ -898,22 +971,36 @@ func pandocMathML(tl mathTools, dir string, src string, fs []texFormula) ([]stri
 	if err != nil {
 		return nil, err
 	}
-	paras := strings.Split(string(out), "<p>")[1:]
-	if len(paras) != len(fs) {
-		return nil, fmt.Errorf("pandoc wrote %d paragraphs for %d formulas", len(paras), len(fs))
-	}
-	refs := make([]string, len(paras))
-	for i, p := range paras {
+	refs := make([]string, len(fs))
+	for i, p := range refParagraphs(string(out), len(fs)) {
 		a, b := strings.Index(p, "<math"), strings.Index(p, "</math>")
 		if a < 0 || b < a {
 			continue // texmath could not render it
 		}
 		if block := strings.Contains(p[a:min(len(p), a+40)], `display="block"`); block != fs[i].display {
-			return nil, fmt.Errorf("formula %d: pandoc's display kind is not the scanner's", i)
+			continue // pandoc read it as another kind than the scanner: no reference, so it is counted unpaired
 		}
 		refs[i] = p[a : b+len("</math>")]
 	}
 	return refs, nil
+}
+
+// refMarker opens the paragraph that names the formula after it in the reference document.
+const refMarker = "NIBREFERENCE"
+
+// refParagraphs cuts pandoc's page at the marker paragraphs: what follows marker i and stands before the next is
+// formula i's, and a marker that is not there leaves "".
+func refParagraphs(html string, n int) []string {
+	out := make([]string, n)
+	parts := strings.Split(html, "<p>"+refMarker)
+	for _, p := range parts[1:] {
+		num, rest, ok := strings.Cut(p, "</p>")
+		i, err := strconv.Atoi(strings.TrimSpace(num))
+		if ok && err == nil && i >= 0 && i < n {
+			out[i] = rest
+		}
+	}
+	return out
 }
 
 // formulaDocument is the source's preamble and then each scanned formula, in the scanner's order, separated by sep:
@@ -955,6 +1042,9 @@ type texFormula struct {
 var movingArgCommands = map[string]byte{
 	"part": '{', "chapter": '{', "section": '{', "subsection": '{', "subsubsection": '{', "paragraph": '{',
 	"subparagraph": '{', "caption": '{', "subcaption": '{', "footnote": '{', "thanks": '{', "title": '{', "item": '[',
+	// And the commands that set a run of text from an argument: a paragraph marked as revised is one \textcolor of many
+	// lines, and every formula in it is tagged where it closes (measured 2026-12-30, 1806.00872: 157 formulas).
+	"textcolor": '{', "emph": '{', "textit": '{', "textbf": '{', "textsl": '{', "textsc": '{', "textrm": '{', "textsf": '{', "mbox": '{',
 }
 
 // movingArg is one moving argument: its bytes (open, close] and the source line its boxes are tagged with.
@@ -1027,6 +1117,12 @@ func movingArguments(s string, lineOf func(int) int) []movingArg {
 				}
 			}
 		}
+		if name == "textcolor" && j < len(s) && s[j] == '{' { // its first argument is the colour
+			if k := closing(j, '{'); k >= 0 {
+				j = k + 1
+				skip()
+			}
+		}
 		if j >= len(s) || s[j] != open {
 			i = j - 1
 			continue
@@ -1053,6 +1149,138 @@ var texMathEnv = regexp.MustCompile(`^\\begin\{((equation|align|gather|multline|
 // scanTeXFormulas finds every formula in the title and after \begin{document} — $…$, \(…\) and the math environment inline; $$…$$,
 // \[…\] and the display environments — skipping comments and verbatim. A formula inside another is part of it.
 func scanTeXFormulas(src string) []texFormula {
+	fs, _ := scanTeX(src)
+	return fs
+}
+
+// texLines is a stretch of source lines, 1-based, both ends in it.
+type texLines struct{ Line, EndLine int }
+
+func inLines(ls []texLines, n int) bool {
+	for _, l := range ls {
+		if n >= l.Line && n <= l.EndLine {
+			return true
+		}
+	}
+	return false
+}
+
+// diagramEnvs are the environments that draw: their `$…$` are labels placed by coordinates, which pandoc drops and
+// SyncTeX cannot place (pgf moves them by a PDF matrix TeX does not see), so they are no formula of the text.
+var diagramEnvs = regexp.MustCompile(`^\\begin\{(tikzpicture|tikzcd|picture|pspicture|CD)\*?\}`)
+
+// textBox is a command whose argument is text inside maths, where a `$` opens a formula of its own instead of closing
+// the one it stands in.
+var textBox = regexp.MustCompile(`^\\(mbox|hbox|vbox|text|textrm|textnormal|textit|textbf|textsf|texttt|textup|intertext|shortstack|txt|fbox|framebox|makebox|parbox)\s*(\[[^\]]*\])*\s*\{`)
+
+// closingBrace is the offset just past the `}` that closes a group opened before p, or -1 with none before end.
+func closingBrace(s string, p, end int) int {
+	for depth := 1; p < end; p++ {
+		switch s[p] {
+		case '\\':
+			p++
+		case '{':
+			depth++
+		case '}':
+			if depth--; depth == 0 {
+				return p + 1
+			}
+		}
+	}
+	return -1
+}
+
+// displayMacros are a source's own names for a display's edges: `\be` for \begin{equation}, `\ee` for its end, and a
+// macro holding a display whole. Only a definition with no parameter is read, and `\bea` for an equation holding an
+// aligned opens the outer one.
+type displayMacros struct {
+	open  map[string]string   // name → the maths environment it opens and does not close
+	close map[string][]string // environment → the names that close it
+	whole map[string]bool     // name → it sets one display itself
+}
+
+var macroDef = regexp.MustCompile(`\\(?:(?:re)?newcommand|providecommand|DeclareRobustCommand|def)\*?\s*\{?\\([a-zA-Z]+)\}?\s*\{`)
+
+func displayMacrosOf(s string) (displayMacros, []texSpan) {
+	m := displayMacros{map[string]string{}, map[string][]string{}, map[string]bool{}}
+	var defs []texSpan
+	for _, d := range macroDef.FindAllStringSubmatchIndex(s, -1) {
+		e := closingBrace(s, d[1], len(s))
+		if e < 0 {
+			continue
+		}
+		name, body := s[d[2]:d[3]], s[d[1]:e-1]
+		var env string
+		if at := strings.Index(body, `\begin{`); at >= 0 {
+			if b := texMathEnv.FindStringSubmatch(body[at:]); b != nil {
+				env = b[1]
+			}
+		}
+		ends := regexp.MustCompile(`\\end\{([a-zA-Z]+\*?)\}`).FindAllStringSubmatch(body, -1)
+		switch {
+		case env != "" && strings.Contains(body, `\end{`+env+`}`):
+			m.whole[name] = true
+		case env != "":
+			m.open[name] = env
+		case len(ends) > 0:
+			for _, x := range ends {
+				m.close[x[1]] = append(m.close[x[1]], name)
+			}
+		default:
+			continue
+		}
+		defs = append(defs, texSpan{d[0], e})
+	}
+	return m, defs
+}
+
+type texSpan struct{ start, end int }
+
+// endOf is the offset just past the first thing in s[from:end] that closes env — written out, or by one of the source's
+// own macros — or -1.
+func (m displayMacros) endOf(s, env string, from, end int) int {
+	best := -1
+	if j := strings.Index(s[from:end], `\end{`+env+`}`); j >= 0 {
+		best = from + j + len(`\end{`+env+`}`)
+	}
+	for _, name := range m.close[env] {
+		for p := from; ; {
+			j := strings.Index(s[p:end], `\`+name)
+			if j < 0 {
+				break
+			}
+			e := p + j + 1 + len(name)
+			if e >= len(s) || !isLetter(s[e]) {
+				if best < 0 || e < best {
+					best = e
+				}
+				break
+			}
+			p = e
+		}
+	}
+	return best
+}
+
+// unscannedMaths counts the formulas TeX set inline from the main file on lines that no scanned formula and no diagram
+// holds. SyncTeX writes a node where maths opens and one where it closes, so it is half the nodes there; a macro whose
+// body is maths is tagged where it is used, which is a formula the scanner cannot see and says so.
+func unscannedMaths(nodes map[int][]synctexMath, lines []scannedLines, diagrams []texLines) int {
+	n := 0
+	for at, ms := range nodes {
+		held := inLines(diagrams, at)
+		for _, l := range lines {
+			held = held || at >= l.Line && at <= l.EndLine || at == l.ArgLine
+		}
+		if !held {
+			n += len(ms)
+		}
+	}
+	return n / 2
+}
+
+// scanTeX is scanTeXFormulas with the diagrams it read past.
+func scanTeX(src string) ([]texFormula, []texLines) {
 	t := []byte(src)
 	// Blank comments, keeping every offset.
 	for i := 0; i < len(t); i++ {
@@ -1085,13 +1313,19 @@ func scanTeXFormulas(src string) []texFormula {
 	begin := strings.Index(s, `\begin{document}`)
 	end := strings.Index(s, `\end{document}`)
 	if begin < 0 {
-		return nil
+		return nil, nil
 	}
 	if end < 0 {
 		end = len(s)
 	}
 	lineOf := func(p int) int { return strings.Count(src[:p], "\n") + 1 }
 	var out []texFormula
+	var diagrams []texLines
+	diagram := func(a, b int) { diagrams = append(diagrams, texLines{lineOf(a), lineOf(b - 1)}) }
+	macros, defs := displayMacrosOf(s)
+	for _, d := range defs { // a definition is where its macro is written, never a use of it
+		s = s[:d.start] + strings.Repeat(" ", d.end-d.start) + s[d.end:]
+	}
 	add := func(display bool, a, b int) {
 		if b > len(src) {
 			b = len(src)
@@ -1111,15 +1345,42 @@ func scanTeXFormulas(src string) []texFormula {
 					i += 6 + j + 1
 					continue
 				}
+				if m := diagramEnvs.FindStringSubmatch(s[i:end]); m != nil {
+					e := `\end{` + strings.TrimSuffix(strings.TrimPrefix(m[0], `\begin{`), "}") + `}`
+					if j := strings.Index(s[i:end], e); j >= 0 {
+						diagram(i, i+j+len(e))
+						i += j + len(e)
+						continue
+					}
+				}
+				if e := xymatrixEnd(s, i, end); e > 0 {
+					diagram(i, e)
+					i = e
+					continue
+				}
 				if m := texMathEnv.FindStringSubmatch(s[i:end]); m != nil {
-					e := `\end{` + m[1] + `}`
-					j := strings.Index(s[i:end], e)
-					if j < 0 {
+					e := macros.endOf(s, m[1], i, end)
+					if e < 0 {
 						break
 					}
-					add(m[2] != "math", i, i+j+len(e))
-					i += j + len(e)
+					add(m[2] != "math", i, e)
+					i = e
 					continue
+				}
+				if n := i + 1 + len(leadingLetters(s[i+1:end])); n > i+1 {
+					name := s[i+1 : n]
+					if macros.whole[name] {
+						add(true, i, n)
+						i = n
+						continue
+					}
+					if env := macros.open[name]; env != "" {
+						if e := macros.endOf(s, env, n, end); e > 0 {
+							add(env != "math", i, e)
+							i = e
+							continue
+						}
+					}
 				}
 				if strings.HasPrefix(s[i:], `\[`) || strings.HasPrefix(s[i:], `\(`) {
 					closer := `\]`
@@ -1150,6 +1411,12 @@ func scanTeXFormulas(src string) []texFormula {
 				j := i + 1
 				for j < end && s[j] != '$' {
 					if s[j] == '\\' {
+						if m := textBox.FindString(s[j:end]); m != "" {
+							if e := closingBrace(s, j+len(m), end); e > 0 {
+								j = e // a `$` in there is the box's own formula, never this one's end
+								continue
+							}
+						}
 						j++
 					}
 					j++
@@ -1199,7 +1466,46 @@ func scanTeXFormulas(src string) []texFormula {
 	for i := range out {
 		out[i].argN = count[out[i].argLine]
 	}
-	return out
+	// A diagram set inside a display is the display's, and its labels are a diagram's all the same.
+	for _, f := range out {
+		for p := f.start; p < f.end && p < len(s); p++ {
+			if s[p] != '\\' {
+				continue
+			}
+			if m := diagramEnvs.FindString(s[p:f.end]); m != "" {
+				e := `\end` + strings.TrimPrefix(m, `\begin`)
+				if j := strings.Index(s[p:f.end], e); j >= 0 {
+					diagram(p, p+j+len(e))
+					p += j
+				}
+			} else if e := xymatrixEnd(s, p, f.end); e > 0 {
+				diagram(p, e)
+				p = e - 1
+			}
+		}
+	}
+	return out, diagrams
+}
+
+// xymatrixEnd is the offset past an \xymatrix's body where one starts at i, else -1. Its options (`@C=1em`, `@!0`)
+// stand between the name and the brace.
+func xymatrixEnd(s string, i, end int) int {
+	if !strings.HasPrefix(s[i:end], `\xymatrix`) {
+		return -1
+	}
+	b := strings.IndexByte(s[i:end], '{')
+	if b < 0 {
+		return -1
+	}
+	return closingBrace(s, i+b+1, end)
+}
+
+func leadingLetters(s string) string {
+	n := 0
+	for n < len(s) && isLetter(s[n]) {
+		n++
+	}
+	return s[:n]
 }
 
 func isLetter(b byte) bool { return b >= 'a' && b <= 'z' || b >= 'A' && b <= 'Z' }
@@ -1277,6 +1583,7 @@ type synctexViewer struct {
 	dir   string
 	input string
 	pdf   string
+	pages string // the directory splitSynctex wrote, or "": then every question is asked of the whole file
 	cache map[int][]synctexRecord
 	math  map[int][]synctexMath // the main file's math nodes by source line, in the order TeX set them
 }
@@ -1346,6 +1653,9 @@ func synctexMathNodes(file, input string) (map[int][]synctexMath, error) {
 	return out, sc.Err()
 }
 
+// toolSlots bounds the SyncTeX processes running at once, over every source, two short of the machine's processors.
+var toolSlots = make(chan struct{}, max(1, runtime.NumCPU()-2))
+
 // synctexAnswer runs synctex and returns what it printed, or an error where it answered one. synctex exits 0 on most
 // failures (measured, SyncTeX 1.5: a missing PDF for `view`, an input it has no tag for), so its words are read too: an
 // "ERROR", or "No tag for" the input this run asked about, is an error, never "no record for this line".
@@ -1353,6 +1663,8 @@ func (sv *synctexViewer) synctexAnswer(args ...string) ([]byte, error) {
 	if _, err := os.Stat(sv.pdf); err != nil {
 		return nil, fmt.Errorf("synctex: %v", err)
 	}
+	toolSlots <- struct{}{} // before the clock starts: a wait for a slot is never a timeout
+	defer func() { <-toolSlots }()
 	ctx, cancel := context.WithTimeout(context.Background(), toolTimeout)
 	defer cancel()
 	cmd := toolCmd(ctx, sv.dir, sv.tl.synctex, args...)
@@ -1421,9 +1733,69 @@ func (sv *synctexViewer) view(line int) ([]synctexRecord, error) {
 // baselineskip at 12 pt, more than an align's \\jot and less than the 20-30 pt between a page's text and its footline.
 const displayBlockGap = 12.0
 
+// splitSynctex writes one SyncTeX file a page under dir (<page>.synctex: every input record, the preamble and postamble,
+// and that page's sheet), so a question about a point reads one page and not the document: `synctex edit` is a process a
+// question and parses its whole file each time. Measured 2026-12-30 over 144 random points of four papers: the same
+// answer every time, in a ninth of the time.
+func splitSynctex(file, dir string) error {
+	f, err := os.Open(file)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	z, err := gzip.NewReader(f)
+	if err != nil {
+		return err
+	}
+	all, err := io.ReadAll(z)
+	if err != nil {
+		return err
+	}
+	var shared, tail, sheet []byte
+	sheets := map[int][]byte{}
+	page := 0
+	for _, ln := range bytes.SplitAfter(all, []byte("\n")) {
+		n, sheetLine := 0, false
+		if len(ln) > 1 && (ln[0] == '{' || ln[0] == '}') {
+			v, err := strconv.Atoi(strings.TrimSpace(string(ln[1:])))
+			n, sheetLine = v, err == nil
+		}
+		switch {
+		case sheetLine && ln[0] == '{':
+			page, sheet = n, append([]byte(nil), ln...)
+		case sheetLine && page != 0:
+			sheets[page] = append(sheets[page], append(sheet, ln...)...)
+			page = 0
+		case bytes.HasPrefix(ln, []byte("Input:")):
+			shared = append(shared, ln...)
+		case page != 0:
+			sheet = append(sheet, ln...)
+		case len(sheets) == 0:
+			shared = append(shared, ln...)
+		default:
+			tail = append(tail, ln...)
+		}
+	}
+	if len(sheets) == 0 {
+		return fmt.Errorf("%s holds no sheet", filepath.Base(file))
+	}
+	for n, sh := range sheets {
+		if err := os.WriteFile(filepath.Join(dir, strconv.Itoa(n)+".synctex"), slices.Concat(shared, sh, tail), 0o600); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // edit is `synctex edit`: the input file (its base name) and source line SyncTeX names for a point, "" and 0 for none.
 func (sv *synctexViewer) edit(page int, x, y float64) (string, int, error) {
-	out, err := sv.synctexAnswer("edit", "-o", fmt.Sprintf("%d:%.3f:%.3f:%s", page, x, y, sv.pdf))
+	pdf := sv.pdf
+	if one := filepath.Join(sv.pages, strconv.Itoa(page)); sv.pages != "" {
+		if _, err := os.Stat(one + ".synctex"); err == nil {
+			pdf = one + ".pdf" // synctex finds its file by this name, and never opens the PDF
+		}
+	}
+	out, err := sv.synctexAnswer("edit", "-o", fmt.Sprintf("%d:%.3f:%.3f:%s", page, x, y, pdf))
 	if err != nil {
 		return "", 0, err
 	}
@@ -1629,7 +2001,7 @@ const (
 
 type mathScore struct {
 	located, wholeN, wholeHit, startN, startHit, regions, falsePos int
-	unjudged                                                       int
+	unjudged, diagram                                              int
 	matched                                                        []bool // per region: credited to a located formula
 	// outcome is, per located formula in order, what the score made of it — whole, start, partial (a region holds
 	// some of it, not whole), prose (whole but takes a word beside it), or miss — read only by NIB_MATHCORPUS_DUMP.
@@ -1713,6 +2085,12 @@ func (sc *mathScore) judge(l mathLocated, regs []corpusRect, edit func(page int,
 		}
 		if input != l.Main {
 			continue // a class or package file: nothing the scanner counted
+		}
+		if inLines(l.Diagrams, back) {
+			sc.diagram++ // a label of a picture: maths, but no formula of the text — neither hit nor false
+			sc.falsePos--
+			sc.matched[i] = true
+			continue
 		}
 		held, here := false, false
 		for _, sl := range l.Lines {
@@ -1854,7 +2232,7 @@ func scoreMathRegions(fs []locatedFormula, words []inkWord, regs []corpusRect) m
 type mathCorpusTotals struct {
 	sources, scored, excludedDocs, excludedFormulas, scannedScored int
 	located, unlocated, wholeN, wholeHit, startN, startHit         int
-	regions, falsePos, unjudged                                    int
+	regions, falsePos, unjudged, diagram, unscanned                int
 	excluded                                                       map[string]int
 }
 
@@ -1882,10 +2260,12 @@ func (tt *mathCorpusTotals) add(r mathCorpusResult) {
 	tt.regions += r.Regions
 	tt.falsePos += r.FalsePos
 	tt.unjudged += r.Unjudged
+	tt.diagram += r.Diagram
+	tt.unscanned += r.Unscanned
 }
 
 // judged is the false positives' denominator: the regions the instrument could judge.
-func (tt mathCorpusTotals) judged() int { return tt.regions - tt.unjudged }
+func (tt mathCorpusTotals) judged() int { return tt.regions - tt.unjudged - tt.diagram }
 
 func ratio(a, b int) float64 {
 	if b == 0 {
@@ -1904,6 +2284,12 @@ func (tt mathCorpusTotals) unlocatedRate() float64 {
 	return ratio(tt.unlocated, tt.located+tt.unlocated)
 }
 
+// unscannedRate is the share of the formulas TeX set that the scanner did not see: like the unlocated, they are in no
+// recall figure. It is what says the scanner reads a source, now that pandoc's count does not (/pending 1014).
+func (tt mathCorpusTotals) unscannedRate() float64 {
+	return ratio(tt.unscanned, tt.unscanned+tt.scannedScored)
+}
+
 // unjudgedRate is the share of the regions the instrument could not judge: they are in no precision figure.
 func (tt mathCorpusTotals) unjudgedRate() float64 { return ratio(tt.unjudged, tt.regions) }
 
@@ -1916,9 +2302,9 @@ func (tt mathCorpusTotals) line() string {
 		ex = append(ex, fmt.Sprintf("%s:%d", k, v))
 	}
 	sort.Strings(ex)
-	return fmt.Sprintf("sources=%d scored=%d excluded-docs=%d [%s] excluded-formulas=%d (%.1f%% of scanned) located=%d unlocated=%d (%.3f) whole=%d/%d (%.3f) start-only=%d/%d (%.3f) regions=%d unjudged=%d (%.3f of regions) false-positives=%d (%.3f of judged regions)",
+	return fmt.Sprintf("sources=%d scored=%d excluded-docs=%d [%s] excluded-formulas=%d (%.1f%% of scanned) located=%d unlocated=%d (%.3f) whole=%d/%d (%.3f) start-only=%d/%d (%.3f) regions=%d unjudged=%d (%.3f of regions) diagram=%d unscanned=%d (%.3f) false-positives=%d (%.3f of judged regions)",
 		tt.sources, tt.scored, tt.excludedDocs, strings.Join(ex, " "), tt.excludedFormulas, 100*tt.exclusionRate(), tt.located, tt.unlocated, tt.unlocatedRate(),
-		tt.wholeHit, tt.wholeN, ratio(tt.wholeHit, tt.wholeN), tt.startHit, tt.startN, ratio(tt.startHit, tt.startN), tt.regions, tt.unjudged, tt.unjudgedRate(), tt.falsePos, ratio(tt.falsePos, tt.judged()))
+		tt.wholeHit, tt.wholeN, ratio(tt.wholeHit, tt.wholeN), tt.startHit, tt.startN, ratio(tt.startHit, tt.startN), tt.regions, tt.unjudged, tt.unjudgedRate(), tt.diagram, tt.unscanned, tt.unscannedRate(), tt.falsePos, ratio(tt.falsePos, tt.judged()))
 }
 
 // The floors (D10; the acceptance criteria of P02.S01), and the ceilings on what the instrument leaves unmeasured
@@ -1928,6 +2314,8 @@ func (tt mathCorpusTotals) line() string {
 //     (a failed fetch, not one .tex) weighs no formula, so the 5% formula gate cannot see it. Below ten sources this
 //     means none.
 //   - Unlocated formulas, 10%: they are in no recall figure. Measured 67 of 992 (6.8%) before this ceiling was set.
+//   - Unscanned formulas, 10%: TeX set them and the scanner did not see them, so they are in no figure at all. This is
+//     what holds the scanner to its sources since pandoc's count stopped excluding them (/pending 1014).
 //   - Unjudged regions, 10%: they are in no precision figure. Measured 56 of 932 (6.0%) under the ±1-line window.
 const (
 	mathCorpusMinLocated     = 300
@@ -1935,6 +2323,7 @@ const (
 	mathCorpusMaxExcludedDoc = 0.10
 	mathCorpusMaxUnlocated   = 0.10
 	mathCorpusMaxUnjudged    = 0.10
+	mathCorpusMaxUnscanned   = 0.10
 	// PLAN-pdf-maths.md "build pin A9" (2026-12-08) moved these from 0.95 / 0.02 to the measured, explained ceiling:
 	// whole 986/1098 (0.898), false positives 52/1124 (0.046) after review waves A–B. They are a regression floor for
 	// the carve-out; the go/no-go is D10's, at P03.
@@ -1952,6 +2341,8 @@ func (tt mathCorpusTotals) verdict() (string, string) {
 		return "insufficient", fmt.Sprintf("%d of %d sources excluded, over %.0f%%", tt.excludedDocs, tt.sources, 100*mathCorpusMaxExcludedDoc)
 	case tt.unlocatedRate() > mathCorpusMaxUnlocated:
 		return "insufficient", fmt.Sprintf("%.3f of the scanned formulas unlocated, over %.2f", tt.unlocatedRate(), mathCorpusMaxUnlocated)
+	case tt.unscannedRate() > mathCorpusMaxUnscanned:
+		return "insufficient", fmt.Sprintf("%.3f of the formulas TeX set were not scanned, over %.2f", tt.unscannedRate(), mathCorpusMaxUnscanned)
 	case tt.unjudgedRate() > mathCorpusMaxUnjudged:
 		return "insufficient", fmt.Sprintf("%.3f of the regions unjudged, over %.2f", tt.unjudgedRate(), mathCorpusMaxUnjudged)
 	case ratio(tt.wholeHit, tt.wholeN) < mathCorpusMinRecall:
