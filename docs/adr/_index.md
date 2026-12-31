@@ -1146,3 +1146,5 @@ home today.
   — supersedes ADR-258's File-tab placement (Dan): `#assistantLauncher` bottom-right and `#assistantDrawer` from the right, both `data-adv`; not a modal, `setAssistantOpen` the one writer, `inert` when closed; the answer names its document; notices stand above the card
 - [ADR-261](261-the-settings-name-the-model-server-and-anthropics-list-is-asked-its-way.md) — **The settings name the model server, and Anthropic's model list is asked its own way**
   — extends ADR-259: a choice fills the address, the key row shows only for https or a saved key, Find models offers a choice; `assistant.Models` sends `anthropic-version` and `limit=1000` to api.anthropic.com only
+- [ADR-262](262-an-ended-ceremonys-record-is-read-for-good.md) — **An ended ceremony's record is read for good, and a record of another format is a version difference**
+  — extends ADR-012/143/248: a `FormatVersion` bump keeps the old preimage for readers that only look back; `testdata/format4` is the frozen ceremony that holds it; the ceremony-copy route answers `older-nib`/`newer-nib`, not `record-invalid`

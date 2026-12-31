@@ -43,8 +43,8 @@ const (
 	copyNotOnThisMachine    ceremonyCopyCause = "not-on-this-machine"  // no stored copy, live or ended, under that id
 	copyDifferentProceeding ceremonyCopyCause = "different-proceeding" // a stored ceremony with that id is ANOTHER proceeding
 	copyDamaged             ceremonyCopyCause = "damaged"              // the stored copy does not match its own record
-	copyOlderNib            ceremonyCopyCause = "older-nib"            // stored under a digest rule this build no longer computes
-	copyNewerNib            ceremonyCopyCause = "newer-nib"            // stored under a digest rule this build does not compute yet
+	copyOlderNib            ceremonyCopyCause = "older-nib"            // a record format or digest rule this build no longer reads
+	copyNewerNib            ceremonyCopyCause = "newer-nib"            // a record format or digest rule this build does not read yet
 	copyUnreadable          ceremonyCopyCause = "unreadable"           // anything else reading it failed
 )
 
@@ -87,7 +87,19 @@ func (s *Server) handleDocumentCeremonyCopy(w http.ResponseWriter, r *http.Reque
 		refuse(copyNoRecord)
 		return
 	}
-	if err != nil || named.Verify(now) != nil {
+	if err == nil {
+		err = named.Verify(now)
+	}
+	switch {
+	case errors.Is(err, ceremony.ErrVersion) && named.OlderFormat():
+		// A record of another format is a version difference, as a digest rule is below — never "does not check out",
+		// which is an accusation about the file (ADR-262, /pending 1033).
+		refuse(copyOlderNib)
+		return
+	case errors.Is(err, ceremony.ErrVersion):
+		refuse(copyNewerNib)
+		return
+	case err != nil:
 		refuse(copyRecordInvalid)
 		return
 	}

@@ -130,6 +130,18 @@ func TestTheCeremonyCopyIsTheStoredOneOrNamesWhyNot(t *testing.T) {
 		}
 	}
 
+	// A document whose record is of another FORMAT, each way (/pending 1033): Verify answers the version before anything
+	// else, so the signature need not be redone.
+	otherFormat := func(v int) []byte {
+		r := extractRecord(t, docA)
+		r.Version = v
+		d, err := ceremony.Embed(base, r)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return d
+	}
+
 	for _, tc := range []struct {
 		name  string
 		doc   []byte
@@ -137,6 +149,8 @@ func TestTheCeremonyCopyIsTheStoredOneOrNamesWhyNot(t *testing.T) {
 		facts ceremonyCopyFacts
 		cause ceremonyCopyCause
 	}{
+		{name: "a record of a newer format", doc: otherFormat(ceremony.FormatVersion + 1), cause: copyNewerNib},
+		{name: "a record of an older format", doc: otherFormat(ceremony.FormatVersion - 1), cause: copyOlderNib},
 		{name: "stored under a digest rule this build retired", doc: docOld, cause: copyOlderNib},
 		{name: "stored under a digest rule this build does not know yet", doc: docNew, cause: copyNewerNib},
 		{name: "came back co-signed by a stranger", doc: returned, want: docA,

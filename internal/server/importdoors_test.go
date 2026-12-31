@@ -22,9 +22,9 @@ import (
 	"nib/internal/testpdf"
 	"os"
 	"path/filepath"
+	"reflect"
 	"sort"
 	"strings"
-	"syscall"
 	"testing"
 
 	"golang.org/x/image/bmp"
@@ -330,7 +330,12 @@ func stateOf(t *testing.T, p string) fileState {
 	if err != nil {
 		t.Fatal(err)
 	}
-	st := fi.Sys().(*syscall.Stat_t)
+	// The inode by name, not by type: `syscall.Stat_t` does not exist on Windows, where this reads 0 and the other
+	// five facts still hold (`GOOS=windows go vet ./...` compiles this file — CONTRIBUTING.md).
+	var ino uint64
+	if f := reflect.Indirect(reflect.ValueOf(fi.Sys())).FieldByName("Ino"); f.IsValid() {
+		ino = f.Uint()
+	}
 	ents, _ := os.ReadDir(filepath.Dir(p))
 	var names []string
 	for _, e := range ents {
@@ -339,7 +344,7 @@ func stateOf(t *testing.T, p string) fileState {
 	}
 	sort.Strings(names)
 	pi, _ := os.Stat(filepath.Dir(p))
-	return fileState{sha256.Sum256(b), fi.Size(), fi.ModTime().UnixNano(), st.Ino, strings.Join(names, "|"), pi.ModTime().UnixNano()}
+	return fileState{sha256.Sum256(b), fi.Size(), fi.ModTime().UnixNano(), ino, strings.Join(names, "|"), pi.ModTime().UnixNano()}
 }
 
 // TestNoRouteWritesTheFileItWasGiven — L1's census (R9, D35). After every path-taking route, on success AND

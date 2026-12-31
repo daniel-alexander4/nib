@@ -762,7 +762,7 @@ func ReadStored(root, id string, now time.Time) Stored {
 		if errors.Is(verr, ErrVersion) {
 			s.State = LoadVersionSkew
 			// Below as well as above: Verify refuses every version but this build's (/pending 1027).
-			if r.Version < FormatVersion {
+			if r.OlderFormat() {
 				s.Reason = "this ceremony was created by an older version of Nib, whose ceremonies " +
 					"this version cannot continue. It is not damaged."
 			} else {

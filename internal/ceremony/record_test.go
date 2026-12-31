@@ -572,7 +572,7 @@ func TestRosterHashGoldenVector(t *testing.T) {
 	// what the rest of the suite already does and it cannot fail.
 	if FormatVersion != 4 {
 		t.Fatalf("FormatVersion is %d and this vector was cut for 4. If the format changed on "+
-			"purpose, re-cut the vector below in the same commit; if not, this is the bug.",
+			"purpose, re-cut the vector below in the same commit AND keep reading the old format (ADR-262); if not, this is the bug.",
 			FormatVersion)
 	}
 	r := Record{

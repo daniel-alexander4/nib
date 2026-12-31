@@ -67,6 +67,12 @@ import (
 // `TestRosterHashGoldenVector` now pins both: it carries a hex literal and asserts this
 // constant against a literal, so a preimage edit without a bump goes red, and a bump without a
 // re-cut vector goes red.
+//
+// **The next bump keeps reading what this one wrote (ADR-262).** Records of format 4 are in the field, inside signed
+// documents and in `~/nib/ended/`, and a dispute is asked about them years later. So a bump keeps format 4's preimage
+// beside the new one and lets the readers that only READ BACK a ceremony accept it, as ContentDigest keeps its old
+// rules; what would CONTINUE a ceremony may refuse it. `testdata/format4` is a ceremony closed out under this format and
+// `TestAFormat4CeremonyIsReadForGood` is red for a build that cannot read it; it is never regenerated.
 const FormatVersion = 4
 
 // MaxCeremonyLife caps how far ahead a record's deadline may be set.
@@ -598,6 +604,10 @@ func duplicateParty(roster []Party) error {
 	}
 	return nil
 }
+
+// OlderFormat says which build is behind when Verify answers ErrVersion: true for a record of a format before this
+// build's, false for one of a later format. The version is read before the signature, so it is the record's own claim.
+func (r Record) OlderFormat() bool { return r.Version < FormatVersion }
 
 // Convener returns the roster entry that signed this record.
 func (r Record) Convener() (Party, bool) {
