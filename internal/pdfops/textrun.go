@@ -150,6 +150,9 @@ type textRun struct {
 	math    int
 	display bool
 	mathBox [4]float64
+	// mathGap is the widest gap across the formula that nothing of it stands over: one as wide as a column's says the
+	// region was read across two cells (opentable.go).
+	mathGap float64
 	// vector says the formula is drawn as shapes, not glyphs: the shape-drawn maths stage's run (grouping.go, D11).
 	vector bool
 	// mathTree, mathParse and mathParseTime are the parser's reading of the formula (P03.S01), under

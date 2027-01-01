@@ -1519,6 +1519,8 @@ OpenDocument text (.odt), an e-book (.epub) or a PowerPoint file (.pptx, one sli
 where the document has them (Word, OpenDocument and the e-book also keep the pictures; the e-book is cut into chapters
 where the PDF's bookmarks begin them, else at its headings, and its table of contents follows the bookmarks, nested by
 level; a table the PDF's tags name is kept as a table even on a page whose words the tags do not wholly account for;
+a table with no tags is kept where the page rules it as a grid, or rules it across alone, over its header, under it and at
+its foot, with one header cell to a column, and is written as paragraphs where its rows or columns cannot be told;
 the page layout is not kept, the
 text reflows, and a formula in a PDF made with TeX is cut from its page as a picture and set in its sentence, with
 its text as the picture's description, in the web page, the e-book, Word, OpenDocument and PowerPoint: in the web page

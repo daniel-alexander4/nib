@@ -1906,7 +1906,7 @@ func (p *mathPage) rebuild(regions, order []int, display map[int]bool, shapes []
 		sr.text, sr.x, sr.width, sr.y, sr.size = text, b[0], b[2]-b[0], main.y, main.size
 		sr.glyphs, sr.kernAfter, sr.lead, sr.decoded, sr.bold, sr.italic = nil, 0, 0, true, false, false
 		sr.codes = len(m)
-		sr.math, sr.display, sr.mathBox = len(mc.formulas), f.display, b
+		sr.math, sr.display, sr.mathBox, sr.mathGap = len(mc.formulas), f.display, b, p.widestGap(m, bars)
 		if p.parse {
 			sr.mathTree, sr.mathParse, sr.mathParseTime = parseRegion(p.runs, p.atoms, m, bars, f.display)
 			sr.mathParseGlyphs = len(m)
@@ -1934,7 +1934,7 @@ func (p *mathPage) rebuild(regions, order []int, display map[int]bool, shapes []
 		switch {
 		case wholeTaken[ri]:
 		case taken[ri] != nil:
-			out = append(out, runParts(r, taken[ri])...)
+			out = append(out, runParts(r, taken[ri], nil)...)
 		default:
 			out = append(out, r)
 		}
@@ -1983,10 +1983,33 @@ func (p *mathPage) unreadIn(a mathAtom) int {
 	return n
 }
 
-// runParts cuts r at the glyphs a region took, into the parts left between them: each part's text rebuilt from its glyphs
+// widestGap is the widest stretch across a region that no glyph and no bar of it stands over.
+func (p *mathPage) widestGap(members []int, bars []mathRule) float64 {
+	type span struct{ x0, x1 float64 }
+	var ss []span
+	for _, i := range members {
+		if a := p.atoms[i]; strings.TrimSpace(a.text) != "" || !a.decoded {
+			ss = append(ss, span{a.x0, a.x1})
+		}
+	}
+	for _, b := range bars {
+		ss = append(ss, span{b.x0, b.x1})
+	}
+	sort.Slice(ss, func(i, j int) bool { return ss[i].x0 < ss[j].x0 })
+	widest := 0.0
+	for i, end := 0, math.Inf(-1); i < len(ss); i++ {
+		if i > 0 {
+			widest = math.Max(widest, ss[i].x0-end)
+		}
+		end = math.Max(end, ss[i].x1)
+	}
+	return widest
+}
+
+// runParts cuts r at the glyphs a region took, and ahead of those `before` names, into the parts left between them: each part's text rebuilt from its glyphs
 // (a space where a gap inside it parts two words), its x and width from their kerns and advances. A gap at a cut is
 // between the parts, where the grouping reads it again (`separatesWords`).
-func runParts(r textRun, taken map[int]bool) []textRun {
+func runParts(r textRun, taken, before map[int]bool) []textRun {
 	var out []textRun
 	pos := r.x
 	start := -1
@@ -2026,6 +2049,9 @@ func runParts(r textRun, taken map[int]bool) []textRun {
 		if taken[gi] {
 			emit(gi, gx-g.kern)
 			continue
+		}
+		if before[gi] {
+			emit(gi, gx-g.kern)
 		}
 		if start < 0 {
 			start, x0 = gi, gx

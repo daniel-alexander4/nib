@@ -180,7 +180,13 @@ func readPageExportLayout(ctx *model.Context, pg pdfread.Page, opts ExportOption
 	if spent {
 		mc.counts.VectorBudget++
 	}
-	l := groupRunsAndTables(runs, shapes)
+	// Tables ruled across and not down (opentable.go, ADR-268), for the export alone. Not on a page whose paths were not
+	// kept: a plot could not be told from a table.
+	var open []ruledGrid
+	if !pr.pathsOver {
+		open, runs = openGrids(runs, shapes, pr.paths, mc.consumedPaths, pr.images)
+	}
+	l := groupRunsAndTables(runs, shapes, open...)
 	l.formulas, l.formulaCounts = mc.formulas, mc.counts
 	// `groupRuns` says noText when no LINE survives, which is also so for a page whose only text is an artifact, white
 	// space, covered or off the page. The export's NoText is "no glyph in any stream" (pr.noText, settled above), and a page
@@ -261,8 +267,9 @@ const tableFillDivisor = 4
 // **A run belongs to the cell that holds the centre of its box**, and is decided run by run before any line is
 // made: two cells' text on one baseline, set close, would otherwise join into one line that belongs to
 // neither. What is left is grouped exactly as a page with no table is — the same door, over fewer runs.
-func groupRunsAndTables(runs []textRun, shapes []pageShape) pageLayout {
+func groupRunsAndTables(runs []textRun, shapes []pageShape, open ...ruledGrid) pageLayout {
 	grids, merged := ruledGrids(shapes)
+	grids = append(grids, open...)
 	if len(grids) == 0 && len(merged) == 0 {
 		return groupRuns(runs)
 	}
@@ -303,7 +310,7 @@ func groupRunsAndTables(runs []textRun, shapes []pageShape) pageLayout {
 			turned[i] = turned[i] || r.rotated
 		}
 		for _, f := range merged {
-			inMerged = inMerged || inBox(f, (b[0]+b[2])/2, (b[1]+b[3])/2)
+			inMerged = inMerged || !overlapsGrid(open, f) && inBox(f, (b[0]+b[2])/2, (b[1]+b[3])/2)
 		}
 	}
 	if inMerged {

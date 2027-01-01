@@ -305,6 +305,9 @@ func TestOnlyTheGroupingDoorReadsRuns(t *testing.T) {
 		"mathregion.go": {
 			"textRun": "the maths carve-out cuts the export read's runs at glyphs, takes a formula's glyphs out as one synthetic run, and hands every run back to groupRunsAndTables, called only from readPageExportLayout; it joins no runs into lines or paragraphs (PLAN-pdf-maths D5, grill pin A2)",
 		},
+		"opentable.go": {
+			"textRun": "the open-table reader finds, for the export alone, the grid a table ruled across and not down leaves, cuts the runs inside it at its columns and hands both to groupRunsAndTables, called only from readPageExportLayout; it joins no runs into lines or paragraphs of its own (ADR-268)",
+		},
 		"structview.go": {
 			"readPageRuns": "the structure view matches an existing tree's MCIDs to the text drawn under them, the truth reader's way, and groups nothing (P09.S01)",
 		},
