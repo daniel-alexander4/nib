@@ -36,8 +36,10 @@ func TestStatusCarriesTheFormatTable(t *testing.T) {
 		if v.Tool != f.Tool.Short() || strings.Contains(v.Tool, "(") {
 			t.Errorf("%s: tool = %q, want the short name %q", f.Key, v.Tool, f.Tool.Short())
 		}
-		if v.Available != pdfops.FormatAvailable(f) {
-			t.Errorf("%s: available = %v, the table says %v", f.Key, v.Available, pdfops.FormatAvailable(f))
+		// The route answers from FormatAvailableNow, which starts no browser; FormatAvailable prints a page with one, and
+		// on a loaded machine that probe can time out and say no where the route said yes (/pending 1043).
+		if now := pdfops.FormatAvailableNow(f); v.Available != now {
+			t.Errorf("%s: available = %v, the table says %v", f.Key, v.Available, now)
 		}
 	}
 	raw, _ := json.Marshal(st.Formats)
